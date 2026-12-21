@@ -1,0 +1,590 @@
+name: Build julao-smanga Docker image
+
+on:
+  workflow_dispatch:
+    inputs:
+      push_dockerhub:
+        description: 'Push built image to Docker Hub (wsdbb72/julao-smanga; requires DOCKERHUB_TOKEN secret)'
+        required: false
+        default: false
+        type: boolean
+      dockerhub_tag:
+        description: 'Primary Docker Hub tag (latest by default)'
+        required: false
+        default: latest
+        type: string
+  push:
+    branches:
+      - electron
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'docker/**'
+      - 'patches/**'
+      - 'scripts/**'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'babel.config.js'
+      - '.env.docker'
+      - 'docker-compose*.yml'
+      - 'docker-compose-pgsql.yml'
+      - '.github/workflows/docker-fork.yml'
+      - 'deploy/**'
+      - 'package.json'
+      - 'package-lock.json'
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'docker/**'
+      - 'patches/**'
+      - 'scripts/**'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'babel.config.js'
+      - '.env.docker'
+      - 'docker-compose*.yml'
+      - 'docker-compose-pgsql.yml'
+      - '.github/workflows/docker-fork.yml'
+      - 'deploy/**'
+      - 'package.json'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:18
+        env:
+          POSTGRES_USER: smanga
+          POSTGRES_PASSWORD: 'p@ss:/#%25word'
+          POSTGRES_DB: smanga
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U smanga -d smanga"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mirror.gcr.io/library/mysql:8.1
+        env:
+          MYSQL_ROOT_PASSWORD: 'ci-generated-password'
+          MYSQL_DATABASE: smanga
+          MYSQL_USER: smanga
+          MYSQL_PASSWORD: 'ci-generated-password'
+        ports:
+          - 33069:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -usmanga -pci-generated-password --silent"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Validate shell scripts and Compose examples
+        run: |
+          set -euo pipefail
+          bash -n scripts/build-docker-fork.sh
+          bash -n scripts/upgrade-docker-fork.sh
+          bash -n docker/etc/s6-overlay/s6-rc.d/init-config/run
+          node --check scripts/backfill-chapter-metadata.mjs
+          node --check scripts/backfill-manga-number.mjs
+          node --check scripts/backfill-manga-metadata.mjs
+          node --check scripts/smanga-health-check.mjs
+          node scripts/backfill-manga-metadata.mjs --self-test
+          node scripts/smanga-health-check.mjs --self-test
+          node --check scripts/ci-verify-upgrade-script.mjs
+          node scripts/ci-verify-upgrade-script.mjs
+          node --check scripts/audit-data-quality.mjs
+          node --check scripts/ci-verify-mysql-latest.mjs
+          node --check scripts/ci-verify-archives.mjs
+          node --check scripts/ci-verify-pse-cache.mjs
+          node --check scripts/ci-verify-opds-etag.mjs
+          node --check scripts/ci-verify-chapter-order.mjs
+          node --check scripts/ci-verify-issue24.mjs
+          node --check scripts/ci-verify-issue25.mjs
+          node --check scripts/ci-verify-issue26.mjs
+          node --check scripts/ci-verify-issue27.mjs
+          node --check scripts/ci-verify-issue28.mjs
+          node --check scripts/ci-verify-issue29.mjs
+          node --check scripts/ci-verify-issue30.mjs
+          node --check scripts/ci-verify-issue31.mjs
+          node --check scripts/ci-verify-mysql-issue31.mjs
+          node --check scripts/ci-verify-issue33.mjs
+          node --check scripts/ci-verify-mysql-issue33.mjs
+          node --check scripts/ci-verify-mysql-issue28.mjs
+          for file in docker-compose.yml docker-compose-pgsql.yml; do
+            SMANGA_DB_PASSWORD='ci-generated-password' docker compose -f "$file" config --format json > "/tmp/${file}.json"
+            python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); p=c["services"]["postgres"]; s=c["services"]["smanga-nodejs"]; assert not p.get("ports"); assert p["environment"]["POSTGRES_PASSWORD"]=="ci-generated-password"; assert s["environment"]["DB_PASSWORD"]=="ci-generated-password"' "/tmp/${file}.json"
+          done
+
+      - name: Validate nginx example config
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "$PWD/deploy/nginx/smanga.conf.example:/etc/nginx/conf.d/default.conf:ro" \
+            mirror.gcr.io/library/nginx:1.27-alpine nginx -t
+
+      - name: Prepare Node base image from registry mirror
+        run: |
+          set -euo pipefail
+          # Docker Hub anonymous pulls can return 429 on shared GitHub runner IPs.
+          # Mirror the official image once and tag it locally so Dockerfile FROM uses it.
+          docker pull mirror.gcr.io/library/node:22-alpine3.22
+          docker tag mirror.gcr.io/library/node:22-alpine3.22 node:22-alpine3.22
+
+      - name: Build Docker image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          ./scripts/build-docker-fork.sh "$TAG"
+          docker image inspect "$TAG" --format '{{.Id}} {{json .Config.Labels}}'
+          # Issue #20/#21/#23: 镜像自带 HEALTHCHECK，供 compose / docker 监控容器存活。
+          # 必须保留运行时 shell 的 ${WEB_PORT:-9797}（不能是字面 $$ 或构建期写死的 PID）。
+          HC_JSON=$(docker image inspect "$TAG" --format '{{json .Config.Healthcheck}}')
+          python3 - "$HC_JSON" <<'PY'
+          import json, sys
+          hc = json.loads(sys.argv[1])
+          test = hc.get("Test") or []
+          assert test and test[0] == "CMD-SHELL", f"unexpected HEALTHCHECK test: {test!r}"
+          cmd = test[1] if len(test) > 1 else ""
+          assert "/api/deploy/status" in cmd, f"missing health endpoint: {cmd!r}"
+          assert "$$" not in cmd, f"HEALTHCHECK contains literal $$: {cmd!r}"
+          assert "${WEB_PORT:-9797}" in cmd, f"HEALTHCHECK lost runtime port expansion: {cmd!r}"
+          print(f"Image HEALTHCHECK command OK: {cmd}")
+          PY
+
+      - name: Verify MySQL Prisma client and init script inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          PROVIDER=$(docker run --rm --entrypoint sh "$TAG" -c \
+            'sed -n "/^datasource /,/^}/p" /app/adonis/node_modules/.prisma/client/schema.prisma' \
+            | sed -n 's/.*provider *= *"\([^"]*\)".*/\1/p' | head -n 1)
+          echo "Prisma provider in built image: $PROVIDER"
+          test "$PROVIDER" = "mysql"
+          docker run --rm --entrypoint bash "$TAG" -c '
+            set -euo pipefail
+            cd /app/adonis
+            bash -n /etc/s6-overlay/s6-rc.d/init-config/run
+            groupmod -o -g 0 smanga
+            usermod -o -u 0 smanga
+
+            # 复现线上场景：/app 自身仍是旧 smanga gid 918，子文件全部 0:0。
+            mkdir -p /tmp/owner-check/app/sub
+            touch /tmp/owner-check/app/sub/file
+            chown 0:918 /tmp/owner-check/app
+
+            MATCHED=$(find /tmp/owner-check/app -xdev \( ! -user 0 -o ! -group 0 \) -print)
+            test "$MATCHED" = "/tmp/owner-check/app"
+            find /tmp/owner-check/app -xdev \( ! -user 0 -o ! -group 0 \) \
+              -exec chown -h 0:0 {} +
+            test "$(stat -c "%g" /tmp/owner-check/app)" = "0"
+            test -z "$(find /tmp/owner-check/app -xdev \( ! -user 0 -o ! -group 0 \) -print -quit)"
+
+            # 真正的子项不一致仍需被发现并修正。
+            chown 12345:12345 /tmp/owner-check/app/sub/file
+            test -n "$(find /tmp/owner-check/app -xdev \( ! -user 0 -o ! -group 0 \) -print -quit)"
+            find /tmp/owner-check/app -xdev \( ! -user 0 -o ! -group 0 \) \
+              -exec chown -h 0:0 {} +
+            test -z "$(find /tmp/owner-check/app -xdev \( ! -user 0 -o ! -group 0 \) -print -quit)"
+            echo "Scheme B selective ownership update OK"
+
+            # URL 特殊字符编码函数自检（与 init-config 中使用同一 jq @uri 逻辑）。
+            ENCODED=$(jq -rn --arg v "p@ss:/#%25word" "\$v|@uri")
+            test "$ENCODED" = "p%40ss%3A%2F%23%2525word"
+            echo "URL credential encoding OK"
+
+            test -f /app/adonis/backfill-chapter-metadata.mjs
+            node --check /app/adonis/backfill-chapter-metadata.mjs
+            test -f /app/adonis/backfill-manga-number.mjs
+            node --check /app/adonis/backfill-manga-number.mjs
+            test -f /app/adonis/backfill-manga-metadata.mjs
+            node --check /app/adonis/backfill-manga-metadata.mjs
+            node /app/adonis/backfill-manga-metadata.mjs --self-test
+            test -f /app/adonis/audit-data-quality.mjs
+            node --check /app/adonis/audit-data-quality.mjs
+            test -f /app/adonis/app/utils/chapter_number.js
+            test -f /app/adonis/app/utils/chapter_order.js
+            test -f /app/adonis/app/utils/chapter_meta.js
+            test -f /app/adonis/app/utils/varchar.js
+            test -f /app/adonis/app/utils/manga_number.js
+            test -f /app/adonis/app/utils/streaming_zip.js
+            test -f /app/adonis/app/utils/startup_timing.js
+            test -f /app/adonis/app/services/count_cache_service.js
+            test -f /app/adonis/app/services/pse_cache_service.js
+            test -f /app/adonis/app/utils/frontend_assets.js
+            test -f /app/adonis/app/utils/http_etag.js
+            test -f /app/adonis/app/utils/http_range.js
+            test -f /app/adonis/app/services/opds_progress_service.js
+            test -f /app/adonis/app/utils/database_url.js
+            test -f /app/adonis/app/utils/chapter_path.js
+            test -f /app/adonis/app/utils/chapter_name_collision.js
+            test -f /app/adonis/app/utils/pdf_pages.js
+            test -f /app/adonis/app/services/chapter_image_service.js
+            test -f /app/adonis/app/services/compress_cleanup_service.js
+            test -f /app/adonis/app/services/queue/queue_failure_handlers.js
+            test -f /app/adonis/app/services/scan/scan_chapter_plan.js
+            test -f /app/adonis/app/services/scan/scan_chapter_reconcile.js
+            test -f /app/adonis/app/services/scan/scan_dispatch_service.js
+            command -v pdfinfo >/dev/null
+
+            # Issue #12：/assets/ 全部为带内容哈希的 Vite 产物，才能安全使用 immutable。
+            test -d /app/smanga-website/assets
+            UNHASHED=$(cd /app/smanga-website/assets && ls -1 \
+              | grep -Ev "^.+(-|\.)[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+(\.map)?$" || true)
+            if [ -n "$UNHASHED" ]; then
+              echo "Unhashed frontend assets found:" >&2
+              echo "$UNHASHED" >&2
+              exit 1
+            fi
+            echo "All frontend /assets files are content-hashed"
+
+            for provider in mysql pgsql sqlite; do
+              test -f "/app/adonis/prisma/$provider/migrations/20261216090000_manga_latest_index/migration.sql"
+              test -f "/app/adonis/prisma/$provider/migrations/20261216120000_manga_latest_covering_index/migration.sql"
+              test -f "/app/adonis/prisma/$provider/migrations/20261218090000_manga_library_name_index/migration.sql"
+              test -f "/app/adonis/prisma/$provider/migrations/20261218160000_long_path_columns/migration.sql"
+              test -f "/app/adonis/prisma/$provider/migrations/20261219030000_widen_search_subtitle/migration.sql"
+              grep -q "idxMangaLatest" "/app/adonis/prisma/$provider/schema.prisma"
+              grep -q "idxMangaLibraryName" "/app/adonis/prisma/$provider/schema.prisma"
+            done
+            echo "manga latest/library index migrations present for mysql/pgsql/sqlite"
+          '
+
+      - name: Verify RAR and 7z extraction inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          curl -fsSL https://raw.githubusercontent.com/YuJianrong/node-unrar.js/master/testFiles/FolderTest.rar -o /tmp/FolderTest.rar
+          docker run --rm \
+            -v "$PWD/scripts/ci-verify-archives.mjs:/app/adonis/ci-verify-archives.mjs:ro" \
+            -v /tmp/FolderTest.rar:/tmp/FolderTest.rar:ro \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-archives.mjs
+          rm -f /tmp/FolderTest.rar
+
+      - name: Verify PSE thumbnail cache inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm \
+            -v "$PWD/scripts/ci-verify-pse-cache.mjs:/app/adonis/ci-verify-pse-cache.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-pse-cache.mjs
+
+      - name: Verify numeric chapter ordering inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm \
+            -v "$PWD/scripts/ci-verify-chapter-order.mjs:/app/adonis/ci-verify-chapter-order.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-chapter-order.mjs
+
+      - name: Verify Issue #24 scan reliability helpers inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm \
+            -v "$PWD/scripts/ci-verify-issue24.mjs:/app/adonis/ci-verify-issue24.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-issue24.mjs
+
+      - name: Verify Issue #25 meta chapters guard inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm \
+            -v "$PWD/scripts/ci-verify-issue25.mjs:/app/adonis/ci-verify-issue25.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-issue25.mjs
+
+      - name: Verify Issue #26 chapter varchar limits and name dedup inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm \
+            -v "$PWD/scripts/ci-verify-issue26.mjs:/app/adonis/ci-verify-issue26.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-issue26.mjs
+
+      - name: Verify Issue #28 chapter oname collision recovery inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm \
+            -v "$PWD/scripts/ci-verify-issue28.mjs:/app/adonis/ci-verify-issue28.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-issue28.mjs
+
+      - name: Verify Issue #29 large archive streaming support inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm \
+            -v "$PWD/scripts/ci-verify-issue29.mjs:/app/adonis/ci-verify-issue29.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-issue29.mjs
+
+      - name: Verify Issue #30 same-name nested directory scan recovery inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm \
+            -v "$PWD/scripts/ci-verify-issue30.mjs:/app/adonis/ci-verify-issue30.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-issue30.mjs
+
+      - name: Verify Issue #31 long path columns inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm \
+            -v "$PWD/scripts/ci-verify-issue31.mjs:/app/adonis/ci-verify-issue31.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-issue31.mjs
+
+      - name: Verify Issue #33 search OR and subtitle widening inside image
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm \
+            -v "$PWD/scripts/ci-verify-issue33.mjs:/app/adonis/ci-verify-issue33.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-issue33.mjs
+
+      - name: Test PostgreSQL special-character password startup
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker rm -f smanga-pg-ci >/dev/null 2>&1 || true
+          docker run -d --name smanga-pg-ci --network host \
+            -e DB_TYPE=pgsql \
+            -e DB_HOST=127.0.0.1 \
+            -e DB_PORT=54329 \
+            -e DB_USERNAME=smanga \
+            -e 'DB_PASSWORD=p@ss:/#%25word' \
+            -e DB_DATABASE=smanga \
+            -e PUID=0 -e PGID=0 \
+            -v "$PWD/scripts/ci-verify-opds-etag.mjs:/app/adonis/ci-verify-opds-etag.mjs:ro" \
+            -v "$PWD/scripts/ci-verify-issue27.mjs:/app/adonis/ci-verify-issue27.mjs:ro" \
+            "$TAG" >/dev/null
+          ok=0
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9797/api/deploy/status || true)
+            if [ "$code" = "200" ]; then ok=1; break; fi
+            if docker logs smanga-pg-ci 2>&1 | grep -E 'Failed to generate Prisma Client|Failed to apply database migrations|Prisma Client check failed' >/dev/null; then
+              docker logs smanga-pg-ci
+              exit 1
+            fi
+            sleep 2
+          done
+          if [ "$ok" != "1" ]; then
+            docker logs smanga-pg-ci
+            exit 1
+          fi
+          # 新库首次启动时 deploy=false（等待部署向导），Prisma 尚未初始化；OPDS 鉴权需要正常模式。
+          # 调用真实的 init-account 流程创建初始管理员、写入 deploy=true，并由 s6 自动重启服务。
+          curl -fsS -X POST http://127.0.0.1:9797/api/deploy/init-account \
+            -H 'Content-Type: application/json' \
+            -d '{"adminUser":"ci_admin","adminPass":"ci_admin_pass"}' >/dev/null
+          deployed=0
+          for i in $(seq 1 60); do
+            sleep 2
+            status_json=$(curl -s http://127.0.0.1:9797/api/deploy/status || true)
+            if printf '%s' "$status_json" | grep -q '"deploy":true'; then
+              deployed=1
+              break
+            fi
+          done
+          if [ "$deployed" != "1" ]; then
+            echo 'Service did not finish deploy initialization after init-account' >&2
+            docker logs smanga-pg-ci >&2 || true
+            exit 1
+          fi
+          # 轮询请求已触发重启后进程的首请求 [timing] 日志，稍等后统一采集。
+          sleep 1
+          docker logs smanga-pg-ci 2>&1 | grep -E 'Prisma Client|Ownership|PostgreSQL' || true
+          sleep 1
+          docker logs smanga-pg-ci > /tmp/smanga-pg-ci.log 2>&1 || true
+          grep -E '\[startup\]|\[timing\]' /tmp/smanga-pg-ci.log || true
+          grep -q '\[startup\] HTTP ready in' /tmp/smanga-pg-ci.log
+          grep -q '\[startup\] stage=' /tmp/smanga-pg-ci.log
+          grep -q '\[init-config\] timing total=' /tmp/smanga-pg-ci.log
+          grep -q '\[timing\] first request total=' /tmp/smanga-pg-ci.log
+
+          # Issue #12: 验证后端静态资源缓存响应头（用 GET 的响应头，兼容仅 GET 的路由）。
+          ROOT_HEADERS=$(curl -s -D - -o /dev/null http://127.0.0.1:9797/ | tr -d '\r')
+          printf '%s\n' "$ROOT_HEADERS" | grep -qi '^cache-control: no-store$'
+          INDEX_HEADERS=$(curl -s -D - -o /dev/null http://127.0.0.1:9797/index.html | tr -d '\r')
+          printf '%s\n' "$INDEX_HEADERS" | grep -qi '^cache-control: no-store$'
+          SPA_HEADERS=$(curl -s -D - -o /dev/null -H 'Accept: text/html' http://127.0.0.1:9797/some/spa/route | tr -d '\r')
+          printf '%s\n' "$SPA_HEADERS" | grep -qi '^cache-control: no-store$'
+          HTML_BODY=$(curl -s http://127.0.0.1:9797/)
+          ASSET_PATH=$(printf '%s' "$HTML_BODY" | grep -oE '/assets/index-[^"]+\.js' | sed -n '1p')
+          test -n "$ASSET_PATH"
+          ASSET_HEADERS=$(curl -s -D - -o /dev/null "http://127.0.0.1:9797$ASSET_PATH" | tr -d '\r')
+          printf '%s\n' "$ASSET_HEADERS" | grep -qi '^cache-control: public, max-age=31536000, immutable$'
+          echo "Frontend cache headers OK ($ASSET_PATH)"
+
+          # Issue #13: 在已迁移 PostgreSQL 且运行中的服务上验证 OPDS ETag / If-None-Match -> 304。
+          if ! docker exec -w /app/adonis smanga-pg-ci node ci-verify-opds-etag.mjs; then
+            echo 'OPDS ETag CI failed; container logs:' >&2
+            docker logs smanga-pg-ci >&2 || true
+            exit 1
+          fi
+          echo 'OPDS ETag conditional request OK'
+
+          # Issue #27: PSE 0-based 页码、lastRead 进度同步、HTTP Range 与 libraries 分页。
+          if ! docker exec -w /app/adonis smanga-pg-ci node ci-verify-issue27.mjs; then
+            echo 'Issue #27 OPDS/PSE/Range CI failed; container logs:' >&2
+            docker logs smanga-pg-ci >&2 || true
+            exit 1
+          fi
+          echo 'Issue #27 OPDS/PSE/Range/progress OK'
+
+          # Issue #23: 在运行中的容器内执行镜像自带的 HEALTHCHECK 命令，验证 sh 能展开端口。
+          HC_CMD=$(docker inspect --format '{{json .Config.Healthcheck.Test}}' smanga-pg-ci | \
+            python3 -c 'import json,sys; t=json.load(sys.stdin); assert t[0] == "CMD-SHELL"; print(t[1])')
+          docker exec smanga-pg-ci sh -c "$HC_CMD"
+          echo 'Image HEALTHCHECK command OK'
+
+          # Issue #21: 用轻量健康探测脚本对真实运行容器做一次 OPDS + 容器状态检查。
+          SMANGA_MONITOR_USER=ci_admin SMANGA_MONITOR_PASSWORD=ci_admin_pass \
+            node scripts/smanga-health-check.mjs --url=http://127.0.0.1:9797 \
+            --threshold-ms=3000 --no-state --container=smanga-pg-ci
+          echo 'Health check script OK'
+
+          echo 'PostgreSQL special-character password migration OK'
+          docker rm -f smanga-pg-ci >/dev/null 2>&1 || true
+
+      - name: Cleanup PostgreSQL password test container
+        if: always()
+        run: docker rm -f smanga-pg-ci >/dev/null 2>&1 || true
+
+      - name: Test MySQL long path column migration (Issue #31)
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm --network host \
+            -e MYSQL_HOST=127.0.0.1 \
+            -e MYSQL_PORT=33069 \
+            -e MYSQL_USER=smanga \
+            -e MYSQL_PASSWORD='ci-generated-password' \
+            -e MYSQL_DATABASE=smanga \
+            -v "$PWD/scripts/ci-verify-mysql-issue31.mjs:/app/adonis/ci-verify-mysql-issue31.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-mysql-issue31.mjs
+          echo 'MySQL long path columns migration OK'
+
+      - name: Test MySQL subtitle widening migration (Issue #33)
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          docker run --rm --network host \
+            -e MYSQL_HOST=127.0.0.1 \
+            -e MYSQL_PORT=33069 \
+            -e MYSQL_USER=smanga \
+            -e MYSQL_PASSWORD='ci-generated-password' \
+            -e MYSQL_DATABASE=smanga \
+            -v "$PWD/scripts/ci-verify-mysql-issue33.mjs:/app/adonis/ci-verify-mysql-issue33.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-mysql-issue33.mjs
+          echo 'MySQL subtitle widening migration OK'
+
+      - name: Test MySQL migration, opds/latest index plan and oname collation recovery
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          # 上游历史 MySQL 迁移无法在空库完整重放，这里用真实 MySQL 8.1 + 镜像内真实迁移文件
+          # 验证 idxMangaLatest 迁移、FORCE INDEX 计划和 /opds/latest 的实际查询结果。
+          docker run --rm --network host \
+            -e MYSQL_HOST=127.0.0.1 \
+            -e MYSQL_PORT=33069 \
+            -e MYSQL_USER=smanga \
+            -e MYSQL_PASSWORD='ci-generated-password' \
+            -e MYSQL_DATABASE=smanga \
+            -v "$PWD/scripts/ci-verify-mysql-latest.mjs:/app/adonis/ci-verify-mysql-latest.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-mysql-latest.mjs
+          echo 'MySQL migrations and OPDS latest query plan OK'
+
+          # Issue #28: 在真实 MySQL utf8mb4_unicode_ci 上验证不同 emoji 判等触发
+          # oname P2002 后，逐行消歧保留章节（含同批多个 emoji-only 名称与 191 字符长名）。
+          docker run --rm --network host \
+            -e MYSQL_HOST=127.0.0.1 \
+            -e MYSQL_PORT=33069 \
+            -e MYSQL_USER=smanga \
+            -e MYSQL_PASSWORD='ci-generated-password' \
+            -e MYSQL_DATABASE=smanga \
+            -v "$PWD/scripts/ci-verify-mysql-issue28.mjs:/app/adonis/ci-verify-mysql-issue28.mjs:ro" \
+            --entrypoint node \
+            "$TAG" /app/adonis/ci-verify-mysql-issue28.mjs
+          echo 'MySQL utf8mb4_unicode_ci oname collision recovery OK'
+
+      - name: Verify Docker Hub token
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.push_dockerhub }}
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo '::error::DOCKERHUB_TOKEN secret is missing. Add it in Settings -> Secrets and variables -> Actions.'
+            exit 1
+          fi
+
+      - name: Login to Docker Hub
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.push_dockerhub }}
+        uses: docker/login-action@v4
+        with:
+          username: wsdbb72
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push image to Docker Hub
+        id: push
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.push_dockerhub }}
+        env:
+          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY || 'wsdbb72/julao-smanga' }}
+          DOCKERHUB_TAG: ${{ inputs.dockerhub_tag || 'latest' }}
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          SHORT_SHA="${GITHUB_SHA::12}"
+          IMAGE="${DOCKERHUB_REPOSITORY}"
+          echo "Pushing ${IMAGE}:${DOCKERHUB_TAG} and ${IMAGE}:sha-${SHORT_SHA}"
+          docker tag "$TAG" "${IMAGE}:${DOCKERHUB_TAG}"
+          docker tag "$TAG" "${IMAGE}:sha-${SHORT_SHA}"
+          docker push "${IMAGE}:${DOCKERHUB_TAG}"
+          docker push "${IMAGE}:sha-${SHORT_SHA}"
+          docker buildx imagetools inspect "${IMAGE}:${DOCKERHUB_TAG}" --format '{{json .Manifest}}' > /tmp/julao-smanga-manifest.json
+          DIGEST=$(python3 -c 'import json; print(json.load(open("/tmp/julao-smanga-manifest.json"))["digest"])')
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Docker Hub"
+            echo "- Image: \`${IMAGE}:${DOCKERHUB_TAG}\`"
+            echo "- Commit tag: \`${IMAGE}:sha-${SHORT_SHA}\`"
+            echo "- Digest: \`${DIGEST}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

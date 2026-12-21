@@ -1,0 +1,313 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+
+# Issue #17: 用 /proc/uptime（10ms 精度，busybox 可用）记录 init-config 各阶段耗时。
+now_ms() {
+    awk '{printf "%d", $1 * 1000}' /proc/uptime
+}
+INIT_START_MS=$(now_ms)
+
+# 设置默认值
+DB_TYPE=${DB_TYPE:-sqlite}
+DB_HOST=${DB_HOST:-127.0.0.1}
+DB_PORT=${DB_PORT:-3306}
+DB_USERNAME=${DB_USERNAME:-smanga}
+DB_PASSWORD=${DB_PASSWORD:-smanga}
+DB_DATABASE=${DB_DATABASE:-smanga}
+DB_FILE=${DB_FILE:-./data/smanga.db}
+WEB_PORT=${WEB_PORT:-9797}
+QUEUE_WORKER_MODE=${QUEUE_WORKER_MODE:-external}
+PUID=${PUID:-1000}
+PGID=${PGID:-1000}
+
+# 根据数据库类型设置端口默认值（仅当用户未指定时）
+case "$DB_TYPE" in
+    mysql)
+        DB_PORT=${DB_PORT:-3306}
+        ;;
+    pgsql|postgres|postgresql)
+        DB_TYPE="pgsql"
+        DB_PORT=${DB_PORT:-5432}
+        ;;
+    sqlite)
+        # SQLite不使用端口，忽略DB_PORT
+        DB_PORT=""
+        ;;
+esac
+
+# 将数据库 URL 中的用户/密码/库名做 percent-encoding，避免 @ : / # % 等字符破坏连接串。
+# 使用镜像内已安装的 jq @uri；密码本身仍原样保存在 smanga.json 中。
+urlencode() {
+    jq -rn --arg value "$1" '$value|@uri'
+}
+
+if [ ! -f /app/adonis/.env ]; then
+    cat > /app/adonis/.env << EOF
+TZ=UTC
+PORT=$WEB_PORT
+HOST=0.0.0.0
+LOG_LEVEL=info
+APP_KEY=0idvSh_Fq0b5rbHGIx7WIXJ5tySdGO-D
+NODE_ENV=production
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_USER=root
+DB_USERNAME=smanga
+DB_PASSWORD=sqlite
+DB_DATABASE=sqlite
+DB_FILE=/data/db/smanga.db
+EOF
+fi
+
+if [ ! -d /data/config ]; then
+    mkdir -p /data/config
+fi
+
+CONFIG_FILE="/data/config/smanga.json"
+
+# 检查smanga.json文件是否存在
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo "smanga.json not found, creating new configuration file..."
+    
+    # 创建新的smanga.json配置文件，包含数据库配置
+    cat > "$CONFIG_FILE" << EOF
+{
+  "sql": {
+    "client": "$DB_TYPE",
+    "host": "$DB_HOST",
+    "port": ${DB_PORT:-null},
+    "username": "$DB_USERNAME",
+    "password": "$DB_PASSWORD",
+    "database": "$DB_DATABASE",
+    "file": "$DB_FILE",
+    "deploy": false
+  },
+  "imagick": {
+    "memory": "1gb",
+    "map": "1gb",
+    "density": 300,
+    "quality": 100
+  },
+  "scan": {
+    "auto": 0,
+    "concurrency": 1,
+    "reloadCover": 0,
+    "doNotCopyCover": 1,
+    "ignoreHiddenFiles": 1,
+    "defaultTagColor": "#a0d911",
+    "interval": "0 0 0,12 * * *",
+    "mediaPosterInterval": "0 0 1 * * *"
+  },
+  "debug": {
+    "dispatchSync": 0
+  },
+  "ssl": {
+    "pem": "",
+    "key": ""
+  },
+  "compress": {
+    "auto": 0,
+    "saveDuration": 100,
+    "poster": 300,
+    "bookmark": 300
+  },
+  "queue": {
+    "driver": "sql",
+    "attempts": 3,
+    "timeout": 120000,
+    "pollIntervalMs": 1000,
+    "retry": {
+      "baseDelayMs": 10000,
+      "maxDelayMs": 120000,
+      "jitter": true
+    },
+    "worker": {
+      "mode": "$QUEUE_WORKER_MODE",
+      "stalledAfterMs": 60000,
+      "heartbeatIntervalMs": 10000,
+      "gracefulShutdownMs": 30000
+    },
+    "workers": {
+      "background": {
+        "enabled": true,
+        "queues": ["scan", "sync", "p2p", "default"],
+        "concurrency": 1
+      },
+      "compress": {
+        "enabled": true,
+        "queues": ["compress"],
+        "concurrency": 1
+      }
+    }
+  }
+}
+EOF
+    
+    echo "Created new smanga.json configuration file with database settings."
+else
+    echo "smanga.json already exists, skipping configuration file creation."
+    echo "Queue worker mode is controlled by the existing smanga.json."
+fi
+
+if [ ! -d /data/db ]; then
+    mkdir -p /data/db
+fi
+
+if [ ! -f /data/db/smanga.db ]; then
+    cp /app/adonis/smanga.db /data/db/smanga.db
+fi
+
+cp -rf /app/adonis/file /data
+
+# 如果使用的是SQLite，确保数据目录存在
+if [ "$DB_TYPE" = "sqlite" ]; then
+    mkdir -p "$(dirname "$DB_FILE")"
+fi
+
+# 使用 jq 获取 sql 部分的变量
+CLIENT=$(jq -r '.sql.client' "$CONFIG_FILE")
+HOST=$(jq -r '.sql.host' "$CONFIG_FILE")
+PORT=$(jq -r '.sql.port' "$CONFIG_FILE")
+USERNAME=$(jq -r '.sql.username' "$CONFIG_FILE")
+PASSWORD=$(jq -r '.sql.password' "$CONFIG_FILE")
+DATABASE=$(jq -r '.sql.database' "$CONFIG_FILE")
+FILE=$(jq -r '.sql.file' "$CONFIG_FILE")
+
+# 拼接数据库连接字符串（用户名、密码、库名必须 percent-encoding）
+USERNAME_URL=$(urlencode "$USERNAME")
+PASSWORD_URL=$(urlencode "$PASSWORD")
+DATABASE_URL=$(urlencode "$DATABASE")
+if [ "$CLIENT" == "mysql" ]; then
+  DB_URL="mysql://$USERNAME_URL:$PASSWORD_URL@$HOST:$PORT/$DATABASE_URL"
+  VAR_NAME="DB_URL_MYSQL"
+  SCHEMA_PATH="./prisma/mysql/schema.prisma"
+elif [ "$CLIENT" == "pgsql" ] || [ "$CLIENT" == "postgresql" ]; then
+  DB_URL="postgresql://$USERNAME_URL:$PASSWORD_URL@$HOST:$PORT/$DATABASE_URL"
+  VAR_NAME="DB_URL_POSTGRESQL"
+  SCHEMA_PATH="./prisma/pgsql/schema.prisma"
+elif [ "$CLIENT" == "sqlite" ]; then
+  DB_URL="file:/data/db/smanga.db"  # SQLite 连接字符串
+  VAR_NAME="DB_URL_SQLITE"
+  SCHEMA_PATH="./prisma/sqlite/schema.prisma"
+else
+  echo "Unsupported database client: $CLIENT"
+  exit 1
+fi
+
+# 修改 /app/adonis/.env 文件
+ENV_FILE="/app/adonis/.env"
+
+# 更新 .env 文件中的对应变量
+if grep -q "$VAR_NAME=" "$ENV_FILE"; then
+  # 如果存在，则替换
+  sed -i "s|^$VAR_NAME=.*|$VAR_NAME=$DB_URL|" "$ENV_FILE"
+else
+  # 如果不存在，则添加
+  echo "$VAR_NAME=$DB_URL" >> "$ENV_FILE"
+fi
+
+# 更新PORT
+if grep -q "PORT" "$ENV_FILE"; then
+  # 存在则替换
+  sed -i "s|^PORT=.*|PORT=$WEB_PORT|" "$ENV_FILE"
+else
+  # 如果不存在，则添加
+  echo "PORT=$WEB_PORT" >> "$ENV_FILE"
+fi
+
+echo "[init-config] Checking ownership for smanga (${PUID}:${PGID})..."
+
+groupmod -o -g "${PGID}" smanga
+usermod -o -u "${PUID}" smanga
+
+# 只在属主确实不同的时候才递归 chown。overlayfs/RAID 上全量 chown 会卡住
+# 容器启动（实测可超过 1 小时）；PUID=0/PGID=0 时这里应直接跳过。
+ensure_owner() {
+    local target="$1"
+    local recursive="${2:-0}"
+    [ -e "$target" ] || return 0
+
+    if [ "$recursive" = "1" ]; then
+        # 方案 B：只 chown 真正不匹配的条目，不做整棵树的递归写入。
+        # 注意 find 会包含 target 自身（例如 /app 的属组可能仍是旧 smanga gid 918），
+        # 这正是需要单独修正的第一层；已经正确的子文件不会触发写入。
+        find "$target" -xdev \( ! -user "$PUID" -o ! -group "$PGID" \) \
+            -exec chown -h "${PUID}:${PGID}" {} + \
+            || echo "[init-config] WARNING: some ownership updates failed under $target" >&2
+        return 0
+    fi
+
+    local current_uid current_gid
+    current_uid=$(stat -c '%u' "$target" 2>/dev/null || true)
+    current_gid=$(stat -c '%g' "$target" 2>/dev/null || true)
+    if [ "$current_uid" != "$PUID" ] || [ "$current_gid" != "$PGID" ]; then
+        chown -h "${PUID}:${PGID}" "$target"
+    fi
+}
+
+ensure_owner /app 1
+mkdir -p \
+    /data/config \
+    /data/logs \
+    /data/db \
+    /data/poster \
+    /data/compress \
+    /data/cache \
+    /data/bookmark \
+    /data/image-cache
+ensure_owner /data 0
+ensure_owner /data/config 1
+ensure_owner /data/logs 1
+ensure_owner /data/db 1
+ensure_owner /data/poster 0
+ensure_owner /data/compress 0
+ensure_owner /data/cache 0
+ensure_owner /data/bookmark 0
+ensure_owner /data/image-cache 0
+echo "[init-config] Ownership check complete."
+OWNERSHIP_DONE_MS=$(now_ms)
+
+cd /app/adonis || exit
+
+# Dockerfile 已按 SMANGA_DB_CLIENT 生成对应 Prisma Client；只有配置切换了
+# 数据库类型或客户端缺失时才在启动阶段重新 generate，避免无谓的启动写入。
+GENERATED_SCHEMA="/app/adonis/node_modules/.prisma/client/schema.prisma"
+EXPECTED_PROVIDER="$CLIENT"
+[ "$EXPECTED_PROVIDER" = "pgsql" ] && EXPECTED_PROVIDER="postgresql"
+GENERATED_PROVIDER=""
+if [ -f "$GENERATED_SCHEMA" ]; then
+    GENERATED_PROVIDER=$(sed -n '/^datasource /,/^}/p' "$GENERATED_SCHEMA" \
+        | sed -n 's/^[[:space:]]*provider[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
+        | head -n 1)
+fi
+if [ "$GENERATED_PROVIDER" != "$EXPECTED_PROVIDER" ]; then
+    echo "[init-config] Generating Prisma Client for $CLIENT ($SCHEMA_PATH)..."
+    if ! HOME=/app s6-setuidgid smanga ./node_modules/.bin/prisma generate --schema="$SCHEMA_PATH"; then
+        echo "[init-config] Failed to generate Prisma Client for $CLIENT" >&2
+        exit 1
+    fi
+else
+    echo "[init-config] Prisma Client already generated for $GENERATED_PROVIDER."
+fi
+
+HOME=/app s6-setuidgid smanga node --input-type=module - "$CLIENT" <<'NODE' || exit 1
+try {
+    const { PrismaClient } = await import('@prisma/client')
+    const prisma = new PrismaClient()
+    if (!prisma.queue_job) {
+        throw new Error('The generated client is missing the queue_job model')
+    }
+} catch (error) {
+    console.error(`[init-config] Prisma Client check failed for ${process.argv[2]}: ${error.message}`)
+    process.exitCode = 1
+}
+NODE
+PRISMA_DONE_MS=$(now_ms)
+
+if ! HOME=/app s6-setuidgid smanga ./node_modules/.bin/prisma migrate deploy --schema="$SCHEMA_PATH"; then
+    echo "[init-config] Failed to apply database migrations for $CLIENT" >&2
+    exit 1
+fi
+
+INIT_END_MS=$(now_ms)
+echo "[init-config] timing total=$((INIT_END_MS - INIT_START_MS))ms ownership=$((OWNERSHIP_DONE_MS - INIT_START_MS))ms prisma=$((PRISMA_DONE_MS - OWNERSHIP_DONE_MS))ms migrations=$((INIT_END_MS - PRISMA_DONE_MS))ms"

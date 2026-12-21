@@ -1,0 +1,769 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { extname, join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { deflateSync } from 'node:zlib'
+
+const ROOT = resolve('.')
+const DIST = resolve(ROOT, 'dist/docker')
+const SCREENSHOT_DIR = process.env.SCREENSHOT_DIR ? resolve(process.env.SCREENSHOT_DIR) : ''
+const VIEWPORTS = [
+  [1920, 1080, 'light'],
+  [1440, 900, 'light'],
+  [1280, 800, 'light'],
+  [768, 1024, 'light'],
+  [390, 844, 'light'],
+  [360, 800, 'light'],
+  [1440, 900, 'dark'],
+  [390, 844, 'dark'],
+]
+
+function chromePath() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH
+  if (process.platform === 'darwin') return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  if (process.platform === 'win32') {
+    return ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync)
+  }
+  return 'chromium'
+}
+
+function crc32(buffer) {
+  let crc = 0xffffffff
+  for (let i = 0; i < buffer.length; i++) {
+    crc ^= buffer[i]
+    for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1))
+  }
+  return (crc ^ 0xffffffff) >>> 0
+}
+function chunk(type, data) {
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const body = Buffer.concat([Buffer.from(type), data])
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(body))
+  return Buffer.concat([length, body, crc])
+}
+function makePng(width, height, top, bottom) {
+  const raw = Buffer.alloc((width * 3 + 1) * height)
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 3 + 1)
+    raw[row] = 0
+    for (let x = 0; x < width; x++) {
+      const t = y / Math.max(1, height - 1)
+      for (let c = 0; c < 3; c++) raw[row + 1 + x * 3 + c] = Math.round(top[c] * (1 - t) + bottom[c] * t)
+    }
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+const coverPng = makePng(120, 180, [102, 137, 245], [242, 139, 184])
+
+const media = [
+  { mediaId: 1, mediaName: '少年漫画', mediaPath: '/manga/shounen', mediaCover: 'media-1.png', browseType: 'flow', updateTime: '2026-12-20 10:00:00', mangaCount: 24 },
+  { mediaId: 2, mediaName: '少女漫画', mediaPath: '/manga/shoujo', mediaCover: 'media-2.png', browseType: 'single', updateTime: '2026-12-18 09:00:00', mangaCount: 18 },
+  { mediaId: 3, mediaName: '治愈日常', mediaPath: '/manga/iyashi', mediaCover: '', browseType: 'double', updateTime: '2026-12-12 08:00:00', mangaCount: 12 },
+]
+const latest = Array.from({ length: 36 }, (_, i) => {
+  const id = i + 1
+  return {
+    mangaId: id, mediaId: (i % 3) + 1, mangaName: `星之轨迹 ${id}`,
+    mangaCover: `cover-${id}.png`, chapterCount: 12 + id,
+    updateTime: '2026-12-20 12:00:00', unWatched: id % 5,
+    chapterName: `第 ${id} 话`,
+  }
+})
+const continueList = latest.slice(0, 6).map((item, i) => ({
+  ...item, chapterId: 100 + i + 1, chapterName: `第 ${i + 3} 话`, page: i + 2,
+  count: 24, finish: 0,
+}))
+const searchList = latest.slice(0, 12).map(item => ({ ...item, author: `作者 ${item.mangaId}` }))
+const tags = [
+  { tagId: 1, tagName: '校园', tagColor: '#6689F5', mangaCount: 12, readCount: 30 },
+  { tagId: 2, tagName: '奇幻', tagColor: '#A78BFA', mangaCount: 9, readCount: 21 },
+  { tagId: 3, tagName: '日常', tagColor: '#F28BB8', mangaCount: 7, readCount: 15 },
+]
+
+const mime = {
+  html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css',
+  png: 'image/png', svg: 'image/svg+xml', json: 'application/json', ico: 'image/x-icon',
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf',
+}
+
+function jsonResponse(response, data, status = 200) {
+  response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ code: status, data }))
+}
+
+function mockApi(request, response, url) {
+  const endpoint = url.pathname.replace(/^\/api\//, '')
+  if (endpoint.startsWith('image')) {
+    response.writeHead(200, { 'content-type': 'image/png' }).end(coverPng)
+    return
+  }
+  if (endpoint === 'deploy/status') return jsonResponse(response, { sql: { deploy: 1 } })
+  if (endpoint === 'client-user-config') return jsonResponse(response, { tagFilterMatchMode: 'union' })
+  if (endpoint === 'user-config') return jsonResponse(response, { userConfig: {} })
+  if (endpoint === 'media') {
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list: media, count: media.length }))
+    return
+  }
+  if (endpoint === 'manga') {
+    const mediaId = Number(url.searchParams.get('mediaId') || 1)
+    const item = media.find(m => m.mediaId === mediaId) || media[0]
+    const list = latest.filter(x => Number(x.mediaId) === mediaId)
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      code: 200, list, count: item.mangaCount, mediaName: item.mediaName,
+    }))
+    return
+  }
+  if (endpoint === 'latest/progress') {
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list: continueList, count: continueList.length }))
+    return
+  }
+  if (endpoint === 'latest') {
+    const page = Number(url.searchParams.get('page') || 1)
+    const size = Math.min(36, Number(url.searchParams.get('pageSize') || 12))
+    const start = (page - 1) * size
+    const list = latest.slice(start, start + size)
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list, count: latest.length }))
+    return
+  }
+  if (endpoint === 'chart-count') {
+    return jsonResponse(response, { mangaCount: 1280, chapterCount: 34210, mangaWeekAdd: 12, chapterWeekAdd: 86, readToday: 6, readThisWeek: 37 })
+  }
+  if (endpoint === 'chart-ranking') {
+    return jsonResponse(response, latest.slice(0, 10).map((item, index) => ({ mangaId: item.mangaId, count: 1000 - index * 30 })))
+  }
+  if (endpoint === 'collect') {
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list: [], count: 0 }))
+    return
+  }
+  if (endpoint === 'collect-manga') {
+    const list = latest.slice(0, 10).map((item, index) => ({ ...item, collectId: 500 + index, collectType: 'manga' }))
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list, count: list.length }))
+    return
+  }
+  if (endpoint === 'collect-chapter') {
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list: [], count: 0 }))
+    return
+  }
+  if (endpoint === 'search-mangas') {
+    const q = url.searchParams.get('searchText') || ''
+    const list = searchList.filter(item => !q || item.mangaName.includes(q) || String(item.author).includes(q))
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list, count: list.length }))
+    return
+  }
+  if (endpoint === 'search-chapters') {
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list: [], count: 0 }))
+    return
+  }
+  if (endpoint === 'history') {
+    const list = continueList.map((item, i) => ({ ...item, createTime: new Date(Date.now() - i * 3600_000).toISOString() }))
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list, count: list.length }))
+    return
+  }
+  if (endpoint === 'bookmark') {
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list: [], count: 0 }))
+    return
+  }
+  if (endpoint === 'tag') {
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list: tags, count: tags.length }))
+    return
+  }
+  if (endpoint === 'tags-manga') {
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list: latest.slice(0, 12), count: 12 }))
+    return
+  }
+  if (endpoint.startsWith('collect-')) {
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list: [], count: 0 }))
+    return
+  }
+  return jsonResponse(response, null)
+}
+
+async function startServer() {
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1')
+    if (url.pathname.startsWith('/api/')) {
+      request.resume()
+      mockApi(request, response, url)
+      return
+    }
+    if (url.pathname === '/favicon.ico') {
+      response.writeHead(204).end()
+      return
+    }
+    try {
+      const path = decodeURIComponent(url.pathname)
+      const file = resolve(DIST, '.' + path)
+      if (!file.startsWith(DIST)) return response.writeHead(404).end()
+      const content = await readFile(file)
+      response.writeHead(200, { 'content-type': mime[extname(file).slice(1)] || 'application/octet-stream' }).end(content)
+    } catch {
+      try {
+        const html = await readFile(join(DIST, 'index.html'))
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html)
+      } catch {
+        response.writeHead(404).end()
+      }
+    }
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return server
+}
+
+async function eventually(check, message, attempts = 200) {
+  for (let i = 0; i < attempts; i++) {
+    if (await check()) return
+    await delay(50)
+  }
+  throw new Error(message)
+}
+
+async function connectDebugger(browser, profile) {
+  let port = ''
+  await eventually(async () => {
+    if (browser.exitCode !== null) throw new Error('Chrome exited before opening devtools')
+    try {
+      port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]
+      return Boolean(port)
+    } catch { return false }
+  }, 'DevTools port did not open')
+  const tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+  const socket = new WebSocket(tabs.find(tab => tab.type === 'page').webSocketDebuggerUrl)
+  await once(socket, 'open')
+  let id = 0
+  const pending = new Map()
+  const errors = []
+  socket.addEventListener('message', ({ data }) => {
+    const reply = JSON.parse(data)
+    if (reply.id) {
+      const waiter = pending.get(reply.id)
+      if (!waiter) return
+      pending.delete(reply.id)
+      if (reply.error) waiter.reject(new Error(reply.error.message))
+      else waiter.resolve(reply.result)
+      return
+    }
+    if (reply.method === 'Runtime.exceptionThrown') {
+      errors.push(`exception: ${reply.params.exceptionDetails.exception?.description || reply.params.exceptionDetails.text}`)
+    }
+    if (reply.method === 'Runtime.consoleAPICalled' && reply.params.type === 'error') {
+      errors.push(`console.error: ${reply.params.args.map(a => a.value ?? a.description ?? '').join(' ')}`)
+    }
+    if (reply.method === 'Log.entryAdded' && reply.params.entry.level === 'error') {
+      errors.push(`log: ${reply.params.entry.text}`)
+    }
+  })
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    pending.set(++id, { resolve, reject })
+    socket.send(JSON.stringify({ id, method, params }))
+  })
+  const evaluate = async (expression) => {
+    const reply = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+    if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.exception?.description || reply.exceptionDetails.text)
+    return reply.result.value
+  }
+  return { send, evaluate, errors, close: () => socket.close() }
+}
+
+async function main() {
+  assert.ok(existsSync(join(DIST, 'index.html')), 'Run vite build --mode docker first')
+  const executable = chromePath()
+  assert.ok(executable && existsSync(executable), 'Chrome executable not found')
+  if (SCREENSHOT_DIR) await mkdir(SCREENSHOT_DIR, { recursive: true })
+  const server = await startServer()
+  const base = `http://127.0.0.1:${server.address().port}`
+  const temp = await mkdtemp(join(tmpdir(), 'smanga-pastel-ui-'))
+  const profile = join(temp, 'browser')
+  const browser = spawn(executable, [
+    '--headless', '--disable-gpu', '--no-first-run', '--disable-extensions',
+    '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
+  ], { windowsHide: true, stdio: 'ignore' })
+  let dbg
+  const results = []
+  try {
+    dbg = await connectDebugger(browser, profile)
+    const { send, evaluate, errors } = dbg
+    await send('Page.enable')
+    await send('Runtime.enable')
+    await send('Log.enable')
+    const viewport = (width, height) => send('Emulation.setDeviceMetricsOverride', {
+      width, height, deviceScaleFactor: 1, mobile: width < 768,
+    })
+    const captureScreenshot = async (filename) => {
+      if (!SCREENSHOT_DIR) return
+      const shot = await send('Page.captureScreenshot', {
+        format: 'png',
+        fromSurface: true,
+        captureBeyondViewport: false,
+      })
+      await writeFile(join(SCREENSHOT_DIR, filename), Buffer.from(shot.data, 'base64'))
+    }
+    const navigate = async (path, waitSelector, timeoutAttempts = 240) => {
+      await send('Page.navigate', { url: base + path })
+      await eventually(async () => {
+        try {
+          return await evaluate(`(() => {
+            const el = document.querySelector(${JSON.stringify(waitSelector)})
+            return Boolean(el && el.getBoundingClientRect().width > 0)
+          })()`)
+        } catch { return false }
+      }, `${path} did not render ${waitSelector}`, timeoutAttempts)
+      await delay(450)
+    }
+
+    const overflowAudit = async (label) => {
+      const report = await evaluate(`(() => {
+        const doc = document.documentElement
+        const body = document.body
+        const scrollers = [...document.querySelectorAll('.sa-main, .sa-mobile-main, .sa-search-body, .sa-mine-sheet')]
+          .filter(el => el.getClientRects().length)
+          .map(el => ({ cls: el.className, over: el.scrollWidth - el.clientWidth }))
+        const images = [...document.querySelectorAll('img, svg')].filter(el => el.getClientRects().length)
+        const distorted = []
+        const inverted = []
+        for (const el of images) {
+          const style = getComputedStyle(el)
+          if (/invert|hue-rotate\\(180/.test(style.filter)) inverted.push(el.className || el.tagName)
+          if (el.tagName === 'IMG' && style.objectFit === 'fill' && el.naturalWidth > 1 && el.naturalHeight > 1) {
+            const rect = el.getBoundingClientRect()
+            const natural = el.naturalWidth / el.naturalHeight
+            const rendered = rect.width / rect.height
+            if (Math.abs(natural - rendered) / natural > 0.15) distorted.push({ src: el.src.slice(-30), natural, rendered })
+          }
+        }
+        const covers = [...document.querySelectorAll('.pa-manga-cover')].slice(0, 6).map(el => {
+          const r = el.getBoundingClientRect()
+          return r.height ? r.width / r.height : 0
+        })
+        return {
+          docOverflow: doc.scrollWidth - doc.clientWidth,
+          bodyOverflow: body.scrollWidth - body.clientWidth,
+          scrollers,
+          distorted,
+          inverted,
+          covers,
+        }
+      })()`)
+      assert.ok(report.docOverflow <= 1, `${label}: document horizontal overflow ${report.docOverflow}px`)
+      assert.ok(report.bodyOverflow <= 1, `${label}: body horizontal overflow ${report.bodyOverflow}px`)
+      for (const item of report.scrollers) assert.ok(item.over <= 1, `${label}: ${item.cls} horizontal overflow ${item.over}px`)
+      assert.deepEqual(report.distorted, [], `${label}: distorted images`)
+      assert.deepEqual(report.inverted, [], `${label}: inverted images/svg`)
+      return report
+    }
+
+    const mobileNavAudit = async (label) => {
+      const report = await evaluate(`(() => {
+        const nav = document.querySelector('.sa-mobile-nav-bar')
+        const main = document.querySelector('.sa-mobile-main')
+        if (!nav || !main) return { missing: true }
+        const navRect = nav.getBoundingClientRect()
+        const items = [...nav.querySelectorAll('.sa-nav-item')].map(el => {
+          const r = el.getBoundingClientRect()
+          return { w: r.width, h: r.height, label: el.textContent.trim() }
+        })
+        const mainStyle = getComputedStyle(main)
+        const paddingBottom = parseFloat(mainStyle.paddingBottom) || 0
+        return {
+          missing: false,
+          navBottom: navRect.bottom,
+          navTop: navRect.top,
+          navHeight: navRect.height,
+          innerHeight,
+          items,
+          paddingBottom,
+          mainScrollable: main.scrollHeight > main.clientHeight
+        }
+      })()`)
+      assert.equal(report.missing, false, `${label}: missing mobile nav/main`)
+      assert.ok(report.items.length === 5, `${label}: expected 5 tabs, got ${report.items.length}`)
+      for (const item of report.items) {
+        assert.ok(item.w >= 44 && item.h >= 44, `${label}: tab ${item.label} touch area ${item.w}x${item.h}`)
+      }
+      assert.ok(report.navBottom <= report.innerHeight + 1, `${label}: nav overflows viewport bottom`)
+      assert.ok(report.navHeight >= 58 && report.navHeight <= 90, `${label}: nav height ${report.navHeight}`)
+      assert.ok(report.paddingBottom >= report.navHeight - 4, `${label}: main padding-bottom ${report.paddingBottom} < nav ${report.navHeight}`)
+      // 滚到底部检查最后内容不被底栏遮挡
+      const covered = await evaluate(`(() => {
+        const main = document.querySelector('.sa-mobile-main')
+        const nav = document.querySelector('.sa-mobile-nav-bar')
+        if (!main || !nav) return false
+        const root = main.firstElementChild
+        if (!root) return false
+        main.scrollTop = main.scrollHeight
+        const blocks = [...root.children].filter(el => el.getBoundingClientRect().height > 0)
+        const last = blocks[blocks.length - 1]
+        if (!last) return false
+        const lastRect = last.getBoundingClientRect()
+        const navRect = nav.getBoundingClientRect()
+        return lastRect.bottom > navRect.top + 2
+      })()`)
+      assert.equal(covered, false, `${label}: bottom navigation covers page content`)
+    }
+
+    const desktopLayoutAudit = async (label, expectWidth) => {
+      const report = await evaluate(`(() => {
+        const sidebar = document.querySelector('.sa-sidebar')
+        const topbar = document.querySelector('.sa-topbar')
+        const main = document.querySelector('.sa-main')
+        if (!sidebar || !topbar || !main) return { missing: true }
+        const s = sidebar.getBoundingClientRect()
+        const t = topbar.getBoundingClientRect()
+        const mediaItems = document.querySelectorAll('.sa-sidebar .sa-media-item').length
+        const subtitle = document.querySelector('.sa-sidebar .sa-logo-text small')?.textContent.trim() || ''
+        return { missing: false, sidebarWidth: s.width, topbarHeight: t.height, mediaItems, subtitle }
+      })()`)
+      assert.equal(report.missing, false, `${label}: desktop layout regions missing`)
+      assert.ok(Math.abs(report.sidebarWidth - 200) <= 1, `${label}: sidebar width ${report.sidebarWidth}`)
+      assert.ok(Math.abs(report.topbarHeight - 64) <= 1, `${label}: topbar height ${report.topbarHeight}`)
+      assert.ok(report.mediaItems >= 3, `${label}: sidebar dynamic media list empty (${report.mediaItems})`)
+      assert.equal(report.subtitle, 'pastel comic', `${label}: sidebar brand subtitle changed (${report.subtitle})`)
+    }
+
+    const homeAudit = async (label, width) => {
+      await eventually(
+        () => evaluate(`(() => {
+          const img = document.querySelector('.pa-hero-slide.is-active img.pa-hero-bg')
+          return Boolean(img && img.complete && img.naturalWidth > 0)
+        })()`),
+        `${label}: active hero background image not loaded`,
+        160,
+      )
+      const report = await evaluate(`(() => {
+        const hero = document.querySelector('.pa-hero')
+        const h = hero?.getBoundingClientRect()
+        const style = hero ? getComputedStyle(hero) : null
+        const active = document.querySelector('.pa-hero-slide.is-active')
+        const title = active?.querySelector('.pa-hero-content h1')?.textContent.trim()
+        const desc = active?.querySelector('.pa-hero-content p')?.textContent.trim()
+        const chips = [...(active?.querySelectorAll('.pa-hero-chip') || [])].map(el => el.textContent.trim()).filter(Boolean)
+        const coverCard = active?.querySelector('.pa-hero-cover-card')
+        const coverRect = coverCard?.getBoundingClientRect()
+        const coverInner = coverCard?.querySelector('.t-cover')
+        const coverImg = coverCard?.querySelector('img.pa-hero-cover-img')
+        const brandSub = document.querySelector('.sa-sidebar .sa-logo-text small')?.textContent.trim()
+          || document.querySelector('.sa-mobile-brand-sub')?.textContent.trim() || ''
+        const bgEl = active?.querySelector('.pa-hero-bg')
+        const bgStyle = bgEl ? getComputedStyle(bgEl) : null
+        const bgImg = active?.querySelector('img.pa-hero-bg')
+        const blurLayers = [...(active?.querySelectorAll('.pa-hero-blur') || [])].map(el => {
+          const cs = getComputedStyle(el)
+          return {
+            backdrop: cs.backdropFilter || cs.webkitBackdropFilter || '',
+            mask: cs.maskImage || cs.webkitMaskImage || '',
+          }
+        })
+        const cards = [...document.querySelectorAll('.pa-manga-grid .pa-manga-card')].slice(0, 12).map(el => {
+          const r = el.getBoundingClientRect()
+          return { top: Math.round(r.top), left: r.left, width: r.width }
+        })
+        const columns = new Set(cards.filter(c => c.top === cards[0]?.top).map(c => Math.round(c.left))).size
+        return {
+          heroHeight: h?.height, radius: style?.borderRadius, title, desc, chips, columns,
+          cards: document.querySelectorAll('.pa-manga-grid .pa-manga-card').length,
+          dots: document.querySelectorAll('.pa-hero-dots button').length,
+          dotsBackdrop: document.querySelector('.pa-hero-dots') ? (getComputedStyle(document.querySelector('.pa-hero-dots')).backdropFilter || '') : '',
+          arrows: document.querySelectorAll('.pa-hero-arrow').length,
+          brandSub,
+          mediaPills: document.querySelectorAll('.pa-category-bar .pa-pill').length,
+          cover: coverRect ? {
+            w: coverRect.width,
+            h: coverRect.height,
+            hasCover: Boolean(coverInner),
+            coverImgLoaded: Boolean(coverImg && coverImg.complete && coverImg.naturalWidth > 0),
+          } : null,
+          bgFit: bgStyle?.objectFit || '', bgImg: Boolean(bgImg),
+          bgImgLoaded: bgImg ? (bgImg.complete && bgImg.naturalWidth > 0) : false,
+          blurLayers,
+          activeIndex: [...document.querySelectorAll('.pa-hero-slide')].findIndex(el => el.classList.contains('is-active')),
+          slideCount: document.querySelectorAll('.pa-hero-slide').length,
+        }
+      })()`)
+      assert.ok(report.title && report.title.length > 0, `${label}: hero title missing`)
+      assert.notEqual(report.title, '欢迎来到宇宙漫画', `${label}: expected real manga slides, got fallback`)
+      assert.ok(report.desc && report.desc.length > 0, `${label}: hero description missing`)
+      assert.ok(report.chips.length >= 2, `${label}: expected author/media/chapter chips, got ${report.chips.length}`)
+      assert.ok(report.dots >= 2 && report.dots <= 6, `${label}: expected 2-6 carousel dots, got ${report.dots}`)
+      assert.equal(report.arrows, 2, `${label}: expected prev/next arrows`)
+      assert.ok(report.dotsBackdrop.includes('blur('), `${label}: glass dots missing backdrop-filter (${report.dotsBackdrop})`)
+      assert.ok(report.cover && report.cover.hasCover, `${label}: hero cover card missing`)
+      assert.ok(report.cover.coverImgLoaded, `${label}: hero right cover image not loaded`)
+      assert.ok(Math.abs(report.cover.w / report.cover.h - 2 / 3) < 0.03, `${label}: hero cover ratio ${report.cover.w / report.cover.h}`)
+      assert.equal(report.brandSub, 'pastel comic', `${label}: brand English subtitle changed (${report.brandSub})`)
+      assert.ok(report.mediaPills >= 4, `${label}: dynamic media category pills missing (${report.mediaPills})`)
+      assert.ok(report.bgImg && report.bgImgLoaded, `${label}: hero background cover image not loaded`)
+      assert.equal(report.bgFit, 'cover', `${label}: hero background object-fit ${report.bgFit}`)
+      assert.ok(report.blurLayers.length >= 3, `${label}: expected progressive blur layers, got ${report.blurLayers.length}`)
+      for (const layer of report.blurLayers) {
+        assert.ok(layer.backdrop.includes('blur('), `${label}: blur layer missing backdrop-filter (${layer.backdrop})`)
+        assert.ok(layer.mask.includes('gradient'), `${label}: blur layer missing mask-image gradient (${layer.mask})`)
+      }
+      const blurValues = report.blurLayers.map(l => Number((l.backdrop.match(/blur\(([\d.]+)px\)/) || [])[1] || 0))
+      assert.ok(blurValues.some(v => v >= 20), `${label}: expected heavy blur layer >=20px, got ${blurValues.join(',')}`)
+      assert.ok(blurValues.some(v => v > 0 && v <= 6), `${label}: expected light blur layer <=6px, got ${blurValues.join(',')}`)
+      if (width >= 1800) assert.ok(report.columns >= 6, `${label}: expected 6-7 columns, got ${report.columns}`)
+      else if (width >= 1440) assert.ok(report.columns >= 5, `${label}: expected 5-6 columns, got ${report.columns}`)
+      else if (width >= 1280) assert.ok(report.columns >= 4, `${label}: expected 4-5 columns, got ${report.columns}`)
+      else if (width >= 768) assert.ok(report.columns >= 3, `${label}: expected 3-4 columns, got ${report.columns}`)
+      else assert.equal(report.columns, 2, `${label}: expected two columns on mobile, got ${report.columns}`)
+      if (width >= 768) {
+        assert.ok(report.heroHeight >= 260 && report.heroHeight <= 300, `${label}: desktop hero height ${report.heroHeight}`)
+        assert.equal(report.radius, '22px', `${label}: desktop hero radius ${report.radius}`)
+      } else {
+        assert.ok(report.heroHeight >= 190 && report.heroHeight <= 220, `${label}: mobile hero height ${report.heroHeight}`)
+        assert.equal(report.radius, '18px', `${label}: mobile hero radius ${report.radius}`)
+      }
+      assert.ok(report.cards > 0, `${label}: no manga cards rendered`)
+      return report
+    }
+
+    const glassAudit = async (label, mobile) => {
+      const glass = await evaluate(`(() => {
+        const pick = (selector) => {
+          const el = document.querySelector(selector)
+          if (!el) return null
+          const cs = getComputedStyle(el)
+          return {
+            backdrop: cs.backdropFilter || cs.webkitBackdropFilter || '',
+            bg: cs.backgroundImage || cs.backgroundColor || '',
+          }
+        }
+        const ambient = document.querySelector('.pa-ambient')
+        const blobs = [...document.querySelectorAll('.pa-ambient__blob')]
+        const ambientStyle = ambient ? getComputedStyle(ambient) : null
+        return {
+          ambient: ambient ? {
+            position: ambientStyle.position,
+            pointerEvents: ambientStyle.pointerEvents,
+            blobs: blobs.length,
+            animation: blobs[0] ? getComputedStyle(blobs[0]).animationName : '',
+          } : null,
+          topbar: pick('.sa-topbar'),
+          sidebar: pick('.sa-sidebar'),
+          stat: pick('.pa-stat-card'),
+          card: pick('.pa-manga-card .pa-manga-info'),
+          mobileHeader: pick('.sa-mobile-header'),
+          mobileNav: pick('.sa-mobile-nav-bar'),
+        }
+      })()`)
+      assert.ok(glass.ambient, `${label}: ambient mesh background missing`)
+      assert.equal(glass.ambient.position, 'fixed', `${label}: ambient background not fixed`)
+      assert.equal(glass.ambient.pointerEvents, 'none', `${label}: ambient background intercepts pointer events`)
+      assert.ok(glass.ambient.blobs >= 4, `${label}: expected 4 ambient blobs, got ${glass.ambient.blobs}`)
+      assert.ok(glass.ambient.animation.includes('pa-ambient-drift'), `${label}: ambient animation missing (${glass.ambient.animation})`)
+      const targets = mobile
+        ? [['mobile header', glass.mobileHeader], ['mobile nav', glass.mobileNav], ['stat card', glass.stat], ['manga card', glass.card]]
+        : [['topbar', glass.topbar], ['sidebar', glass.sidebar], ['stat card', glass.stat], ['manga card', glass.card]]
+      for (const [name, item] of targets) {
+        assert.ok(item, `${label}: ${name} missing for glass audit`)
+        assert.ok(item.backdrop.includes('blur('), `${label}: ${name} missing backdrop-filter (${item.backdrop})`)
+        assert.ok(item.bg && item.bg !== 'none', `${label}: ${name} missing glass background`)
+      }
+    }
+
+    for (const [width, height, themeMode] of VIEWPORTS) {
+      const mobile = width < 768
+      const label = `${width}x${height} ${themeMode}`
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile })
+      await send('Emulation.setTouchEmulationEnabled', { enabled: mobile })
+      await send('Page.navigate', { url: base + '/' })
+      await eventually(async () => {
+        try { return await evaluate('document.readyState === "complete"') } catch { return false }
+      }, `${label}: initial load failed`)
+      await evaluate(`localStorage.setItem('theme', ${JSON.stringify(themeMode)})`)
+      errors.length = 0
+
+      // useColorTheme/preferences 初始化时只读取一次 localStorage('theme')，
+      // 设置后必须完整导航（使用带 query 的 URL 确保同地址也会重新加载文档）以应用深色模式。
+      // colorTheme 的实际存储 key 为 STORAGE_KEYS.colorTheme('theme')
+      await evaluate(`window.localStorage.setItem('theme', ${JSON.stringify(themeMode)})`)
+      await navigate('/?theme=' + themeMode, mobile ? '.style-a-mobile .pa-hero' : '.style-a .pa-hero')
+      const rootSelector = mobile ? '.style-a-mobile' : '.style-a'
+      const darkPresent = () => evaluate(`Boolean(document.querySelector(${JSON.stringify(rootSelector + '.sa-dark')}))`)
+      if (themeMode === 'dark') {
+        if (!(await darkPresent())) {
+          // 兜底：通过顶栏主题切换按钮切入深色（preferencesStore 写回 'theme'）
+          await evaluate(`(() => {
+            const btn = document.querySelector('.sa-theme-quick')
+              || document.querySelector('.sa-header-actions button[title*="暗色"], .sa-header-actions button[aria-label*="暗色"], .sa-header-actions button[title*="深色"], .sa-header-actions button[aria-label*="深色"]')
+            if (btn) btn.click()
+            return Boolean(btn)
+          })()`)
+          await delay(220)
+        }
+        await eventually(darkPresent, `${label}: dark class missing`)
+        const colors = await evaluate(`(() => {
+          const root = document.querySelector(${JSON.stringify(rootSelector)})
+          const card = document.querySelector('.pa-stat-card')
+          return { bg: getComputedStyle(root).backgroundColor, cardBg: card ? (getComputedStyle(card).backgroundImage || getComputedStyle(card).backgroundColor) : '' }
+        })()`)
+        assert.equal(colors.bg, 'rgb(23, 24, 39)', `${label}: dark page bg ${colors.bg}`)
+        assert.ok(colors.cardBg && colors.cardBg !== 'none', `${label}: dark glass card background missing (${colors.cardBg})`)
+      } else {
+        if (await darkPresent()) {
+          await evaluate(`document.querySelector('.sa-theme-quick')?.click()`)
+          await delay(200)
+        }
+        const bg = await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(rootSelector)})).backgroundColor`)
+        assert.equal(bg, 'rgb(246, 245, 252)', `${label}: light page bg ${bg}`)
+      }
+
+      if (!mobile) await desktopLayoutAudit(label + ' home', 200)
+      await homeAudit(label + ' home', width)
+      await glassAudit(label + ' home', mobile)
+      await overflowAudit(label + ' home')
+      const coverRatios = await evaluate(`[...document.querySelectorAll('.pa-manga-cover')].slice(0, 8).map(el => {
+        const r = el.getBoundingClientRect(); return r.height ? r.width / r.height : 0
+      })`)
+      for (const ratio of coverRatios) assert.ok(Math.abs(ratio - 2 / 3) < 0.03, `${label}: cover ratio ${ratio}`)
+      if (mobile) await mobileNavAudit(label + ' home')
+      if (width === 1440 && height === 900 && themeMode === 'light') await captureScreenshot('desktop-1440-home-light.png')
+      if (width === 1440 && height === 900 && themeMode === 'dark') await captureScreenshot('desktop-1440-home-dark.png')
+      if (width === 390 && height === 844 && themeMode === 'light') await captureScreenshot('mobile-390-home-light.png')
+      if (width === 390 && height === 844 && themeMode === 'dark') await captureScreenshot('mobile-390-home-dark.png')
+      await evaluate(`localStorage.getItem('theme') === ${JSON.stringify(themeMode)} ? true : (() => { throw new Error('theme not persisted') })()`)
+
+      // 真实路由 /media 渲染 theme-a/pages/media.vue（根节点 .ta-media）
+      await navigate('/media', mobile ? '.style-a-mobile .ta-media' : '.style-a .ta-media')
+      await overflowAudit(label + ' media')
+      const mediaCards = await evaluate(`document.querySelectorAll('.ta-media-card').length`)
+      assert.ok(mediaCards === 3, `${label}: expected 3 media cards, got ${mediaCards}`)
+      const coverRatio = await evaluate(`(() => { const el = document.querySelector('.ta-media-cover'); if (!el) return 0; const r = el.getBoundingClientRect(); return r.height ? r.width / r.height : 0 })()`)
+      if (width >= 768) assert.ok(coverRatio > 1, `${label}: media cover missing or invalid ratio ${coverRatio}`)
+      if (mobile) await mobileNavAudit(label + ' media')
+      if (width === 1440 && height === 900 && themeMode === 'light') await captureScreenshot('desktop-1440-media-light.png')
+
+      await navigate('/search?q=' + encodeURIComponent('星之轨迹'), mobile ? '.style-a-mobile .search-page' : '.style-a .search-page')
+      await overflowAudit(label + ' search')
+      await eventually(() => evaluate(`document.querySelectorAll('.search-grid .t-manga-card').length > 0`), `${label}: search results missing`)
+      if (mobile) await mobileNavAudit(label + ' search')
+
+      await navigate('/setting/user', mobile ? '.style-a-mobile .setting-page' : '.style-a .setting-page')
+      await overflowAudit(label + ' settings')
+      if (mobile) await mobileNavAudit(label + ' settings')
+
+      if (mobile) {
+        await navigate('/', '.style-a-mobile .pa-hero')
+        await evaluate(`document.querySelector('.sa-mobile-search-entry')?.click()`)
+        await eventually(() => evaluate(`Boolean(document.querySelector('.sa-search-overlay'))`), `${label}: mobile search overlay did not open`)
+        await overflowAudit(label + ' mobile search')
+        await evaluate(`(() => { const input = document.querySelector('.sa-search-overlay input'); if (!input) return; input.value = '星'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+        await eventually(() => evaluate(`document.querySelectorAll('.sa-search-result').length > 0 || document.querySelectorAll('.sa-search-tag-list .pa-pill').length > 0`), `${label}: mobile realtime search returned nothing`)
+        await evaluate(`document.querySelector('.sa-search-cancel')?.click()`)
+        await delay(150)
+        // 打开「我的」中心
+        const mineTab = await evaluate(`(() => {
+          const items = [...document.querySelectorAll('.sa-mobile-nav-bar .sa-nav-item')]
+          const mine = items.find(el => el.textContent.includes('我的'))
+          if (!mine) return false
+          mine.click()
+          return true
+        })()`)
+        assert.equal(mineTab, true, `${label}: mine tab missing`)
+        await eventually(() => evaluate(`Boolean(document.querySelector('.sa-mine-sheet'))`), `${label}: mine sheet did not open`)
+        await overflowAudit(label + ' mine sheet')
+        await evaluate(`document.querySelector('.sa-mine-actions .pa-btn--ghost')?.click()`)
+      } else if (width === 1440) {
+        // 折叠侧边栏检查 Tooltip(原生 title) 与宽度
+        await evaluate(`document.querySelector('.sa-collapse-btn')?.click()`)
+        await eventually(() => evaluate(`document.querySelector('.sa-sidebar')?.getBoundingClientRect().width <= 80`), `${label}: sidebar did not collapse`)
+        const tooltip = await evaluate(`Boolean(document.querySelector('.sa-sidebar .sa-nav-item')?.getAttribute('title'))`)
+        assert.equal(tooltip, true, `${label}: collapsed sidebar missing tooltips`)
+        await evaluate(`document.querySelector('.sa-collapse-btn')?.click()`)
+        await eventually(() => evaluate(`Math.abs((document.querySelector('.sa-sidebar')?.getBoundingClientRect().width || 0) - 200) <= 1`), `${label}: sidebar did not expand`)
+        // 全站搜索快捷键 Ctrl/Cmd+K 聚焦
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'k', code: 'KeyK', modifiers: 4, windowsVirtualKeyCode: 75 })
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'k', code: 'KeyK', modifiers: 4, windowsVirtualKeyCode: 75 })
+        const focused = await evaluate(`document.activeElement === document.querySelector('.sa-search input')`)
+        assert.equal(focused, true, `${label}: Ctrl/Cmd+K did not focus global search`)
+      }
+
+      // 登录页浅/深色独立验收（首尾分辨率各测一次）
+      if ((width === 1440 && themeMode === 'light') || (width === 390 && themeMode === 'light')) {
+        await navigate('/login', '.ta-login .ta-login-card')
+        await overflowAudit(label + ' login')
+        const loginInfo = await evaluate(`(() => {
+          const card = document.querySelector('.ta-login-card')
+          const cs = getComputedStyle(card)
+          const blobs = [...document.querySelectorAll('.ta-aurora-blob')]
+          const toggle = document.querySelector('.ta-login-theme')
+          return {
+            href: document.querySelector('.ta-apk-box a')?.getAttribute('href'),
+            logo: Boolean(document.querySelector('.ta-login-logo img[src*="brand-logo"]')),
+            title: document.querySelector('.ta-logo-text')?.textContent.trim(),
+            subtitle: document.querySelector('.ta-logo-sub')?.textContent.trim() || '',
+            radius: cs.borderRadius,
+            backdrop: cs.backdropFilter || cs.webkitBackdropFilter || '',
+            blobs: blobs.length,
+            blobAnimation: blobs[0] ? getComputedStyle(blobs[0]).animationName : '',
+            toggleBackdrop: toggle ? (getComputedStyle(toggle).backdropFilter || getComputedStyle(toggle).webkitBackdropFilter || '') : '',
+          }
+        })()`)
+        assert.equal(loginInfo.href, 'https://github.com/wsdbb72/smanga-macos/', `${label}: download link changed`)
+        assert.equal(loginInfo.logo, true, `${label}: brand logo missing`)
+        assert.equal(loginInfo.title, '宇宙漫画', `${label}: brand title changed`)
+        assert.equal(loginInfo.subtitle, 'pastel comic', `${label}: login subtitle changed`) 
+        assert.equal(loginInfo.radius, '24px', `${label}: login card radius ${loginInfo.radius}`)
+        assert.ok(loginInfo.backdrop.includes('blur(28px)'), `${label}: login card backdrop-filter ${loginInfo.backdrop}`)
+        assert.ok(loginInfo.backdrop.includes('saturate(1.8)') || loginInfo.backdrop.includes('saturate(180%)'), `${label}: login card saturation ${loginInfo.backdrop}`)
+        assert.ok(loginInfo.blobs >= 4, `${label}: login aurora blobs missing`)
+        assert.ok(loginInfo.blobAnimation.includes('ta-aurora-drift'), `${label}: login aurora animation missing (${loginInfo.blobAnimation})`)
+        assert.ok(loginInfo.toggleBackdrop.includes('blur('), `${label}: login theme toggle glass missing`)
+        if (width === 1440) await captureScreenshot('desktop-1440-login-light.png')
+        // 登录页主题切换
+        await evaluate(`document.querySelector('.ta-login-theme')?.click()`)
+        await eventually(() => evaluate(`document.querySelector('.ta-login')?.classList.contains('sa-dark')`), `${label}: login theme toggle failed`)
+        await overflowAudit(label + ' login dark')
+        if (width === 1440) {
+          await captureScreenshot('desktop-1440-login-dark.png')
+          const darkLogin = await evaluate(`(() => {
+            const root = document.querySelector('.ta-login')
+            const card = document.querySelector('.ta-login-card')
+            return {
+              cardBg: getComputedStyle(card).backgroundImage || getComputedStyle(card).backgroundColor,
+              rootBg: getComputedStyle(root).backgroundImage || getComputedStyle(root).backgroundColor,
+            }
+          })()`)
+          assert.ok(darkLogin.cardBg && darkLogin.cardBg !== 'none', `${label}: dark login card background missing`)
+          assert.ok(darkLogin.rootBg && darkLogin.rootBg !== 'none', `${label}: dark login background missing`)
+        }
+        await evaluate(`document.querySelector('.ta-login-theme')?.click()`)
+        await delay(120)
+      }
+
+      await delay(200)
+      assert.deepEqual(errors, [], `${label}: console errors:\n${errors.join('\n')}`)
+      results.push(`${width}x${height} ${themeMode}: PASS`)
+      console.log(`✓ ${width}x${height} ${themeMode}`)
+    }
+  } finally {
+    dbg?.close()
+    if (browser?.pid && browser.exitCode === null) {
+      const done = once(browser, 'close')
+      browser.kill()
+      await Promise.race([done, delay(1000)])
+    }
+    if (server.listening) await new Promise(resolve => server.close(resolve))
+    await rm(temp, { recursive: true, force: true, maxRetries: 5 })
+  }
+  console.log(`\nPastel UI acceptance passed (${results.length} viewport/theme combinations).`)
+}
+
+
+main().catch((error) => {
+  console.error(error)
+  process.exit(1)
+})

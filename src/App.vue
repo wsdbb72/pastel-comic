@@ -1,0 +1,223 @@
+<template>
+	<div class="main" id="app">
+		<div class="view">
+			<el-config-provider :locale="elLocale">
+				<router-view />
+			</el-config-provider>
+			<ThemeAlertDialog />
+		</div>
+	</div>
+</template>
+
+<script lang="ts" setup>
+import { global_set_json, Cookies } from '@/utils';
+import { config, pageSizeConfig, userConfig } from '@/store';
+import { useRoute, useRouter } from 'vue-router';
+import languages from '@/store/language';
+import { computed, onBeforeUnmount, watch, watchEffect } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { set_theme } from '@/style/theme';
+import userApi from './api/account';
+import useBrowseStore from './store/browse';
+import { sessionStore } from '@/store/session';
+import { preferencesStore } from '@/store/preferences';
+import { normalizeMobileMangaTitleLines, normalizeTagMatchMode, normalizeUserConfigPayload } from '@/utils/user-config';
+import ThemeAlertDialog from '@/views/components/theme-alert-dialog.vue';
+import { readerCustomQuality, readerCustomWidth } from '@/utils/compression-estimate';
+import { readerImagePreference, refreshReaderCompressionAvailability } from '@/utils/reader-image-quality';
+import { useDarkUi } from '@/views/composables/use-dark-ui';
+import { BACK_PRIORITIES, installNativeBackBridge, nativeBridge, refreshNativeEnv, registerBackHandler, setStatusBarStyle } from '@/utils/native-bridge';
+
+
+const route = useRoute();
+const router = useRouter();
+const browse = useBrowseStore();
+const { locale } = useI18n();
+useDarkUi();
+
+// Native WebView 适配：初始化环境、状态栏、返回优先级栈
+refreshNativeEnv();
+installNativeBackBridge();
+watchEffect(() => {
+	const dark = preferencesStore.shellTheme === 'D'
+		? preferencesStore.themeDColor === 'dark'
+		: preferencesStore.colorTheme === 'dark';
+	setStatusBarStyle(dark ? 'dark' : 'light', dark ? '#171827' : '#F6F5FC');
+});
+onBeforeUnmount(registerBackHandler(() => {
+	// 1. 关闭最上层弹窗 / 抽屉
+	const overlays = Array.from(document.querySelectorAll<HTMLElement>('.smanga-backable'))
+		.filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
+		.filter((el) => !el.matches('.sa-mobile-sidebar-backdrop, .sa-search-overlay, .sa-mine-backdrop'));
+	if (overlays.length) {
+		const overlay = overlays[overlays.length - 1];
+		const closer = overlay.querySelector<HTMLElement>('.smanga-back-close');
+		(closer && closer.getClientRects().length > 0 ? closer : overlay).click();
+		return true;
+	}
+	const elementClose = document.querySelector<HTMLElement>('.el-overlay .el-dialog__headerbtn, .el-overlay .el-message-box__headerbtn');
+	if (elementClose && elementClose.getClientRects().length > 0) {
+		elementClose.click();
+		return true;
+	}
+	return false;
+}, { priority: BACK_PRIORITIES.MODAL, id: 'global-modal-back' }));
+onBeforeUnmount(registerBackHandler(() => {
+	// 4. 章节列表 -> 漫画详情
+	if (route.name === 't-chapter-list') {
+		const mangaId = Number(route.params.mangaId) || 0;
+		if (mangaId) { void router.push(`/manga/${mangaId}`); return true; }
+	}
+	return false;
+}, { priority: BACK_PRIORITIES.MANGA_DETAIL, id: 'chapter-to-manga' }));
+onBeforeUnmount(registerBackHandler(() => {
+	// 5. 回上一页
+	if (route.name === 't-reader' && route.query.mangaId) {
+		void router.push(`/manga/${Number(route.query.mangaId)}`);
+		return true;
+	}
+	if (route.name && route.name !== 't-home' && route.name !== 't-login' && route.name !== 'init') {
+		if (window.history.length > 1) { router.back(); return true; }
+		if (route.path !== '/') { void router.push('/'); return true; }
+	}
+	return false;
+}, { priority: BACK_PRIORITIES.HISTORY, id: 'global-history-back' }));
+void nativeBridge;
+
+
+const elLocale = computed(() => {
+	const index = userConfig.language;
+	for (let i = 0; i < languages.length; i++) {
+		if (languages[i].value === index) {
+			return languages[i].components;
+		}
+	}
+	return '';
+});
+
+// 此项必须在路由初始化前完成：Android 首屏可能是 /init 或 /login，
+// 不能随着这些页面的业务初始化一同被跳过。
+window.addEventListener('smanga-platform-ready', init_platform);
+init_platform();
+onBeforeUnmount(() => window.removeEventListener('smanga-platform-ready', init_platform));
+sessionStore.hydrate();
+
+let initializedToken = '';
+// 首次直开首页时，路由 path 在导航完成前后都可能是 /。
+watch([() => route.name, () => route.path], system_init, { immediate: true });
+
+// 设置屏幕尺寸
+set_screen_type();
+window.addEventListener('resize', set_screen_type);
+
+async function system_init() {
+	if (!route.name || route.name === 'init' || route.name === '404') return;
+	if (route.name === 't-login') {
+		initializedToken = '';
+		return;
+	}
+
+	const token = Cookies.getToken();
+	if (token) void refreshReaderCompressionAvailability(token !== initializedToken);
+	if (token && token === initializedToken) return;
+
+	// 获取用户设置
+	const loaded = await get_setting();
+	if (!loaded) return;
+	initializedToken = token;
+
+	// 获取书签列表
+	browse.load_bookmark_list();
+}
+
+function refreshCompressionOnFocus() {
+	if (document.visibilityState === 'visible' && Cookies.getToken()) {
+		void refreshReaderCompressionAvailability(true);
+	}
+}
+document.addEventListener('visibilitychange', refreshCompressionOnFocus);
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', refreshCompressionOnFocus));
+
+function init_platform() {
+	// APK 的 WebView 在页面脚本加载前已设置 User-Agent；javaObj 可能稍后才注入。
+	const bridge = (window as typeof window & { javaObj?: { edgeToEdge?: boolean } }).javaObj;
+	const userAgent = navigator.userAgent;
+	config.android = Boolean(bridge) || userAgent.includes('SmangaAPK');
+	// 原生层关闭延伸模式时已经使用 statusBarsPadding，网页不再重复占位。
+	config.androidTopSeat = config.android && bridge?.edgeToEdge !== false
+		&& !userAgent.includes('SmangaAPKNativeTopInset');
+}
+
+/**
+ * 设置屏幕尺寸
+ */
+function set_screen_type() {
+	// const screen = window.screen.width;
+	const screen = document.body.scrollWidth;
+
+	// ElMessage(String(screen));
+	if (screen < 390) {
+		config.screenType = 'mini';
+	} else if (screen < 768) {
+		config.screenType = 'small';
+	} else if (screen < 1200) {
+		config.screenType = 'tablet';
+	} else if (screen < 1920) {
+		config.screenType = 'middle';
+	} else if (screen < 2460) {
+		config.screenType = 'large';
+	} else if (screen < 4000) {
+		config.screenType = '2k';
+	} else {
+		config.screenType = '4k';
+	}
+
+	// 设置移动端标识（768px 以下视为移动端）
+	config.isMobile = screen < 768;
+
+	// ElMessage(String(window.screen.width)+','+String(window.screen.height));
+}
+
+async function get_setting() {
+	const res = await userApi.get_user_config();
+	const configValue = normalizeUserConfigPayload(res);
+	if (!configValue) return false;
+
+	// 使用数据库用户设置，覆盖当前设置
+	Object.assign(userConfig, configValue.userConfig, {
+		mobileMangaTitleLines: normalizeMobileMangaTitleLines(configValue.userConfig.mobileMangaTitleLines),
+		tagFilterMatchMode: normalizeTagMatchMode(configValue.userConfig.tagFilterMatchMode),
+		readImageQuality: readerImagePreference(configValue.userConfig.readImageQuality),
+		readImageCustomWidth: readerCustomWidth(configValue.userConfig.readImageCustomWidth),
+		readImageCustomQuality: readerCustomQuality(configValue.userConfig.readImageCustomQuality),
+	});
+	Object.assign(pageSizeConfig, configValue.pageSizeConfig);
+
+	preferencesStore.refreshLegacyValues();
+	if (userConfig?.mangaPageSize != 0) {
+		browse.mangaListPageSizeCache = preferencesStore.mangaPageSize;
+	}
+	if (userConfig?.chapterPageSize != 0) {
+		browse.chapterListPageSizeCache = preferencesStore.chapterPageSize;
+	}
+
+	// 对于功能页面 优先从缓存中加载用户配置
+	global_set_json('userConfig', userConfig);
+	global_set_json('pageSizeConfig', pageSizeConfig);
+
+	// 设置语言
+	preferencesStore.setLanguage(userConfig.language);
+	locale.value = userConfig.language;
+
+	// 设置主题
+	set_theme(userConfig.theme);
+
+	return true;
+}
+</script>
+
+<style lang="less">
+.main {
+	min-height: 100vh;
+}
+</style>

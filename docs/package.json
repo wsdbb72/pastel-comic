@@ -1,0 +1,15 @@
+{
+  "name": "smanga-docs",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "build:pages": "vitepress build --base /smanga/ --outDir .vitepress/dist/pages",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}

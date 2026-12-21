@@ -1,0 +1,58 @@
+@font-face {
+  font-family: "iconfont"; /* Project id 3852924 */
+  src: url('iconfont.eot?t=1741946460887'); /* IE9 */
+  src: url('iconfont.eot?t=1741946460887#iefix') format('embedded-opentype'), /* IE6-IE8 */
+       url('iconfont.woff2?t=1741946460887') format('woff2'),
+       url('iconfont.woff?t=1741946460887') format('woff'),
+       url('iconfont.ttf?t=1741946460887') format('truetype'),
+       url('iconfont.svg?t=1741946460887#iconfont') format('svg');
+}
+
+.iconfont {
+  font-family: "iconfont" !important;
+  font-size: 16px;
+  font-style: normal;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.icon-success-fill:before {
+  content: "\e70d";
+}
+
+.icon-isread:before {
+  content: "\e627";
+}
+
+.icon-biaoqian:before {
+  content: "\e877";
+}
+
+.icon-sousuo:before {
+  content: "\e651";
+}
+
+.icon-paixu:before {
+  content: "\e610";
+}
+
+.icon-liebiaoshitu:before {
+  content: "\e8dc";
+}
+
+.icon-gonggeshitu:before {
+  content: "\e8dd";
+}
+
+.icon-yuyan:before {
+  content: "\e618";
+}
+
+.icon-mulu:before {
+  content: "\e603";
+}
+
+.icon-bookmark:before {
+  content: "\ebd6";
+}
+

@@ -1,0 +1,2452 @@
+From 62ea70af4e556fe5d3e0a7a203b75d5a562d18c2 Mon Sep 17 00:00:00 2001
+From: wsdbb72 <17094958+wsdbb72@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 09:00:59 +0800
+Subject: [PATCH] perf(opds): harden OPDS protocol/cache/concurrency and queue
+ cleanup
+
+---
+ app/controllers/opds_controller.ts            | 266 +++++++++++-------
+ app/middleware/auth_middleware.ts             |   4 +-
+ app/services/chapter_archive_service.ts       |  54 ++++
+ app/services/clear_compress_job.ts            | 181 +++++++++---
+ app/services/compress_chapter_job.ts          |  12 +-
+ app/services/media_file_access_service.ts     | 113 +++++++-
+ app/services/opds_progress_service.ts         |   9 +-
+ app/services/pse_cache_service.ts             |  53 +++-
+ app/services/queue/sql_queue_repository.ts    |  50 +++-
+ .../queue/sql_queue_worker_service.ts         |  45 ++-
+ app/utils/basic_auth.ts                       |  58 +++-
+ app/utils/chapter_order.ts                    |  14 +
+ app/utils/http_etag.ts                        |  31 ++
+ app/utils/opds.ts                             |  74 ++++-
+ app/utils/streaming_zip.ts                    |  40 ++-
+ bin/server.ts                                 |  16 +-
+ tests/unit/archive_atomic.spec.ts             |  47 ++++
+ tests/unit/basic_auth.spec.ts                 |  85 ++++++
+ tests/unit/clear_compress_job.spec.ts         | 110 ++++++++
+ tests/unit/http_etag.spec.ts                  |  37 ++-
+ tests/unit/media_file_access_service.spec.ts  |  67 +++++
+ tests/unit/opds_optimizations.spec.ts         | 134 +++++++++
+ tests/unit/pse_cache_service.spec.ts          |  20 +-
+ tests/unit/queue_stability.spec.ts            | 102 +++++++
+ 24 files changed, 1415 insertions(+), 207 deletions(-)
+ create mode 100644 tests/unit/archive_atomic.spec.ts
+ create mode 100644 tests/unit/basic_auth.spec.ts
+ create mode 100644 tests/unit/clear_compress_job.spec.ts
+ create mode 100644 tests/unit/opds_optimizations.spec.ts
+ create mode 100644 tests/unit/queue_stability.spec.ts
+
+diff --git a/app/controllers/opds_controller.ts b/app/controllers/opds_controller.ts
+index d433edc..18258f6 100644
+--- a/app/controllers/opds_controller.ts
++++ b/app/controllers/opds_controller.ts
+@@ -27,13 +27,18 @@ import {
+   OpdsEntry,
+   OpdsFeed,
+   OpdsLink,
+-  chapter_mime,
+   image_mime,
++  normalize_opds_search_query,
+   opds_base_url,
+-  opds_url,
++  opds_collects_order_by,
++  opds_cover_identity,
++  opds_latest_order_by,
+   opds_search_conditions,
++  opds_search_order_by,
++  opds_url,
+   render_feed,
+   render_entry,
++  safe_issued_date,
+   xml_escape,
+   latest_updated,
+   OPDS_FALLBACK_UPDATED,
+@@ -45,18 +50,19 @@ import { mark_module_loaded, record_first_request_phase } from '#utils/request_t
+ import { resolveLibraryFileRecord } from '#services/library_file_response'
+ import { getPseThumbnail } from '#services/pse_cache_service'
+ import { schedule_opds_progress } from '#services/opds_progress_service'
+-import { cached_count } from '#services/count_cache_service'
++import { cached_count, clear_count_cache } from '#services/count_cache_service'
+ import {
+   create_streaming_zip_stream,
+   prepare_streaming_zip_entries,
+   slice_stream_byte_range,
+   streaming_zip_etag,
+   streaming_zip_last_modified,
++  streaming_zip_limit_status,
+   streaming_zip_total_size,
+ } from '#utils/streaming_zip'
+ import { make_file_validators, select_http_range } from '#utils/http_range'
+-import { sort_chapter_rows } from '#utils/chapter_order'
+-import { if_none_match_matches, strong_etag } from '#utils/http_etag'
++import { slice_sorted_chapter_page } from '#utils/chapter_order'
++import { if_none_match_matches, is_not_modified, strong_etag } from '#utils/http_etag'
+ import {
+   authorizeImageFile,
+   listChapterImages,
+@@ -82,10 +88,13 @@ function page_size(): number {
+   return 30
+ }
+ 
+-/** OPDS page 参数必须为正整数；非法/小数/Infinity 回退到第 1 页，避免 Prisma skip 报错。 */
+-function positive_page(value: unknown): number {
++export const OPDS_MAX_PAGE = 1000
++
++/** OPDS page 参数必须为正整数；非法/小数/Infinity 回退到第 1 页，并限制上限避免超大 OFFSET。 */
++export function positive_page(value: unknown): number {
+   const page = Number(value)
+-  return Number.isSafeInteger(page) && page >= 1 ? page : 1
++  if (!Number.isSafeInteger(page) || page < 1) return 1
++  return Math.min(page, OPDS_MAX_PAGE)
+ }
+ 
+ function is_head_request(request: any): boolean {
+@@ -171,25 +180,56 @@ function media_scope_cache_key(user: any) {
+ 
+ type OpdsLatestFilterIds = { mediaIds: number[]; pathIds: number[] }
+ 
++const OPDS_LATEST_CACHE_TTL_MS = 30_000
++let latestFilterIdsCache: { expiresAt: number; ids: OpdsLatestFilterIds } | null = null
++let latestFilterIdsPending: Promise<OpdsLatestFilterIds> | null = null
++
++/** 清理 /opds/latest 的活跃媒体/路径集合与分页计数短 TTL 缓存。 */
++export function clear_opds_latest_cache() {
++  latestFilterIdsCache = null
++  latestFilterIdsPending = null
++  clear_count_cache(prisma, 'opds:latest:')
++}
++
++async function load_active_opds_filter_ids(): Promise<OpdsLatestFilterIds> {
++  if (latestFilterIdsCache && latestFilterIdsCache.expiresAt > Date.now()) {
++    return latestFilterIdsCache.ids
++  }
++  if (!latestFilterIdsPending) {
++    latestFilterIdsPending = Promise.all([
++      prisma.media.findMany({ where: { deleteFlag: 0 }, select: { mediaId: true } }),
++      prisma.path.findMany({ where: { deleteFlag: 0 }, select: { pathId: true } }),
++    ])
++      .then(([mediaRows, pathRows]) => {
++        const ids: OpdsLatestFilterIds = {
++          pathIds: pathRows
++            .map((row: any) => Number(row.pathId))
++            .filter((id: number) => Number.isSafeInteger(id) && id > 0),
++          mediaIds: mediaRows
++            .map((row: any) => Number(row.mediaId))
++            .filter((id: number) => Number.isSafeInteger(id) && id > 0),
++        }
++        latestFilterIdsCache = {
++          expiresAt: Date.now() + OPDS_LATEST_CACHE_TTL_MS,
++          ids,
++        }
++        return ids
++      })
++      .finally(() => {
++        latestFilterIdsPending = null
++      })
++  }
++  return latestFilterIdsPending
++}
++
+ /**
+  * 用标量 mediaId/pathId 过滤替代 Prisma 自动生成的 media/path JOIN。
+  * 这样 /opds/latest 可以让 manga 作为唯一驱动表走 idxMangaLatest 顺序扫描。
+  */
+ async function active_opds_filter_ids(user: any): Promise<OpdsLatestFilterIds> {
+   const isAdmin = user?.role === 'admin' || user?.mediaPermit === 'all'
+-  const [mediaRows, pathRows] = await Promise.all([
+-    prisma.media.findMany({ where: { deleteFlag: 0 }, select: { mediaId: true } }),
+-    prisma.path.findMany({ where: { deleteFlag: 0 }, select: { pathId: true } }),
+-  ])
+-
+-  const pathIds = pathRows
+-    .map((row: any) => Number(row.pathId))
+-    .filter((id: number) => Number.isSafeInteger(id) && id > 0)
+-  const activeMediaIds = mediaRows
+-    .map((row: any) => Number(row.mediaId))
+-    .filter((id: number) => Number.isSafeInteger(id) && id > 0)
+-
+-  if (isAdmin) return { mediaIds: activeMediaIds, pathIds }
++  const all = await load_active_opds_filter_ids()
++  if (isAdmin) return all
+ 
+   // 与旧 media_where_for_user 完全一致：普通用户按 mediaPermissons 过滤。
+   const permitted = new Set<number>()
+@@ -197,7 +237,10 @@ async function active_opds_filter_ids(user: any): Promise<OpdsLatestFilterIds> {
+     const id = Number(entry?.mediaId)
+     if (Number.isSafeInteger(id) && id > 0) permitted.add(id)
+   }
+-  return { mediaIds: activeMediaIds.filter((id) => permitted.has(id)), pathIds }
++  return {
++    mediaIds: all.mediaIds.filter((id) => permitted.has(id)),
++    pathIds: all.pathIds,
++  }
+ }
+ 
+ /**
+@@ -212,30 +255,37 @@ async function query_opds_latest(user: any, skip: number, take: number) {
+ 
+   const client = String((get_config() as any)?.sql?.client || '').toLowerCase()
+   const isMysql = client === 'mysql' || client === 'mariadb'
++  const countKey = `opds:latest:${media_scope_cache_key(user)}:${mediaIds.join(',')}:${pathIds.join(',')}`
+ 
+   if (isMysql) {
+-    const [idRows, countRows] = await Promise.all([
++    const [idRows, count] = await Promise.all([
+       prisma.$queryRaw<Array<{ mangaId: number | bigint }>>(Prisma.sql`
+         SELECT m.\`mangaId\` AS \`mangaId\`
+         FROM \`manga\` AS m FORCE INDEX (\`idxMangaLatest\`)
+         WHERE m.\`deleteFlag\` = 0
+           AND m.\`mediaId\` IN (${Prisma.join(mediaIds)})
+           AND m.\`pathId\` IN (${Prisma.join(pathIds)})
+-        ORDER BY m.\`chapterUpdate\` DESC, m.\`updateTime\` DESC
++        ORDER BY m.\`chapterUpdate\` DESC, m.\`updateTime\` DESC, m.\`mangaId\` DESC
+         LIMIT ${take} OFFSET ${skip}
+       `),
+-      prisma.$queryRaw<Array<{ total: number | bigint }>>(Prisma.sql`
+-        SELECT COUNT(*) AS \`total\`
+-        FROM \`manga\` AS m FORCE INDEX (\`idxMangaLatest\`)
+-        WHERE m.\`deleteFlag\` = 0
+-          AND m.\`mediaId\` IN (${Prisma.join(mediaIds)})
+-          AND m.\`pathId\` IN (${Prisma.join(pathIds)})
+-      `),
++      cached_count(
++        countKey,
++        async () => {
++          const countRows = await prisma.$queryRaw<Array<{ total: number | bigint }>>(Prisma.sql`
++            SELECT COUNT(*) AS \`total\`
++            FROM \`manga\` AS m FORCE INDEX (\`idxMangaLatest\`)
++            WHERE m.\`deleteFlag\` = 0
++              AND m.\`mediaId\` IN (${Prisma.join(mediaIds)})
++              AND m.\`pathId\` IN (${Prisma.join(pathIds)})
++          `)
++          return Number(countRows[0]?.total ?? 0)
++        },
++        { scope: prisma, ttlMs: OPDS_LATEST_CACHE_TTL_MS }
++      ),
+     ])
+     const ids = idRows
+       .map((row) => Number(row.mangaId))
+       .filter((id) => Number.isSafeInteger(id) && id > 0)
+-    const count = Number(countRows[0]?.total ?? 0)
+     if (!ids.length) return { list: [] as any[], count }
+ 
+     const rows = await prisma.manga.findMany({ where: { mangaId: { in: ids }, deleteFlag: 0 } })
+@@ -254,9 +304,12 @@ async function query_opds_latest(user: any, skip: number, take: number) {
+       select: { mangaId: true },
+       skip,
+       take,
+-      orderBy: [{ chapterUpdate: 'desc' }, { updateTime: 'desc' }],
++      orderBy: opds_latest_order_by(),
++    }),
++    cached_count(countKey, () => prisma.manga.count({ where }), {
++      scope: prisma,
++      ttlMs: OPDS_LATEST_CACHE_TTL_MS,
+     }),
+-    prisma.manga.count({ where }),
+   ])
+   const ids = idRows
+     .map((row: any) => Number(row.mangaId))
+@@ -299,7 +352,7 @@ function manga_to_entry(base: string, m: any): OpdsEntry {
+     updated: m.chapterUpdate || m.updateTime || m.createTime || OPDS_FALLBACK_UPDATED,
+     authors: m.author ? [{ name: m.author }] : undefined,
+     summary: m.describe || undefined,
+-    issued: m.publishDate ? new Date(m.publishDate).toISOString().slice(0, 10) : undefined,
++    issued: safe_issued_date(m.publishDate),
+     links,
+   }
+ }
+@@ -466,7 +519,7 @@ export default class OpdsController {
+   public async search({ request, response }: HttpContext) {
+     const base = opds_base_url(request)
+     const user = (request as any).user
+-    const q = String(request.input('q', '')).trim()
++    const q = normalize_opds_search_query(request.input('q', ''))
+     const ps = page_size()
+     const page = positive_page(request.input('page', 1))
+     const skip = (page - 1) * ps
+@@ -484,7 +537,7 @@ export default class OpdsController {
+           where: baseWhere,
+           skip,
+           take: ps,
+-          orderBy: { updateTime: 'desc' },
++          orderBy: opds_search_order_by(),
+         }),
+         prisma.manga.count({ where: baseWhere }),
+       ])
+@@ -586,7 +639,7 @@ export default class OpdsController {
+         where,
+         skip,
+         take: ps,
+-        orderBy: { updateTime: 'desc' },
++        orderBy: opds_collects_order_by(),
+         include: { manga: true },
+       }),
+       cached_count(
+@@ -754,36 +807,7 @@ export default class OpdsController {
+       list = ids.map((id) => byId.get(id)).filter(Boolean)
+     }
+ 
+-    const entries: OpdsEntry[] = list.map((m: any) => {
+-      const links: OpdsLink[] = [
+-        {
+-          rel: 'subsection',
+-          href: opds_url(base, `/opds/manga/${m.mangaId}`),
+-          type: OPDS_ACQ_TYPE,
+-        },
+-      ]
+-      if (m.mangaCover) {
+-        links.push({
+-          rel: 'http://opds-spec.org/image',
+-          href: opds_url(base, `/opds/manga/${m.mangaId}/cover`),
+-          type: image_mime(m.mangaCover),
+-        })
+-        links.push({
+-          rel: 'http://opds-spec.org/image/thumbnail',
+-          href: opds_url(base, `/opds/manga/${m.mangaId}/cover`),
+-          type: image_mime(m.mangaCover),
+-        })
+-      }
+-      return {
+-        id: opds_url(base, `/opds/manga/${m.mangaId}`),
+-        title: m.title || m.mangaName,
+-        updated: m.updateTime || m.createTime || OPDS_FALLBACK_UPDATED,
+-        authors: m.author ? [{ name: m.author }] : undefined,
+-        summary: m.describe || undefined,
+-        issued: m.publishDate ? new Date(m.publishDate).toISOString().slice(0, 10) : undefined,
+-        links,
+-      }
+-    })
++    const entries: OpdsEntry[] = list.map((m: any) => manga_to_entry(base, m))
+ 
+     const totalPages = Math.max(1, Math.ceil(count / ps))
+     const feedLinks: OpdsLink[] = [
+@@ -854,28 +878,37 @@ export default class OpdsController {
+     const skip = (page - 1) * ps
+ 
+     const where = { mangaId, ...activeChapter }
+-    const allChapters = await prisma.chapter.findMany({
++    // 两阶段轻量分页：先只取排序必需的最小字段排序切片，再批量查询当前页完整行。
++    const chapterKeys = await prisma.chapter.findMany({
+       where,
+-      select: {
+-        chapterId: true,
+-        chapterNumber: true,
+-        chapterName: true,
+-        chapterType: true,
+-        // Issue #32: download_mime_for_chapter 需要 chapterPath 判断扩展名；
+-        // 缺该字段会让 zip/cbz 章节的 acquisition MIME 退化成 application/octet-stream，
+-        // 可达漫画等客户端会因此不显示章节列表。
+-        chapterPath: true,
+-        picNum: true,
+-        chapterCover: true,
+-        updateTime: true,
+-        createTime: true,
+-        subTitle: true,
+-      },
++      select: { chapterId: true, chapterNumber: true, chapterName: true },
+     })
+-    const count = allChapters.length
+-    // Issue #22: chapterNumber 在库中是 varchar，直接 ORDER BY 会得到 1,10,100,11 的字典序。
+-    // 单本漫画章节数有限，取排序所需字段后在应用层按数值/natural 顺序排序再分页。
+-    const list = sort_chapter_rows(allChapters).slice(skip, skip + ps)
++    const { count, rows: pageKeys } = slice_sorted_chapter_page(chapterKeys, page, ps)
++    const pageIds = pageKeys
++      .map((row: any) => Number(row.chapterId))
++      .filter((id: number) => Number.isSafeInteger(id) && id > 0)
++    let list: any[] = []
++    if (pageIds.length) {
++      const rows = await prisma.chapter.findMany({
++        where: { chapterId: { in: pageIds }, ...activeChapter },
++        select: {
++          chapterId: true,
++          chapterName: true,
++          chapterType: true,
++          // Issue #32: download_mime_for_chapter 需要 chapterPath 判断扩展名；
++          // 缺该字段会让 zip/cbz 章节的 acquisition MIME 退化成 application/octet-stream，
++          // 可达漫画等客户端会因此不显示章节列表。
++          chapterPath: true,
++          picNum: true,
++          chapterCover: true,
++          updateTime: true,
++          createTime: true,
++          subTitle: true,
++        },
++      })
++      const byId = new Map(rows.map((row: any) => [Number(row.chapterId), row]))
++      list = pageIds.map((id: number) => byId.get(id)).filter(Boolean)
++    }
+ 
+     // Issue #27: 当前页章节一次性查 latest，避免按章节 N+1；lastRead 为 1-based。
+     const progressByChapter = new Map<number, { page: number; updateTime: Date }>()
+@@ -1098,6 +1131,18 @@ export default class OpdsController {
+     response.header('ETag', validators.etag)
+     response.header('Last-Modified', validators.lastModified)
+ 
++    if (
++      is_not_modified({
++        ifNoneMatch: request.header('if-none-match'),
++        ifModifiedSince: request.header('if-modified-since'),
++        etag: validators.etag,
++        lastModifiedMs: validators.lastModifiedMs,
++      })
++    ) {
++      response.status(304)
++      return response.send('')
++    }
++
+     if (is_head_request(request)) {
+       response.status(200)
+       response.header('Content-Length', String(stat.size))
+@@ -1156,7 +1201,7 @@ export default class OpdsController {
+ 
+     const fileName = path.basename(realChapterPath)
+     return this.send_file_with_range(request, response, realChapterPath, stat, {
+-      contentType: chapter_mime(realChapterPath),
++      contentType: download_mime_for_chapter(chapter),
+       identity: `chapter-${chapter.chapterId}`,
+       headers: {
+         'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+@@ -1189,7 +1234,14 @@ export default class OpdsController {
+       const entryName = `${String(idx + 1).padStart(pad, '0')}${ext}`
+       return { name: entryName, path: img }
+     })
+-    const prepared = await prepare_streaming_zip_entries(entries)
++    let prepared: Awaited<ReturnType<typeof prepare_streaming_zip_entries>>
++    try {
++      prepared = await prepare_streaming_zip_entries(entries)
++    } catch (error) {
++      const status = streaming_zip_limit_status(error)
++      if (status) return response.status(status).send((error as Error).message)
++      throw error
++    }
+     if (!prepared.length) {
+       return response.status(404).send('no images in chapter')
+     }
+@@ -1262,7 +1314,8 @@ export default class OpdsController {
+       return response.status(403).send('Forbidden')
+     }
+     const files = await resolveLibraryFileRecord(manga)
+-    return this.send_image(request, response, files?.mangaCover, user)
++    const identity = opds_cover_identity('manga', mangaId, String(files?.mangaCover || ''))
++    return this.send_image(request, response, files?.mangaCover, user, identity)
+   }
+ 
+   /** 章节封面 */
+@@ -1277,14 +1330,16 @@ export default class OpdsController {
+       return response.status(403).send('Forbidden')
+     }
+     const files = await resolveLibraryFileRecord(chapter)
+-    return this.send_image(request, response, files?.chapterCover, user)
++    const identity = opds_cover_identity('chapter', chapterId, String(files?.chapterCover || ''))
++    return this.send_image(request, response, files?.chapterCover, user, identity)
+   }
+ 
+   private async send_image(
+     request: any,
+     response: any,
+     file: string | null | undefined,
+-    user: any
++    user: any,
++    identity: string
+   ) {
+     if (!file) return response.status(404).send('image not found')
+     const resolved = await resolveRealFile(file)
+@@ -1302,7 +1357,7 @@ export default class OpdsController {
+     if (/\.svg$/i.test(resolved.realPath)) headers['Content-Security-Policy'] = 'sandbox'
+     return this.send_file_with_range(request, response, resolved.realPath, resolved.stat, {
+       contentType: image_mime(resolved.realPath),
+-      identity: 'image',
++      identity: `${identity}:${resolved.realPath}`,
+       headers,
+     })
+   }
+@@ -1342,7 +1397,12 @@ export default class OpdsController {
+       allowZipExtract: true,
+       includeProgress: true,
+     })
+-    if (!located.ok) return response.status(located.status).send(located.message)
++    if (!located.ok) {
++      if (located.status === 503) {
++        response.header('Retry-After', String(located.retryAfterSeconds ?? 2))
++      }
++      return response.status(located.status).send(located.message)
++    }
+ 
+     const target = await resolveRealFile(located.file)
+     if (!target) return response.status(404).send('image missing')
+@@ -1410,9 +1470,23 @@ export default class OpdsController {
+       })
+       if (thumbnail) {
+         response.header('Content-Type', 'image/jpeg')
+-        response.header('Content-Length', String(thumbnail.length))
+         response.header('Cache-Control', 'private, max-age=86400')
+         response.header('X-PSE-Cache', thumbnail.cache)
++        response.header('ETag', thumbnail.etag)
++        const lastModifiedMs = Math.floor(target.stat.mtimeMs / 1000) * 1000
++        response.header('Last-Modified', new Date(lastModifiedMs).toUTCString())
++        if (
++          is_not_modified({
++            ifNoneMatch: request.header('if-none-match'),
++            ifModifiedSince: request.header('if-modified-since'),
++            etag: thumbnail.etag,
++            lastModifiedMs,
++          })
++        ) {
++          response.status(304)
++          return response.send('')
++        }
++        response.header('Content-Length', String(thumbnail.length))
+         if (Buffer.isBuffer(thumbnail.body)) return response.send(thumbnail.body)
+         return response.stream(thumbnail.body)
+       }
+diff --git a/app/middleware/auth_middleware.ts b/app/middleware/auth_middleware.ts
+index 2e744da..92d16e6 100644
+--- a/app/middleware/auth_middleware.ts
++++ b/app/middleware/auth_middleware.ts
+@@ -16,6 +16,7 @@ import {
+   authenticate_basic,
+   BASIC_REALM,
+ } from '../utils/basic_auth.js'
++import { is_opds_enabled_setting } from '../utils/opds.js'
+ 
+ mark_module_loaded('middleware:auth')
+ 
+@@ -80,8 +81,7 @@ export default class AuthMiddleware {
+     // ========================================================================
+     if (url.startsWith('/opds')) {
+       const opdsCfg = (get_config() || {}).opds || {}
+-      const enabled = opdsCfg.enabled ?? 1
+-      if (enabled === 0 || enabled === false || String(enabled).toLowerCase() === 'false') {
++      if (!is_opds_enabled_setting(opdsCfg.enabled)) {
+         return response.status(404).send('OPDS disabled')
+       }
+ 
+diff --git a/app/services/chapter_archive_service.ts b/app/services/chapter_archive_service.ts
+index a387e70..74f4ee4 100644
+--- a/app/services/chapter_archive_service.ts
++++ b/app/services/chapter_archive_service.ts
+@@ -1,4 +1,6 @@
++import { randomUUID } from 'node:crypto'
+ import fs from 'node:fs/promises'
++import path from 'node:path'
+ 
+ export type ArchiveExtractType = 'zip' | 'rar' | '7z'
+ 
+@@ -58,3 +60,55 @@ export async function extract_chapter_archive(
+   await extract7z(sourceFile, outputDir)
+   return type
+ }
++
++async function directoryExists(target: string) {
++  return fs.stat(target).then((stat) => stat.isDirectory(), () => false)
++}
++
++/**
++ * 将归档解压到同目录的隐藏临时目录，完成后原子替换目标目录。
++ * 多个进程/HTTP 与队列任务同时解压同一章节时不会互相删除半成品目录；
++ * reuseExisting=true 时目标目录已就绪则直接复用。
++ */
++export async function extract_chapter_archive_atomically(
++  chapterType: string | null | undefined,
++  sourceFile: string,
++  targetDir: string,
++  options: { reuseExisting?: boolean } = {}
++): Promise<string> {
++  const resolvedTarget = path.resolve(targetDir)
++  if (options.reuseExisting && (await directoryExists(resolvedTarget))) {
++    return resolvedTarget
++  }
++
++  const parent = path.dirname(resolvedTarget)
++  const baseName = path.basename(resolvedTarget)
++  await fs.mkdir(parent, { recursive: true })
++  const tempDir = path.join(parent, `.${baseName}.${randomUUID()}.tmp`)
++  await fs.mkdir(tempDir, { recursive: true })
++
++  let backupDir: string | null = null
++  try {
++    await extract_chapter_archive(chapterType, sourceFile, tempDir)
++    try {
++      await fs.rename(tempDir, resolvedTarget)
++    } catch (error: any) {
++      const code = error?.code
++      if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'EPERM' && code !== 'EACCES') {
++        throw error
++      }
++      backupDir = path.join(parent, `.${baseName}.${randomUUID()}.old`)
++      await fs.rename(resolvedTarget, backupDir)
++      await fs.rename(tempDir, resolvedTarget)
++    }
++    if (backupDir) await fs.rm(backupDir, { recursive: true, force: true }).catch(() => {})
++    return resolvedTarget
++  } catch (error) {
++    await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {})
++    if (backupDir) {
++      // 原子替换失败时尽量恢复旧目录，避免把可用缓存清空。
++      await fs.rename(backupDir, resolvedTarget).catch(() => {})
++    }
++    throw error
++  }
++}
+diff --git a/app/services/clear_compress_job.ts b/app/services/clear_compress_job.ts
+index 48b49a8..f38de37 100644
+--- a/app/services/clear_compress_job.ts
++++ b/app/services/clear_compress_job.ts
+@@ -1,55 +1,152 @@
+-/*
+- * @Author: lkw199711 lkw199711@163.com
+- * @Date: 2025-02-10 19:11:16
+- * @LastEditors: lkw199711 lkw199711@163.com
+- * @LastEditTime: 2025-02-10 19:11:16
+- * @FilePath: \smanga-adonis\app\services\clean_compress_cache_job.ts
+- */
++import type { Dirent } from 'node:fs'
++import fs from 'node:fs/promises'
++import path from 'node:path'
+ import prisma from '#start/prisma'
+-import { get_config, path_compress, s_delete } from '#utils/index'
+-import * as fs from 'fs'
+-import * as path from 'path'
++import { get_config, path_compress } from '#utils/index'
++
++type CompressRecord = {
++  compressId: number
++  chapterId?: number
++  compressPath?: string | null
++  compressStatus?: string | null
++  createTime?: Date | string | null
++  updateTime?: Date | string | null
++}
++
++export type ClearCompressJobsOptions = {
++  db?: any
++  compressDir?: string
++  limit?: number
++}
++
++function time_value(value: Date | string | null | undefined) {
++  if (!value) return 0
++  const time = value instanceof Date ? value.getTime() : new Date(value).getTime()
++  return Number.isFinite(time) ? time : 0
++}
++
++/** 按更新时间/创建时间升序挑选最旧的非活跃记录；compressing 记录永不进入待删集合。 */
++export function select_compress_records_to_delete<T extends CompressRecord>(
++  records: readonly T[],
++  limit: number
++): T[] {
++  const safeLimit = Math.max(0, Number.isFinite(limit) ? Math.floor(limit) : 1000)
++  const excess = records.length - safeLimit
++  if (excess <= 0) return []
++  const sorted = records
++    .slice()
++    .sort((a, b) => {
++      const byUpdate =
++        time_value(a.updateTime) - time_value(b.updateTime) ||
++        time_value(a.createTime) - time_value(b.createTime)
++      return byUpdate || Number(a.compressId) - Number(b.compressId)
++    })
++  return sorted
++    .filter((record) => record.compressStatus !== 'compressing')
++    .slice(0, excess)
++}
++
++async function run_limited(tasks: Array<() => Promise<unknown>>, concurrency = 4) {
++  let next = 0
++  const workerCount = Math.min(Math.max(1, concurrency), tasks.length)
++  await Promise.all(
++    Array.from({ length: workerCount }, async () => {
++      while (true) {
++        const index = next++
++        if (index >= tasks.length) return
++        await tasks[index]()
++      }
++    })
++  )
++}
++
++function safe_compress_target(compressDir: string, target: string | null | undefined) {
++  if (!target) return null
++  const root = path.resolve(compressDir)
++  const resolved = path.resolve(target)
++  const relative = path.relative(root, resolved)
++  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
++    return null
++  }
++  return resolved
++}
++
++async function remove_compress_target(compressDir: string, target: string | null | undefined) {
++  const safeTarget = safe_compress_target(compressDir, target)
++  if (!safeTarget) return
++  await fs.rm(safeTarget, { recursive: true, force: true }).catch(() => {})
++}
+ 
+ export default class ClearCompressCacheJob {
++  constructor(private readonly options: ClearCompressJobsOptions = {}) {}
++
+   async run() {
+-    const compressDir = path_compress()
+-    // 获取全部解压缩记录
+-    const compressRecords = await prisma.compress.findMany()
+-    const compressLimit = get_config().compress.limit ?? 1000
+-
+-    // Check if the directory exists
+-    if (!fs.existsSync(compressDir)) {
+-      console.log('Compress directory does not exist, skipping cleanup')
+-      return
+-    }
++    const db = this.options.db ?? prisma
++    const compressDir = this.options.compressDir ?? path_compress()
++    const configLimit = this.options.limit ?? get_config().compress?.limit ?? 1000
++    const limit = Number.isFinite(Number(configLimit)) ? Number(configLimit) : 1000
++    const cleanupStartedAt = Date.now()
+ 
+-    // 删除超出限制的部分
+-    if (compressRecords.length > compressLimit) {
+-      // 截取超出限制的部分
+-      const compressRecordsToDelete = compressRecords.slice(0, compressRecords.length - compressLimit)
+-      // 删除超出限制的部分
+-      await prisma.compress.deleteMany({
+-        where: {
+-          compressId: {
+-            in: compressRecordsToDelete.map((record) => record.compressId),
++    // 查询全部记录后在内存排序，排除 compressing 活跃记录后再按最旧顺序清理。
++    const compressRecords: CompressRecord[] = await db.compress.findMany()
++    const recordsToDelete = select_compress_records_to_delete(compressRecords, limit)
++
++    if (recordsToDelete.length) {
++      const ids = recordsToDelete
++        .map((record) => Number(record.compressId))
++        .filter((id) => Number.isSafeInteger(id) && id > 0)
++      if (ids.length) {
++        await db.compress.deleteMany({
++          where: {
++            compressId: { in: ids },
++            OR: [{ compressStatus: { not: 'compressing' } }, { compressStatus: null }],
+           },
+-        },
+-      })
++        })
++      }
++      await run_limited(
++        recordsToDelete.map((record) => () =>
++          remove_compress_target(compressDir, record.compressPath)
++        ),
++        4
++      )
++    }
+ 
+-      compressRecordsToDelete.forEach((record) => {
+-        s_delete(record.compressPath)
+-      })
++    let entries: Dirent[]
++    try {
++      entries = await fs.readdir(compressDir, { withFileTypes: true })
++    } catch {
++      return
+     }
+ 
+-    const compressFolders = fs.readdirSync(compressDir)
+-    const compressFoldersSql = compressRecords.map((record) => path.basename(record.compressPath))
++    // 删除旧记录后再取最新 DB 快照，避免用过期列表误删新任务目录。
++    const remaining: Array<{ compressPath?: string | null }> = await db.compress.findMany({
++      select: { compressPath: true },
++    })
++    const allowedFolders = new Set(
++      remaining
++        .map((record) => {
++          const target = String(record.compressPath || '')
++          if (!target) return ''
++          return path.basename(target.replace(/[\\/]+$/, ''))
++        })
++        .filter(Boolean)
++    )
+ 
+-    // 删除不存在于记录中的文件夹
+-    compressFolders.forEach((folder) => {
+-      const folderPath = path.join(compressDir, folder)
+-      if (!compressFoldersSql.includes(folder)) {
+-        s_delete(folderPath)
+-      }
++    const orphanDirs = entries.filter((entry) => {
++      if (!entry.isDirectory()) return false
++      // . 前缀为同目录原子解压的隐藏临时目录，绝不清理。
++      if (entry.name.startsWith('.')) return false
++      return !allowedFolders.has(entry.name)
+     })
++    await run_limited(
++      orphanDirs.map((entry) => async () => {
++        const folderPath = path.join(compressDir, entry.name)
++        // 跳过刚刚出现的新目录，避免与正在创建/重命名的解压任务竞争。
++        const stat = await fs.stat(folderPath).catch(() => null)
++        if (stat && stat.mtimeMs >= cleanupStartedAt - 60_000) return
++        await fs.rm(folderPath, { recursive: true, force: true }).catch(() => {})
++      }),
++      4
++    )
+   }
+ }
+diff --git a/app/services/compress_chapter_job.ts b/app/services/compress_chapter_job.ts
+index 73836f9..272ef25 100644
+--- a/app/services/compress_chapter_job.ts
++++ b/app/services/compress_chapter_job.ts
+@@ -1,5 +1,4 @@
+-import fs from 'node:fs/promises'
+-import { extract_chapter_archive } from '#services/chapter_archive_service'
++import { extract_chapter_archive_atomically } from '#services/chapter_archive_service'
+ import prisma from '#start/prisma'
+ import { activeChapter } from '#services/library_visibility'
+ import { libraryPathContextForPathId } from '#services/library_path_service'
+@@ -35,11 +34,10 @@ export default class CompressChapterJob {
+     const libraryPath = await libraryPathContextForPathId(chapter.pathId)
+     this.chapterPath = libraryPath.resolve(chapter.chapterPath)
+     try {
+-      await fs.rm(this.compressPath, { recursive: true, force: true }).catch(() => {})
+-      await extract_chapter_archive(this.chapterType, this.chapterPath, this.compressPath)
++      // 同目录临时目录解压完成后原子替换，绝不先 rm 正在被其他进程使用的目录。
++      await extract_chapter_archive_atomically(this.chapterType, this.chapterPath, this.compressPath)
+     } catch (error) {
+       await prisma.compress.deleteMany({ where: { chapterId: this.chapterId } }).catch(() => {})
+-      await fs.rm(this.compressPath, { recursive: true, force: true }).catch(() => {})
+       throw error
+     }
+ 
+@@ -63,8 +61,4 @@ export default class CompressChapterJob {
+ 
+     console.log(this.chapterPath, '解压完成')
+   }
+-  catch(error: any) {
+-    console.error('解压失败:', this.chapterPath, error)
+-    throw error // 重新抛出错误，让Bull.js知道任务失败
+-  }
+ }
+diff --git a/app/services/media_file_access_service.ts b/app/services/media_file_access_service.ts
+index 2c69fb3..4e284f4 100644
+--- a/app/services/media_file_access_service.ts
++++ b/app/services/media_file_access_service.ts
+@@ -18,7 +18,7 @@ import {
+ import { mark_module_loaded } from '#utils/request_timing'
+ import { isDirectoryChapterType } from '#utils/archive_types'
+ import {
+-  extract_chapter_archive,
++  extract_chapter_archive_atomically,
+   is_extractable_archive_type,
+ } from './chapter_archive_service.js'
+ import { listDirectoryChapterImages } from './chapter_image_service.js'
+@@ -63,7 +63,7 @@ export type ChapterImagePageResult =
+       chapterPath: string
+       mangaName?: string | null
+     }
+-  | { ok: false; status: 403 | 404 | 415 | 422; message: string }
++  | { ok: false; status: 403 | 404 | 415 | 422 | 503; message: string; retryAfterSeconds?: number }
+ 
+ export type ResolvedChapterSource = {
+   pathInfo: any
+@@ -78,6 +78,67 @@ type ChapterSourceResult =
+ const CHAPTER_IMAGE_CACHE_TTL_MS = 30_000
+ const CHAPTER_IMAGE_CACHE_MAX = 256
+ const LIBRARY_ROOTS_CACHE_TTL_MS = 10_000
++export const ACTIVE_COMPRESS_WINDOW_MS = 15 * 60_000
++export const COMPRESS_WAIT_MAX_MS = 8_000
++export const COMPRESS_WAIT_INTERVAL_MS = 250
++
++export function is_active_compressing_record(
++  record: { compressStatus?: string | null; updateTime?: Date | string | null } | null | undefined,
++  nowMs = Date.now()
++) {
++  if (!record || record.compressStatus !== 'compressing') return false
++  const raw = record.updateTime
++  const updated = raw instanceof Date ? raw.getTime() : raw ? new Date(raw).getTime() : Number.NaN
++  if (!Number.isFinite(updated)) return false
++  return nowMs - updated <= ACTIVE_COMPRESS_WINDOW_MS
++}
++
++export type ActiveCompressWaitResult =
++  | { status: 'compressed'; record: any }
++  | { status: 'timeout'; record: any }
++  | { status: 'stale'; record: any }
++  | { status: 'gone'; record: any | null }
++
++/**
++ * OPDS-PSE 首次翻页遇到活跃 compressing 记录时短暂等待队列任务完成，
++ * 超时由调用方返回 503 + Retry-After，而不是在 HTTP 进程内强删目录重解压。
++ */
++export async function wait_for_active_compress(
++  loader: () => Promise<any | null>,
++  options: {
++    maxWaitMs?: number
++    intervalMs?: number
++    activeWindowMs?: number
++    now?: () => number
++    sleep?: (ms: number) => Promise<void>
++  } = {}
++): Promise<ActiveCompressWaitResult> {
++  const now = options.now ?? (() => Date.now())
++  const sleep =
++    options.sleep ??
++    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
++  const maxWaitMs = Math.max(0, options.maxWaitMs ?? COMPRESS_WAIT_MAX_MS)
++  const intervalMs = Math.max(0, options.intervalMs ?? COMPRESS_WAIT_INTERVAL_MS)
++  const activeWindowMs = options.activeWindowMs ?? ACTIVE_COMPRESS_WINDOW_MS
++  const deadline = now() + maxWaitMs
++  const isActive = (record: any) => {
++    if (!record || record.compressStatus !== 'compressing') return false
++    const raw = record.updateTime
++    const updated = raw instanceof Date ? raw.getTime() : raw ? new Date(raw).getTime() : Number.NaN
++    if (!Number.isFinite(updated)) return false
++    return now() - updated <= activeWindowMs
++  }
++
++  while (true) {
++    if (intervalMs > 0) await sleep(intervalMs)
++    const record = await loader()
++    if (!record) return { status: 'gone', record: null }
++    if (record.compressStatus === 'compressed') return { status: 'compressed', record }
++    if (record.compressStatus !== 'compressing') return { status: 'gone', record }
++    if (!isActive(record)) return { status: 'stale', record }
++    if (now() >= deadline) return { status: 'timeout', record }
++  }
++}
+ 
+ const chapterImageCache = new Map<string, { expiresAt: number; images: string[] }>()
+ const chapterImagePending = new Map<string, Promise<string[]>>()
+@@ -470,7 +531,8 @@ export async function resolveChapterSource(chapter: any): Promise<ChapterSourceR
+ 
+ async function extractArchiveChapterToDirectory(
+   chapter: any,
+-  sourceFile: string
++  sourceFile: string,
++  options: { reuseExisting?: boolean } = {}
+ ): Promise<string | null> {
+   const rawRoot = path_compress()
+   try {
+@@ -483,15 +545,16 @@ async function extractArchiveChapterToDirectory(
+ 
+   const rawTarget = path.join(rawRoot, `smanga_chapter_${chapter.chapterId}`)
+   try {
+-    await fs.rm(rawTarget, { recursive: true, force: true }).catch(() => {})
+-    await fs.mkdir(rawTarget, { recursive: true })
+-    const realTarget = await fs.realpath(rawTarget)
+-    if (!isWithinLibraryDirectory(realRoot, realTarget)) return null
+-
+-    // 按 zip/rar/7z 分派解压器，解压库按需动态加载。
+-    await extract_chapter_archive(chapter.chapterType, sourceFile, rawTarget)
+-
+-    const realExtract = await fs.realpath(rawTarget)
++    // 按 zip/rar/7z 分派解压器；同目录隐藏临时目录解压完成后原子替换目标目录，
++    // 避免 rm 正在被队列任务写入的目录。
++    const extracted = await extract_chapter_archive_atomically(
++      chapter.chapterType,
++      sourceFile,
++      rawTarget,
++      { reuseExisting: options.reuseExisting }
++    )
++
++    const realExtract = await fs.realpath(extracted)
+     if (!isWithinLibraryDirectory(realRoot, realExtract)) return null
+ 
+     // 与 OPDS/解压任务共用 compress 表；失败不阻断本次读取。
+@@ -514,7 +577,7 @@ async function extractArchiveChapterToDirectory(
+     }
+     return realExtract
+   } catch {
+-    await fs.rm(rawTarget, { recursive: true, force: true }).catch(() => {})
++    // 临时目录由原子解压器清理；不要删除可能仍然有效的目标目录。
+     return null
+   }
+ }
+@@ -588,7 +651,21 @@ export async function resolveChapterImagePage(
+   if (isDirectory) {
+     contentDir = realChapterPath
+   } else {
+-    const compress = await prisma.compress.findUnique({ where: { chapterId } })
++    let compress = await prisma.compress.findUnique({ where: { chapterId } })
++    if (compress?.compressStatus === 'compressing' && is_active_compressing_record(compress)) {
++      const waited = await wait_for_active_compress(() =>
++        prisma.compress.findUnique({ where: { chapterId } })
++      )
++      if (waited.status === 'timeout') {
++        return {
++          ok: false,
++          status: 503,
++          message: '章节正在解压，请稍后重试',
++          retryAfterSeconds: 2,
++        }
++      }
++      compress = waited.record ?? null
++    }
+     if (compress?.compressPath && compress.compressStatus === 'compressed') {
+       const realCompressRoot = await realpathOrNull(path_compress())
+       const realCompressDir = await realpathOrNull(compress.compressPath)
+@@ -605,7 +682,13 @@ export async function resolveChapterImagePage(
+     if (!contentDir && options.allowZipExtract && is_extractable_archive_type(chapter.chapterType)) {
+       let pending = chapterExtractPending.get(chapterId)
+       if (!pending) {
+-        pending = extractArchiveChapterToDirectory(chapter, realChapterPath).finally(() => {
++        let reuseExisting = !compress
++        // 已判定为 stale 的 compressing 记录可能留下半成品目录，必须重新原子替换。
++        if (compress?.compressStatus === 'compressing') reuseExisting = false
++        else if (compress?.compressStatus === 'compressed') reuseExisting = false
++        pending = extractArchiveChapterToDirectory(chapter, realChapterPath, {
++          reuseExisting,
++        }).finally(() => {
+           chapterExtractPending.delete(chapterId)
+         })
+         chapterExtractPending.set(chapterId, pending)
+diff --git a/app/services/opds_progress_service.ts b/app/services/opds_progress_service.ts
+index 0af185b..efc7368 100644
+--- a/app/services/opds_progress_service.ts
++++ b/app/services/opds_progress_service.ts
+@@ -1,5 +1,6 @@
+ import prisma from '#start/prisma'
+ import { get_config } from '#utils/index'
++import { is_opds_enabled_setting } from '#utils/opds'
+ 
+ /**
+  * OPDS-PSE 阅读进度回写（Issue #27）。
+@@ -33,19 +34,15 @@ export type NormalizedOpdsProgress = {
+ }
+ 
+ const DEFAULT_DEBOUNCE_MS = 1500
+-const OFF_VALUES = new Set<unknown>([false, 0, '0', 'false', 'off', 'no'])
+ 
+ function positive_safe_integer(value: unknown) {
+   const n = Number(value)
+   return Number.isSafeInteger(n) && n > 0 ? n : null
+ }
+ 
+-/** 解析 opds.progressSync 配置值，缺省开启；0/false 可关闭。 */
++/** 解析 opds.progressSync 配置值，缺省开启；0/false/"0"/"false"/"off"/"no" 可关闭。 */
+ export function is_opds_progress_sync_setting(value: unknown): boolean {
+-  if (value === undefined || value === null) return true
+-  if (OFF_VALUES.has(value)) return false
+-  if (typeof value === 'string') return !OFF_VALUES.has(value.trim().toLowerCase())
+-  return true
++  return is_opds_enabled_setting(value)
+ }
+ 
+ /** 读取 smanga.json 的 opds.progressSync，缺省开启；0/false 可关闭。 */
+diff --git a/app/services/pse_cache_service.ts b/app/services/pse_cache_service.ts
+index 30af444..230bc41 100644
+--- a/app/services/pse_cache_service.ts
++++ b/app/services/pse_cache_service.ts
+@@ -14,10 +14,13 @@ import { path_cache } from '#utils/index'
+  */
+ const PSE_CACHE_VERSION = 1
+ const PSE_JPEG_QUALITY = 82
++export const PSE_LIMIT_INPUT_PIXELS = 40_000_000
+ const MAX_CONCURRENT_ENCODES = 2
+ const MAX_PENDING = 64
++const MAX_VARIANT_KEYS = 4096
+ const DEFAULT_CACHE_MAX_MB = 512
+ const CLEANUP_DELAY_MS = 15_000
++const CLEANUP_MIN_INTERVAL_MS = 5 * 60_000
+ const TMP_STALE_MS = 15 * 60_000
+ const TOUCH_INTERVAL_MS = 15 * 60_000
+ 
+@@ -37,12 +40,15 @@ export type PseThumbnailResult = {
+   body: Buffer | ReadStream
+   length: number
+   cache: 'hit' | 'miss' | 'bypass'
++  etag: string
+ }
+ 
+ const pending = new Map<string, Promise<Buffer | null>>()
++const lastVariantByKey = new Map<string, string>()
+ let activeEncodes = 0
+ const encodeQueue: Array<() => void> = []
+ let cleanupTimer: ReturnType<typeof setTimeout> | undefined
++let lastCleanupAt = 0
+ 
+ export function pseCacheDirectory() {
+   return path.join(path_cache(), 'pse')
+@@ -77,6 +83,11 @@ export function pseCacheFile(
+   return path.join(directory, String(chapterId), `${page}-w${width}-${fingerprint}.jpg`)
+ }
+ 
++/** 缩图内容指纹 ETag：由章节/页码/宽度/源文件版本派生的缓存文件名决定。 */
++export function pseCacheEtag(chapterId: number, cacheFile: string): string {
++  return `"smanga-pse-${chapterId}-${path.basename(cacheFile, '.jpg')}"`
++}
++
+ function runLimited<T>(job: () => Promise<T>): Promise<T> {
+   return new Promise<T>((resolve, reject) => {
+     const start = () => {
+@@ -122,7 +133,7 @@ async function encodeThumbnail(sourcePath: string, sourceStat: Stats, width: num
+   try {
+     // 保持 Issue #9 的冷启动优化：sharp 只在真正需要缩图且缓存 miss 时加载。
+     const { default: sharp } = await import('sharp')
+-    const image = sharp(sourcePath)
++    const image = sharp(sourcePath, { limitInputPixels: PSE_LIMIT_INPUT_PIXELS })
+     try {
+       const output = await image
+         .resize({ width, withoutEnlargement: true })
+@@ -164,24 +175,31 @@ async function writeCacheFile(target: string, output: Buffer) {
+ async function removeOldVariants(target: string, page: number, width: number) {
+   const folder = path.dirname(target)
+   const current = path.basename(target)
+-  const prefix = `${page}-w${width}-`
+-  try {
+-    for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
+-      if (!entry.isFile() || !entry.name.startsWith(prefix) || !entry.name.endsWith('.jpg')) continue
+-      if (entry.name === current) continue
+-      await fs.unlink(path.join(folder, entry.name)).catch(() => {})
+-    }
+-  } catch {
+-    // 旧版本清理失败不影响本次响应，后续全局清理会处理。
++  const key = `${folder}\0${page}\0${width}`
++  const previous = lastVariantByKey.get(key)
++  if (previous && previous !== current) {
++    await fs.unlink(path.join(folder, previous)).catch(() => {})
++  }
++  lastVariantByKey.delete(key)
++  lastVariantByKey.set(key, current)
++  while (lastVariantByKey.size > MAX_VARIANT_KEYS) {
++    const oldest = lastVariantByKey.keys().next().value
++    if (oldest === undefined) break
++    lastVariantByKey.delete(oldest)
+   }
+ }
+ 
+ function scheduleCleanup(directory: string, budgetBytes: number) {
+   if (cleanupTimer) return
++  const now = Date.now()
++  const waitForInterval = lastCleanupAt
++    ? Math.max(0, lastCleanupAt + CLEANUP_MIN_INTERVAL_MS - now)
++    : 0
+   cleanupTimer = setTimeout(() => {
+     cleanupTimer = undefined
++    lastCleanupAt = Date.now()
+     void trimPseCache({ directory, budgetBytes }).catch(() => {})
+-  }, CLEANUP_DELAY_MS)
++  }, Math.max(CLEANUP_DELAY_MS, waitForInterval))
+   cleanupTimer.unref()
+ }
+ 
+@@ -190,18 +208,20 @@ export async function getPseThumbnail(options: PseThumbnailOptions): Promise<Pse
+   const directory = options.directory ?? pseCacheDirectory()
+   const budgetBytes = options.budgetBytes ?? cacheBudgetBytes()
+   const target = pseCacheFile(chapterId, page, width, sourcePath, sourceStat, directory)
++  const etag = pseCacheEtag(chapterId, target)
+ 
+   if (budgetBytes > 0) {
+     const cached = await openCacheFile(target)
+-    if (cached) return { body: cached.stream, length: cached.size, cache: 'hit' }
++    if (cached) return { body: cached.stream, length: cached.size, cache: 'hit', etag }
+   }
+ 
++  // 同一目标的进行中编码直接复用 Promise，突发翻页不会重复执行 sharp。
+   let job = pending.get(target)
+   if (!job) {
+     if (pending.size >= MAX_PENDING) {
+       const output = await runLimited(() => encodeThumbnail(sourcePath, sourceStat, width))
+       return output
+-        ? { body: output, length: output.length, cache: 'bypass' }
++        ? { body: output, length: output.length, cache: 'bypass', etag }
+         : null
+     }
+     job = runLimited(() => encodeThumbnail(sourcePath, sourceStat, width))
+@@ -226,7 +246,12 @@ export async function getPseThumbnail(options: PseThumbnailOptions): Promise<Pse
+ 
+   const output = await job
+   return output
+-    ? { body: output, length: output.length, cache: budgetBytes > 0 ? 'miss' : 'bypass' }
++    ? {
++        body: output,
++        length: output.length,
++        cache: budgetBytes > 0 ? 'miss' : 'bypass',
++        etag,
++      }
+     : null
+ }
+ 
+diff --git a/app/services/queue/sql_queue_repository.ts b/app/services/queue/sql_queue_repository.ts
+index 27bf2a6..bfff686 100644
+--- a/app/services/queue/sql_queue_repository.ts
++++ b/app/services/queue/sql_queue_repository.ts
+@@ -824,13 +824,56 @@ export async function recoverStaleScanRuns(options: {
+   return recovered
+ }
+ 
++/** 清理过期 stopped worker 历史行：保留最近 7 天且至少保留最新 N 条。 */
++export async function cleanupStoppedWorkers(options: {
++  now?: Date
++  keepDays?: number
++  keepLatest?: number
++  db?: any
++} = {}) {
++  const client = options.db ?? db
++  const now = options.now ?? new Date()
++  const keepDays = Math.max(1, options.keepDays ?? 7)
++  const keepLatest = Math.max(0, options.keepLatest ?? 20)
++  const cutoff = new Date(now.getTime() - keepDays * 24 * 60 * 60 * 1000)
++  const latest =
++    keepLatest > 0
++      ? await client.queue_worker.findMany({
++          where: { status: 'stopped' },
++          orderBy: [{ stopped_at: 'desc' }, { started_at: 'desc' }],
++          take: keepLatest,
++          select: { worker_id: true },
++        })
++      : []
++  const keepIds = latest
++    .map((row: any) => String(row.worker_id || ''))
++    .filter(Boolean)
++  const and: any[] = [
++    {
++      OR: [
++        { stopped_at: { lt: cutoff } },
++        { stopped_at: null, started_at: { lt: cutoff } },
++      ],
++    },
++  ]
++  if (keepIds.length) and.push({ worker_id: { notIn: keepIds } })
++  const result = await client.queue_worker.deleteMany({
++    where: { status: 'stopped', AND: and },
++  })
++  if (result.count > 0) {
++    console.log(`[queue] cleaned ${result.count} expired stopped queue worker(s)`)
++  }
++  return result.count
++}
++
+ /** 容器被 kill/OOM 时优雅退出钩子不会执行，按心跳回收僵尸 worker 行。 */
+-export async function recoverStaleWorkers(options: { now?: Date } = {}) {
++export async function recoverStaleWorkers(options: { now?: Date; db?: any } = {}) {
++  const client = options.db ?? db
+   const now = options.now ?? new Date()
+   const config = getQueueConfig()
+   const staleAfterMs = Math.max(config.worker.stalledAfterMs * 3, 10 * 60 * 1000)
+   const cutoff = new Date(now.getTime() - staleAfterMs)
+-  const result = await db.queue_worker.updateMany({
++  const result = await client.queue_worker.updateMany({
+     where: {
+       status: 'running',
+       OR: [
+@@ -846,6 +889,9 @@ export async function recoverStaleWorkers(options: { now?: Date } = {}) {
+   if (result.count > 0) {
+     console.log(`[queue] recovered ${result.count} stale queue worker(s)`)
+   }
++  await cleanupStoppedWorkers({ now, db: client }).catch((error) => {
++    console.error('[queue] cleanup stopped workers failed', error)
++  })
+   return result.count
+ }
+ 
+diff --git a/app/services/queue/sql_queue_worker_service.ts b/app/services/queue/sql_queue_worker_service.ts
+index a6595ad..0ad5eb0 100644
+--- a/app/services/queue/sql_queue_worker_service.ts
++++ b/app/services/queue/sql_queue_worker_service.ts
+@@ -1,6 +1,6 @@
+ import { randomUUID } from 'node:crypto'
+ import os from 'node:os'
+-import { fork } from 'node:child_process'
++import { fork, type ChildProcess } from 'node:child_process'
+ import { fileURLToPath } from 'node:url'
+ import path from 'node:path'
+ import { getQueueConfig, getWorkerConfig, getEffectiveWorkerQueues, type QueueWorkerGroup } from './queue_config.js'
+@@ -35,18 +35,24 @@ function formatChildStderr(stderr: string) {
+   return `${output.slice(0, halfLength)}\n... child stderr truncated ...\n${output.slice(-halfLength)}`
+ }
+ 
+-function buildChildFailureReason({
++export type ChildTerminationReason = 'timeout' | 'lock-lost' | 'shutdown'
++
++export function buildChildFailureReason({
+   job,
+   pid,
+   code,
+   signal,
+   stderr,
++  terminationReason,
++  timeoutMs,
+ }: {
+   job: any
+   pid?: number
+   code: number | null
+   signal: NodeJS.Signals | null
+   stderr: string
++  terminationReason?: ChildTerminationReason | null
++  timeoutMs?: number
+ }) {
+   const details = [
+     'queue child process failed',
+@@ -55,7 +61,11 @@ function buildChildFailureReason({
+     `pid=${pid ?? 'unknown'}`,
+     `exitCode=${code ?? 'null'}`,
+     `signal=${signal ?? 'none'}`,
++    `terminationReason=${terminationReason ?? 'none'}`,
+   ]
++  if (terminationReason === 'timeout' && timeoutMs != null) {
++    details.push(`timeoutMs=${timeoutMs}`)
++  }
+   const output = formatChildStderr(stderr)
+   if (output) details.push(`stderr:\n${output}`)
+   return details.join('\n')
+@@ -81,6 +91,7 @@ export class SqlQueueWorkerService {
+   private heartbeatTimer?: NodeJS.Timeout
+   private recoverTimer?: NodeJS.Timeout
+   private loops: Promise<void>[] = []
++  private activeChildren = new Map<ChildProcess, (reason: ChildTerminationReason) => void>()
+   readonly workerId: string
+ 
+   constructor(
+@@ -153,6 +164,16 @@ export class SqlQueueWorkerService {
+     while (this.running > 0 && Date.now() < deadline) {
+       await sleep(250)
+     }
++    if (this.running > 0) {
++      for (const [child, setReason] of this.activeChildren) {
++        setReason('shutdown')
++        try {
++          child.kill('SIGTERM')
++        } catch {
++          // ignore
++        }
++      }
++    }
+ 
+     await stopWorker(this.workerId)
+     console.log(`[queue] worker ${this.workerGroup} stopped`)
+@@ -223,6 +244,13 @@ export class SqlQueueWorkerService {
+       })
+ 
+       let stderr = ''
++      let terminationReason: ChildTerminationReason | null = null
++      let killTimer: NodeJS.Timeout | undefined
++      const setTerminationReason = (reason: ChildTerminationReason) => {
++        if (!terminationReason) terminationReason = reason
++      }
++      this.activeChildren.set(child, setTerminationReason)
++
+       child.stderr?.on('data', (data: Buffer) => {
+         stderr += data.toString()
+       })
+@@ -242,6 +270,7 @@ export class SqlQueueWorkerService {
+           })
+           if (!ok) {
+             console.warn(`[queue] job ${job.id} lock renew lost, stopping child process`)
++            setTerminationReason('lock-lost')
+             child.kill('SIGTERM')
+           }
+         } catch (error) {
+@@ -252,16 +281,20 @@ export class SqlQueueWorkerService {
+       const timeoutMs = job.timeout_ms || config.timeout
+       const timeoutId = setTimeout(() => {
+         console.warn(`[queue] job ${job.id} timeout after ${timeoutMs}ms, killing child process`)
++        setTerminationReason('timeout')
+         child.kill('SIGTERM')
+         // 5 秒后强制 SIGKILL
+-        setTimeout(() => {
++        killTimer = setTimeout(() => {
+           if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+         }, 5000)
++        killTimer.unref?.()
+       }, timeoutMs)
+ 
+       child.on('exit', async (code, signal) => {
+         clearTimeout(timeoutId)
++        clearTimeout(killTimer)
+         clearInterval(lockRenewTimer)
++        this.activeChildren.delete(child)
+         try {
+           if (code === QUEUE_DEFERRED_EXIT_CODE && job.command === 'taskDirectoryMigration') {
+             await deferDirectoryMigration(job)
+@@ -276,6 +309,8 @@ export class SqlQueueWorkerService {
+               code,
+               signal,
+               stderr,
++              terminationReason,
++              timeoutMs,
+             })
+             console.error(`[queue] ${reason}`)
+             const error = new Error(reason)
+@@ -293,7 +328,9 @@ export class SqlQueueWorkerService {
+ 
+       child.on('error', async (err) => {
+         clearTimeout(timeoutId)
++        clearTimeout(killTimer)
+         clearInterval(lockRenewTimer)
++        this.activeChildren.delete(child)
+         try {
+           const reason = buildChildFailureReason({
+             job,
+@@ -301,6 +338,8 @@ export class SqlQueueWorkerService {
+             code: null,
+             signal: null,
+             stderr,
++            terminationReason,
++            timeoutMs,
+           })
+           const error = new Error(`${reason}\nspawn error: ${err.message}`)
+           console.error(`[queue] ${error.message}`)
+diff --git a/app/utils/basic_auth.ts b/app/utils/basic_auth.ts
+index a7dd0d3..1545667 100644
+--- a/app/utils/basic_auth.ts
++++ b/app/utils/basic_auth.ts
+@@ -7,6 +7,7 @@
+  * 校验流程: 解析 Authorization 头 -> md5(密码) 与 user 表对比 -> 返回用户对象.
+  */
+ 
++import { timingSafeEqual } from 'node:crypto'
+ import prisma from '#start/prisma'
+ import md5 from './md5.js'
+ import { mark_module_loaded, record_first_request_phase } from './request_timing.js'
+@@ -42,28 +43,79 @@ export function parse_basic_auth(authHeader: string | undefined | null): BasicAu
+   }
+ }
+ 
++const BASIC_AUTH_CACHE_TTL_MS = 30_000
++const BASIC_AUTH_CACHE_MAX = 200
++
++type BasicAuthCacheEntry = { expiresAt: number; user: any }
++const authCaches = new WeakMap<object, Map<string, BasicAuthCacheEntry>>()
++const allAuthCaches = new Set<Map<string, BasicAuthCacheEntry>>()
++
++function cache_for(db: object) {
++  let cache = authCaches.get(db)
++  if (!cache) {
++    cache = new Map()
++    authCaches.set(db, cache)
++    allAuthCaches.add(cache)
++  }
++  return cache
++}
++
++export function clear_basic_auth_cache() {
++  for (const cache of allAuthCaches) cache.clear()
++}
++
++function password_digest_matches(stored: unknown, candidate: string) {
++  const expected = Buffer.from(String(stored ?? ''), 'utf8')
++  const actual = Buffer.from(md5(candidate), 'utf8')
++  if (expected.length !== actual.length || expected.length === 0) return false
++  return timingSafeEqual(expected, actual)
++}
++
+ /**
+  * 用 Basic Auth 凭据校验用户, 复用 user 表的 md5 密码字段.
++ * 成功结果按用户名+密码摘要缓存短 TTL，减少 OPDS 连续翻页时重复查用户权限表。
+  * @returns 校验通过返回 user(含权限), 失败返回 null
+  */
+ export async function authenticate_basic(
+-  cred: BasicAuthCredentials | null
++  cred: BasicAuthCredentials | null,
++  options: { db?: any; ttlMs?: number; maxEntries?: number; now?: number } = {}
+ ): Promise<any | null> {
+   if (!cred) return null
+   if (!cred.username || !cred.password) return null
+ 
++  const db = options.db ?? prisma
++  const ttlMs = options.ttlMs ?? BASIC_AUTH_CACHE_TTL_MS
++  const maxEntries = Math.max(1, options.maxEntries ?? BASIC_AUTH_CACHE_MAX)
++  const now = options.now ?? Date.now()
++  const cache = cache_for(db)
++  const digest = md5(cred.password)
++  const cacheKey = `${cred.username}\0${digest}`
++  const cached = cache.get(cacheKey)
++  if (cached && cached.expiresAt > now) return cached.user
++  if (cached) cache.delete(cacheKey)
++
+   const queryStartedAt = Date.now()
+-  const user: any = await prisma.user.findUnique({
++  const user: any = await db.user.findUnique({
+     where: { userName: cred.username },
+     include: { mediaPermissons: true, userPermissons: true },
+   })
+   record_first_request_phase('auth_prisma_user_ms', Date.now() - queryStartedAt)
+   if (!user) return null
+-  if (user.passWord !== md5(cred.password)) return null
++  if (!password_digest_matches(user.passWord, cred.password)) return null
+ 
+   // 与 auth_middleware 保持一致, 注入便于鉴权使用的字段
+   user.mediaLimit = (user.mediaPermissons || []).map((item: any) => item.mediaId)
+   user.moduleLimit = (user.userPermissons || []).map((item: any) => item.module)
++
++  if (ttlMs > 0) {
++    cache.delete(cacheKey)
++    cache.set(cacheKey, { expiresAt: now + ttlMs, user })
++    while (cache.size > maxEntries) {
++      const oldest = cache.keys().next().value
++      if (oldest === undefined) break
++      cache.delete(oldest)
++    }
++  }
+   return user
+ }
+ 
+diff --git a/app/utils/chapter_order.ts b/app/utils/chapter_order.ts
+index be10351..0118f91 100644
+--- a/app/utils/chapter_order.ts
++++ b/app/utils/chapter_order.ts
+@@ -104,3 +104,17 @@ export function sort_chapter_rows<T extends ChapterSortRow>(
+ ): T[] {
+   return rows.slice().sort((a, b) => compare_chapter_order(a, b, direction))
+ }
++
++/** 排序后仅切出当前页，供两阶段分页（先排序轻量键，再批量取当前页完整行）。 */
++export function slice_sorted_chapter_page<T extends ChapterSortRow>(
++  rows: readonly T[],
++  page: number,
++  pageSize: number,
++  direction: ChapterSortDirection = 'asc'
++): { count: number; rows: T[] } {
++  const safePage = Number.isSafeInteger(page) && page >= 1 ? page : 1
++  const safeSize = Number.isSafeInteger(pageSize) && pageSize >= 1 ? pageSize : 30
++  const sorted = sort_chapter_rows(rows, direction)
++  const skip = (safePage - 1) * safeSize
++  return { count: sorted.length, rows: sorted.slice(skip, skip + safeSize) }
++}
+diff --git a/app/utils/http_etag.ts b/app/utils/http_etag.ts
+index b2da3e5..ae25527 100644
+--- a/app/utils/http_etag.ts
++++ b/app/utils/http_etag.ts
+@@ -30,3 +30,34 @@ export function if_none_match_matches(
+   }
+   return false
+ }
++
++/** 判断 If-Modified-Since 是否命中（文件未修改），非法日期按未命中处理。 */
++export function if_modified_since_not_modified(
++  header: string | string[] | null | undefined,
++  lastModifiedMs: number
++): boolean {
++  if (!header || !Number.isFinite(lastModifiedMs)) return false
++  const raw = Array.isArray(header) ? header[0] : header
++  if (!raw) return false
++  const parsed = Date.parse(String(raw).trim())
++  if (!Number.isFinite(parsed)) return false
++  return Math.floor(lastModifiedMs / 1000) * 1000 <= Math.floor(parsed / 1000) * 1000
++}
++
++/**
++ * HTTP 条件请求统一判定：If-None-Match 优先于 If-Modified-Since。
++ * 任一命中时调用方应返回 304 并保留 ETag/Last-Modified/Cache-Control。
++ */
++export function is_not_modified(options: {
++  ifNoneMatch?: string | string[] | null
++  ifModifiedSince?: string | string[] | null
++  etag: string
++  lastModifiedMs?: number | null
++}): boolean {
++  const ifNoneMatch = options.ifNoneMatch
++  if (Array.isArray(ifNoneMatch) ? ifNoneMatch.length : Boolean(ifNoneMatch)) {
++    return if_none_match_matches(ifNoneMatch, options.etag)
++  }
++  if (options.lastModifiedMs == null) return false
++  return if_modified_since_not_modified(options.ifModifiedSince, options.lastModifiedMs)
++}
+diff --git a/app/utils/opds.ts b/app/utils/opds.ts
+index 792848d..3b4e44e 100644
+--- a/app/utils/opds.ts
++++ b/app/utils/opds.ts
+@@ -324,7 +324,29 @@ export function render_feed(feed: OpdsFeed): string {
+  *  - 优先使用 smanga.json 中 opds.baseUrl
+  *  - 否则根据请求的 protocol + host 推断
+  */
+-export function opds_base_url(request: { protocol(): string; header(name: string): any }): string {
++export function resolve_opds_base_url(input: {
++  configuredBase?: string | null
++  protocol?: string | null
++  host?: string | null
++  path?: string | null
++}): string {
++  const configured = String(input.configuredBase || '').trim()
++  if (configured) return configured.replace(/\/+$/, '')
++
++  const proto = String(input.protocol || 'http')
++  const host = String(input.host || '')
++  const rawPath = String(input.path || '').split('?')[0] || '/'
++  // 路由实际挂载在 /api/opds；默认 base URL 必须保留 /api，
++  // 否则客户端按 href 请求 /opds/... 会落到前端静态路由或 404。
++  const prefix = rawPath === '/api' || rawPath.startsWith('/api/') ? '/api' : ''
++  return `${proto}://${host}${prefix}`.replace(/\/+$/, '')
++}
++
++export function opds_base_url(request: {
++  protocol(): string
++  header(name: string): any
++  url?(): string
++}): string {
+   let envBase = ''
+   try {
+     envBase = String(((get_config() || {}).opds || {}).baseUrl || '').trim()
+@@ -338,7 +360,55 @@ export function opds_base_url(request: { protocol(): string; header(name: string
+   const xfHost = request.header('x-forwarded-host')
+   const proto = (Array.isArray(xfProto) ? xfProto[0] : xfProto) || request.protocol() || 'http'
+   const host = (Array.isArray(xfHost) ? xfHost[0] : xfHost) || request.header('host') || ''
+-  return `${proto}://${host}`.replace(/\/+$/, '')
++  const requestPath = typeof request.url === 'function' ? request.url() : ''
++  return resolve_opds_base_url({ protocol: proto, host, path: requestPath })
++}
++
++/** 统一的 opds.enabled 开关解析：缺省开启，0/false/"0"/"false"/"off"/"no" 关闭。 */
++export function is_opds_enabled_setting(value: unknown): boolean {
++  if (value === undefined || value === null) return true
++  if (value === false || value === 0) return false
++  if (typeof value === 'string') {
++    return !['0', 'false', 'off', 'no'].includes(value.trim().toLowerCase())
++  }
++  return true
++}
++
++export const OPDS_SEARCH_MAX_LENGTH = 128
++
++/** OPDS 搜索关键词统一 trim 并限制长度，避免超长关键词拖慢模糊查询。 */
++export function normalize_opds_search_query(value: unknown): string {
++  return String(value ?? '').trim().slice(0, OPDS_SEARCH_MAX_LENGTH)
++}
++
++/** 将 Date/字符串安全格式化为 dc:issued 的 YYYY-MM-DD；非法值返回 undefined 而不抛异常。 */
++export function safe_issued_date(value: Date | string | null | undefined): string | undefined {
++  if (!value) return undefined
++  const parsed = value instanceof Date ? value : new Date(value)
++  if (Number.isNaN(parsed.getTime())) return undefined
++  return parsed.toISOString().slice(0, 10)
++}
++
++/** 为封面/图片文件生成包含稳定路径的 ETag identity，避免同大小同 mtime 碰撞。 */
++export function opds_cover_identity(scope: 'manga' | 'chapter', id: number, filePath: string): string {
++  return `cover:${scope}:${id}:${filePath}`
++}
++
++/** 分页稳定排序键：时间字段后追加唯一键，防止同时间戳跨页重复/漏项。 */
++export function opds_latest_order_by() {
++  return [
++    { chapterUpdate: 'desc' as const },
++    { updateTime: 'desc' as const },
++    { mangaId: 'desc' as const },
++  ]
++}
++
++export function opds_search_order_by() {
++  return [{ updateTime: 'desc' as const }, { mangaId: 'desc' as const }]
++}
++
++export function opds_collects_order_by() {
++  return [{ updateTime: 'desc' as const }, { collectId: 'desc' as const }]
+ }
+ 
+ /** 拼接绝对 OPDS URL */
+diff --git a/app/utils/streaming_zip.ts b/app/utils/streaming_zip.ts
+index 8920e01..7fb55d5 100644
+--- a/app/utils/streaming_zip.ts
++++ b/app/utils/streaming_zip.ts
+@@ -27,6 +27,30 @@ export interface PreparedZipEntry {
+   mtimeMs: number
+ }
+ 
++export type StreamingZipLimitKind = 'entries' | 'size'
++
++export class StreamingZipLimitError extends Error {
++  readonly kind: StreamingZipLimitKind
++  readonly httpStatus: 413 | 422
++
++  constructor(kind: StreamingZipLimitKind, message: string) {
++    super(message)
++    this.name = 'StreamingZipLimitError'
++    this.kind = kind
++    this.httpStatus = kind === 'size' ? 413 : 422
++  }
++}
++
++export function streaming_zip_limit_status(error: unknown): 413 | 422 | null {
++  if (error instanceof StreamingZipLimitError) return error.httpStatus
++  if (error && typeof error === 'object') {
++    const kind = (error as any).kind
++    if (kind === 'size') return 413
++    if (kind === 'entries') return 422
++  }
++  return null
++}
++
+ const ZIP_MAX_UINT32 = 0xffffffff
+ const ZIP_MAX_ENTRIES = 0xffff
+ const LOCAL_HEADER_SIZE = 30
+@@ -165,7 +189,10 @@ export async function prepare_streaming_zip_entries(
+ 
+   for (const entry of entries) {
+     if (prepared.length >= ZIP_MAX_ENTRIES) {
+-      throw new Error(`CBZ 条目数超过经典 ZIP 上限 (${ZIP_MAX_ENTRIES})`)
++      throw new StreamingZipLimitError(
++        'entries',
++        `CBZ 条目数超过经典 ZIP 上限 (${ZIP_MAX_ENTRIES})`
++      )
+     }
+     let stat
+     try {
+@@ -179,13 +206,13 @@ export async function prepare_streaming_zip_entries(
+     const nameBytes = Buffer.from(name, 'utf8')
+     if (!nameBytes.length || nameBytes.length > 0xffff) continue
+     if (stat.size > ZIP_MAX_UINT32) {
+-      throw new Error(`文件过大，无法写入经典 ZIP: ${name}`)
++      throw new StreamingZipLimitError('size', `文件过大，无法写入经典 ZIP: ${name}`)
+     }
+ 
+     // nameBytes 仅进入 header，先以临时对象计算与最终输出一致的字节数。
+     totalSize += prepared_entry_size({ nameBytes, size: stat.size })
+     if (totalSize > ZIP_MAX_UINT32) {
+-      throw new Error('CBZ 总大小超过经典 ZIP 上限 (4 GiB)')
++      throw new StreamingZipLimitError('size', 'CBZ 总大小超过经典 ZIP 上限 (4 GiB)')
+     }
+ 
+     prepared.push({ nameBytes, path: entry.path, size: stat.size, mtimeMs: stat.mtimeMs })
+@@ -199,7 +226,10 @@ export async function prepare_streaming_zip_entries(
+  */
+ export function create_streaming_zip_stream(entries: PreparedZipEntry[]): Readable {
+   if (entries.length > ZIP_MAX_ENTRIES) {
+-    throw new Error(`CBZ 条目数超过经典 ZIP 上限 (${ZIP_MAX_ENTRIES})`)
++    throw new StreamingZipLimitError(
++      'entries',
++      `CBZ 条目数超过经典 ZIP 上限 (${ZIP_MAX_ENTRIES})`
++    )
+   }
+ 
+   async function* generate() {
+@@ -237,7 +267,7 @@ export function create_streaming_zip_stream(entries: PreparedZipEntry[]): Readab
+           crc = crc32_update(crc, buffer)
+           fileSize += buffer.length
+           if (fileSize > ZIP_MAX_UINT32 || offset + buffer.length > ZIP_MAX_UINT32) {
+-            throw new Error('CBZ 总大小超过经典 ZIP 上限 (4 GiB)')
++            throw new StreamingZipLimitError('size', 'CBZ 总大小超过经典 ZIP 上限 (4 GiB)')
+           }
+           offset += buffer.length
+           yield buffer
+diff --git a/bin/server.ts b/bin/server.ts
+index 043e4c9..1f38660 100644
+--- a/bin/server.ts
++++ b/bin/server.ts
+@@ -61,8 +61,20 @@ new Ignitor(APP_ROOT, { importer: IMPORTER })
+     app.ready(() => {
+       mark_startup_stage('adonis ready (preloads + http callback done)')
+     })
+-    app.listen('SIGTERM', () => app.terminate())
+-    app.listenIf(app.managedByPm2, 'SIGINT', () => app.terminate())
++    let shuttingDown = false
++    const shutdown = async () => {
++      if (shuttingDown) return
++      shuttingDown = true
++      try {
++        const { flush_opds_progress } = await import('#services/opds_progress_service')
++        await flush_opds_progress()
++      } catch (error) {
++        console.warn('[shutdown] flush OPDS progress failed', error)
++      }
++      await app.terminate()
++    }
++    app.listen('SIGTERM', shutdown)
++    app.listenIf(app.managedByPm2, 'SIGINT', shutdown)
+   })
+   .httpServer()
+   .start()
+diff --git a/tests/unit/archive_atomic.spec.ts b/tests/unit/archive_atomic.spec.ts
+new file mode 100644
+index 0000000..dddae89
+--- /dev/null
++++ b/tests/unit/archive_atomic.spec.ts
+@@ -0,0 +1,47 @@
++import fs from 'node:fs'
++import os from 'node:os'
++import path from 'node:path'
++import { test } from '@japa/runner'
++import { extract_chapter_archive_atomically } from '#services/chapter_archive_service'
++
++test.group('atomic chapter archive extraction', () => {
++  test('reuses an already-ready target directory without touching the source', async ({ assert }) => {
++    const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'smanga-atomic-reuse-'))
++    const target = path.join(fixture, 'smanga_chapter_1')
++    fs.mkdirSync(target, { recursive: true })
++    fs.writeFileSync(path.join(target, '1.jpg'), 'ready')
++    try {
++      const result = await extract_chapter_archive_atomically(
++        'zip',
++        path.join(fixture, 'missing.zip'),
++        target,
++        { reuseExisting: true }
++      )
++      assert.equal(result, path.resolve(target))
++      assert.equal(fs.readFileSync(path.join(target, '1.jpg'), 'utf8'), 'ready')
++    } finally {
++      fs.rmSync(fixture, { recursive: true, force: true })
++    }
++  })
++
++  test('cleans hidden temp directory and preserves old target on failed extraction', async ({ assert }) => {
++    const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'smanga-atomic-fail-'))
++    const target = path.join(fixture, 'smanga_chapter_2')
++    fs.mkdirSync(target, { recursive: true })
++    fs.writeFileSync(path.join(target, 'existing.jpg'), 'old')
++    try {
++      await assert.rejects(() =>
++        extract_chapter_archive_atomically(
++          'zip',
++          path.join(fixture, 'broken.zip'),
++          target
++        )
++      )
++      assert.equal(fs.readFileSync(path.join(target, 'existing.jpg'), 'utf8'), 'old')
++      const leftovers = fs.readdirSync(fixture).filter((name) => name.endsWith('.tmp'))
++      assert.deepEqual(leftovers, [])
++    } finally {
++      fs.rmSync(fixture, { recursive: true, force: true })
++    }
++  })
++})
+diff --git a/tests/unit/basic_auth.spec.ts b/tests/unit/basic_auth.spec.ts
+new file mode 100644
+index 0000000..48819d6
+--- /dev/null
++++ b/tests/unit/basic_auth.spec.ts
+@@ -0,0 +1,85 @@
++import { test } from '@japa/runner'
++import { authenticate_basic, clear_basic_auth_cache } from '#utils/basic_auth'
++import md5 from '#utils/md5'
++
++function createFakeDb() {
++  let calls = 0
++  const users: Record<string, any> = {
++    reader: {
++      userId: 7,
++      userName: 'reader',
++      passWord: md5('secret-密码'),
++      role: 'user',
++      mediaPermit: 'limit',
++      mediaPermissons: [{ mediaId: 3 }],
++      userPermissons: [{ module: 'manga' }],
++    },
++    other: {
++      userId: 8,
++      userName: 'other',
++      passWord: md5('other-pass'),
++      role: 'user',
++      mediaPermit: 'limit',
++      mediaPermissons: [{ mediaId: 4 }],
++      userPermissons: [],
++    },
++  }
++  return {
++    get calls() {
++      return calls
++    },
++    user: {
++      async findUnique({ where }: any) {
++        calls += 1
++        return users[where.userName] ?? null
++      },
++    },
++  }
++}
++
++test.group('OPDS Basic Auth verification and cache', () => {
++  test('compares md5 digests safely and caches successful auth per db', async ({ assert }) => {
++    clear_basic_auth_cache()
++    const db = createFakeDb()
++    const cred = { username: 'reader', password: 'secret-密码' }
++    const first = await authenticate_basic(cred, { db, now: 1000 })
++    assert.isNotNull(first)
++    assert.equal(first.userId, 7)
++    assert.deepEqual(first.mediaLimit, [3])
++    assert.deepEqual(first.moduleLimit, ['manga'])
++    assert.equal(db.calls, 1)
++
++    const second = await authenticate_basic(cred, { db, now: 2000 })
++    assert.equal(second.userId, 7)
++    assert.equal(db.calls, 1)
++
++    const wrong = await authenticate_basic({ username: 'reader', password: 'wrong' }, { db, now: 3000 })
++    assert.isNull(wrong)
++    assert.equal(db.calls, 2)
++
++    const differentLength = await authenticate_basic(
++      { username: 'reader', password: 'x'.repeat(100) },
++      { db, now: 3000 }
++    )
++    assert.isNull(differentLength)
++  })
++
++  test('expires cache entries and respects max entry limit', async ({ assert }) => {
++    clear_basic_auth_cache()
++    const db = createFakeDb()
++    const reader = { username: 'reader', password: 'secret-密码' }
++    await authenticate_basic(reader, { db, ttlMs: 1000, maxEntries: 1, now: 10_000 })
++    assert.equal(db.calls, 1)
++    await authenticate_basic(reader, { db, ttlMs: 1000, maxEntries: 1, now: 10_500 })
++    assert.equal(db.calls, 1)
++    await authenticate_basic(reader, { db, ttlMs: 1000, maxEntries: 1, now: 11_001 })
++    assert.equal(db.calls, 2)
++
++    const other = { username: 'other', password: 'other-pass' }
++    await authenticate_basic(other, { db, ttlMs: 60_000, maxEntries: 1, now: 12_000 })
++    assert.equal(db.calls, 3)
++    // reader 是最旧条目，已被 maxEntries=1 淘汰
++    await authenticate_basic(reader, { db, ttlMs: 60_000, maxEntries: 1, now: 12_100 })
++    assert.equal(db.calls, 4)
++  })
++})
+diff --git a/tests/unit/clear_compress_job.spec.ts b/tests/unit/clear_compress_job.spec.ts
+new file mode 100644
+index 0000000..61c9d9b
+--- /dev/null
++++ b/tests/unit/clear_compress_job.spec.ts
+@@ -0,0 +1,110 @@
++import fs from 'node:fs/promises'
++import os from 'node:os'
++import path from 'node:path'
++import { test } from '@japa/runner'
++import ClearCompressCacheJob, { select_compress_records_to_delete } from '#services/clear_compress_job'
++
++test.group('compress cache cleanup safety', () => {
++  test('never selects compressing records for deletion', ({ assert }) => {
++    const records = [
++      { compressId: 1, compressStatus: 'compressing', updateTime: new Date(1) },
++      { compressId: 2, compressStatus: 'compressed', updateTime: new Date(2) },
++      { compressId: 3, compressStatus: 'compressed', updateTime: new Date(3) },
++    ]
++    const selected = select_compress_records_to_delete(records, 2)
++    assert.deepEqual(selected.map((item) => item.compressId), [2])
++  })
++
++  test('keeps active/compressing dirs and only cleans oldest records and stale orphans', async ({ assert }) => {
++    const compressDir = await fs.mkdtemp(path.join(os.tmpdir(), 'smanga-clear-compress-'))
++    try {
++      const directories = [
++        'smanga_chapter_1',
++        'smanga_chapter_2',
++        'smanga_chapter_3',
++        'smanga_chapter_4',
++        'orphan_old',
++        'orphan_recent',
++        '.smanga_tmp_hidden',
++      ]
++      for (const name of directories) {
++        await fs.mkdir(path.join(compressDir, name), { recursive: true })
++        await fs.writeFile(path.join(compressDir, name, '1.jpg'), 'image')
++      }
++      const oldTime = new Date(Date.now() - 2 * 60 * 60_000)
++      await fs.utimes(path.join(compressDir, 'orphan_old'), oldTime, oldTime)
++      await fs.utimes(path.join(compressDir, '.smanga_tmp_hidden'), oldTime, oldTime)
++
++      let records: any[] = [
++        {
++          compressId: 1,
++          chapterId: 1,
++          compressPath: path.join(compressDir, 'smanga_chapter_1'),
++          compressStatus: 'compressing',
++          updateTime: new Date(1),
++          createTime: new Date(1),
++        },
++        {
++          compressId: 2,
++          chapterId: 2,
++          compressPath: path.join(compressDir, 'smanga_chapter_2'),
++          compressStatus: 'compressed',
++          updateTime: new Date(1000),
++          createTime: new Date(1000),
++        },
++        {
++          compressId: 3,
++          chapterId: 3,
++          compressPath: path.join(compressDir, 'smanga_chapter_3'),
++          compressStatus: null,
++          updateTime: new Date(2000),
++          createTime: new Date(2000),
++        },
++        {
++          compressId: 4,
++          chapterId: 4,
++          compressPath: path.join(compressDir, 'smanga_chapter_4'),
++          compressStatus: 'compressed',
++          updateTime: new Date(3000),
++          createTime: new Date(3000),
++        },
++      ]
++      const db = {
++        compress: {
++          async findMany(args?: any) {
++            if (args?.select) return records.map((r) => ({ compressPath: r.compressPath }))
++            return records.slice()
++          },
++          async deleteMany({ where }: any) {
++            const ids = new Set<number>((where.compressId?.in ?? []).map(Number))
++            const before = records.length
++            records = records.filter((record) => {
++              if (!ids.has(Number(record.compressId))) return true
++              if (record.compressStatus === 'compressing') return true
++              return false
++            })
++            return { count: before - records.length }
++          },
++        },
++      }
++
++      await new ClearCompressCacheJob({ db, compressDir, limit: 999 }).run()
++      // limit 很大时不删除记录
++      assert.equal(records.length, 4)
++
++      await new ClearCompressCacheJob({ db, compressDir, limit: 2 }).run()
++      assert.deepEqual(records.map((r) => r.compressId).sort(), [1, 4])
++      const exists = async (name: string) =>
++        fs.stat(path.join(compressDir, name)).then(() => true, () => false)
++      assert.isTrue(await exists('smanga_chapter_1'))
++      assert.isFalse(await exists('smanga_chapter_2'))
++      assert.isFalse(await exists('smanga_chapter_3'))
++      assert.isTrue(await exists('smanga_chapter_4'))
++      assert.isFalse(await exists('orphan_old'))
++      assert.isTrue(await exists('orphan_recent'))
++      assert.isTrue(await exists('.smanga_tmp_hidden'))
++    } finally {
++      await fs.rm(compressDir, { recursive: true, force: true })
++    }
++  })
++})
+diff --git a/tests/unit/http_etag.spec.ts b/tests/unit/http_etag.spec.ts
+index a9525bf..186147a 100644
+--- a/tests/unit/http_etag.spec.ts
++++ b/tests/unit/http_etag.spec.ts
+@@ -1,5 +1,10 @@
+ import { test } from '@japa/runner'
+-import { if_none_match_matches, strong_etag } from '#utils/http_etag'
++import {
++  if_modified_since_not_modified,
++  if_none_match_matches,
++  is_not_modified,
++  strong_etag,
++} from '#utils/http_etag'
+ 
+ test.group('HTTP ETag helpers', () => {
+   test('builds deterministic strong ETags from response content', ({ assert }) => {
+@@ -23,4 +28,34 @@ test.group('HTTP ETag helpers', () => {
+     assert.isFalse(if_none_match_matches('', etag))
+     assert.isFalse(if_none_match_matches('garbage', etag))
+   })
++
++  test('evaluates If-None-Match and If-Modified-Since for 304 responses', ({ assert }) => {
++    const etag = strong_etag('<feed/>')
++    const lastModified = Date.UTC(2026, 0, 1, 0, 0, 0)
++    assert.isTrue(is_not_modified({ ifNoneMatch: etag, etag, lastModifiedMs: lastModified }))
++    assert.isTrue(
++      is_not_modified({
++        ifModifiedSince: new Date(lastModified).toUTCString(),
++        etag,
++        lastModifiedMs: lastModified,
++      })
++    )
++    assert.isFalse(
++      is_not_modified({
++        ifNoneMatch: '"other"',
++        ifModifiedSince: new Date(lastModified + 1000).toUTCString(),
++        etag,
++        lastModifiedMs: lastModified,
++      })
++    )
++    assert.isFalse(
++      is_not_modified({
++        ifModifiedSince: new Date(lastModified - 1000).toUTCString(),
++        etag,
++        lastModifiedMs: lastModified,
++      })
++    )
++    assert.isFalse(if_modified_since_not_modified('not-a-date', lastModified))
++    assert.isFalse(is_not_modified({ etag, lastModifiedMs: lastModified }))
++  })
+ })
+diff --git a/tests/unit/media_file_access_service.spec.ts b/tests/unit/media_file_access_service.spec.ts
+index e83d2c2..1853c30 100644
+--- a/tests/unit/media_file_access_service.spec.ts
++++ b/tests/unit/media_file_access_service.spec.ts
+@@ -3,10 +3,12 @@ import os from 'node:os'
+ import path from 'node:path'
+ import { test } from '@japa/runner'
+ import {
++  is_active_compressing_record,
+   listChapterImages,
+   resolveLibraryRoot,
+   resolveRealFile,
+   userCanAccessMedia,
++  wait_for_active_compress,
+ } from '#services/media_file_access_service'
+ 
+ test.group('media file access policy', () => {
+@@ -47,6 +49,71 @@ test.group('media file access policy', () => {
+   })
+ })
+ 
++test.group('OPDS active compress wait', () => {
++  test('detects active compressing window and waits until compressed', async ({ assert }) => {
++    const now = 1_000_000
++    assert.isTrue(
++      is_active_compressing_record(
++        { compressStatus: 'compressing', updateTime: new Date(now - 1000) },
++        now
++      )
++    )
++    assert.isFalse(
++      is_active_compressing_record(
++        { compressStatus: 'compressing', updateTime: new Date(now - 16 * 60_000) },
++        now
++      )
++    )
++
++    let clock = now
++    const states = [
++      { compressStatus: 'compressing', updateTime: new Date(now) },
++      { compressStatus: 'compressed', updateTime: new Date(now), compressPath: '/tmp/x' },
++    ]
++    let calls = 0
++    const result = await wait_for_active_compress(
++      async () => states[Math.min(calls++, states.length - 1)],
++      {
++        maxWaitMs: 1000,
++        intervalMs: 100,
++        now: () => clock,
++        sleep: async (ms) => {
++          clock += ms
++        },
++      }
++    )
++    assert.equal(result.status, 'compressed')
++    assert.equal((result as any).record.compressPath, '/tmp/x')
++  })
++
++  test('returns timeout for still-active job and stale immediately for old record', async ({ assert }) => {
++    let clock = 1_000_000
++    const active = { compressStatus: 'compressing', updateTime: new Date(clock) }
++    const timeout = await wait_for_active_compress(async () => active, {
++      maxWaitMs: 300,
++      intervalMs: 100,
++      now: () => clock,
++      sleep: async (ms) => {
++        clock += ms
++      },
++    })
++    assert.equal(timeout.status, 'timeout')
++
++    const stale = await wait_for_active_compress(
++      async () => ({ compressStatus: 'compressing', updateTime: new Date(clock - 20 * 60_000) }),
++      {
++        maxWaitMs: 300,
++        intervalMs: 100,
++        now: () => clock,
++        sleep: async (ms) => {
++          clock += ms
++        },
++      }
++    )
++    assert.equal(stale.status, 'stale')
++  })
++})
++
+ test.group('storage root media path boundaries', () => {
+   test('uses the pathContent directory instead of the whole storage root', async ({ assert }) => {
+     const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'smanga-storage-root-access-'))
+diff --git a/tests/unit/opds_optimizations.spec.ts b/tests/unit/opds_optimizations.spec.ts
+new file mode 100644
+index 0000000..4e9f6c5
+--- /dev/null
++++ b/tests/unit/opds_optimizations.spec.ts
+@@ -0,0 +1,134 @@
++import { test } from '@japa/runner'
++import {
++  download_mime_for_chapter,
++  is_opds_enabled_setting,
++  normalize_opds_search_query,
++  OPDS_SEARCH_MAX_LENGTH,
++  opds_collects_order_by,
++  opds_cover_identity,
++  opds_latest_order_by,
++  opds_search_order_by,
++  resolve_opds_base_url,
++  safe_issued_date,
++} from '#utils/opds'
++import { slice_sorted_chapter_page } from '#utils/chapter_order'
++import {
++  make_file_validators,
++  select_http_range,
++} from '#utils/http_range'
++import { StreamingZipLimitError, streaming_zip_limit_status } from '#utils/streaming_zip'
++
++test.group('OPDS base URL / toggles / helpers', () => {
++  test('infers /api prefix from request path and handles explicit baseUrl', ({ assert }) => {
++    assert.equal(
++      resolve_opds_base_url({ protocol: 'https', host: 'manga.example', path: '/api/opds' }),
++      'https://manga.example/api'
++    )
++    assert.equal(
++      resolve_opds_base_url({
++        protocol: 'https',
++        host: 'manga.example',
++        path: '/api/opds/libraries/1?page=2',
++      }),
++      'https://manga.example/api'
++    )
++    assert.equal(
++      resolve_opds_base_url({ protocol: 'http', host: 'manga.local', path: '/opds/libraries' }),
++      'http://manga.local'
++    )
++    assert.equal(
++      resolve_opds_base_url({
++        configuredBase: ' https://manga.example/api/// ',
++        protocol: 'http',
++        host: 'ignored',
++        path: '/api/opds',
++      }),
++      'https://manga.example/api'
++    )
++    assert.equal(
++      resolve_opds_base_url({ configuredBase: 'https://manga.example', path: '/api/opds' }),
++      'https://manga.example'
++    )
++  })
++
++  test('parses opds.enabled toggle values uniformly', ({ assert }) => {
++    for (const value of [undefined, null, 1, '1', true, 'true', 'on']) {
++      assert.isTrue(is_opds_enabled_setting(value), `expected enabled for ${String(value)}`)
++    }
++    for (const value of [0, '0', false, 'false', ' FALSE ', 'off', 'no']) {
++      assert.isFalse(is_opds_enabled_setting(value), `expected disabled for ${String(value)}`)
++    }
++  })
++
++  test('trims and limits OPDS search query length', ({ assert }) => {
++    assert.equal(normalize_opds_search_query('  hello  '), 'hello')
++    const long = 'a'.repeat(200)
++    assert.equal(normalize_opds_search_query(long).length, OPDS_SEARCH_MAX_LENGTH)
++    assert.equal(normalize_opds_search_query(undefined), '')
++  })
++
++  test('parses publishDate safely and builds collision-resistant cover identities', ({ assert }) => {
++    assert.equal(safe_issued_date('2026-12-15T12:00:00.000Z'), '2026-12-15')
++    assert.isUndefined(safe_issued_date('not-a-date'))
++    assert.isUndefined(safe_issued_date(null))
++    const a = opds_cover_identity('manga', 1, '/covers/a.jpg')
++    const b = opds_cover_identity('manga', 2, '/covers/b.jpg')
++    assert.notEqual(a, b)
++    assert.include(a, '/covers/a.jpg')
++  })
++
++  test('appends unique tiebreakers to feed orderBy clauses', ({ assert }) => {
++    assert.deepEqual(opds_latest_order_by().at(-1), { mangaId: 'desc' })
++    assert.deepEqual(opds_search_order_by().at(-1), { mangaId: 'desc' })
++    assert.deepEqual(opds_collects_order_by().at(-1), { collectId: 'desc' })
++  })
++
++  test('slices sorted chapter keys with stable numeric ordering', ({ assert }) => {
++    const rows = Array.from({ length: 120 }, (_, index) => ({
++      chapterId: index + 1,
++      chapterNumber: String(index + 1),
++      chapterName: `Chapter ${index + 1}`,
++    }))
++    rows.push({ chapterId: 999, chapterNumber: '番外', chapterName: '番外' })
++    const page = slice_sorted_chapter_page(rows, 2, 30)
++    assert.equal(page.count, 121)
++    assert.equal(page.rows.length, 30)
++    assert.equal(page.rows[0].chapterNumber, '31')
++    assert.equal(page.rows.at(-1)!.chapterNumber, '60')
++    assert.equal(slice_sorted_chapter_page(rows, 5, 30).rows.at(-1)!.chapterNumber, '番外')
++  })
++
++  test('keeps download MIME consistent with feed declarations', ({ assert }) => {
++    assert.equal(
++      download_mime_for_chapter({ chapterType: 'zip', chapterPath: '/library/chapter.zip' }),
++      'application/vnd.comicbook+zip'
++    )
++    assert.equal(
++      download_mime_for_chapter({ chapterType: 'rar', chapterPath: '/library/chapter.rar' }),
++      'application/vnd.comicbook-rar'
++    )
++  })
++
++  test('maps classic ZIP limits to explicit HTTP status', ({ assert }) => {
++    assert.equal(
++      streaming_zip_limit_status(new StreamingZipLimitError('size', 'too large')),
++      413
++    )
++    assert.equal(
++      streaming_zip_limit_status(new StreamingZipLimitError('entries', 'too many')),
++      422
++    )
++    assert.isNull(streaming_zip_limit_status(new Error('other')))
++  })
++
++  test('includes file identity in validators to avoid cover ETag collisions', ({ assert }) => {
++    const stat = { size: 100, mtimeMs: 1700000000123 }
++    const first = make_file_validators(stat, `${opds_cover_identity('manga', 1, '/a.jpg')}:/real/a.jpg`)
++    const second = make_file_validators(stat, `${opds_cover_identity('manga', 2, '/b.jpg')}:/real/b.jpg`)
++    assert.notEqual(first.etag, second.etag)
++    assert.equal(
++      select_http_range({ range: 'bytes=0-9', size: 100, etag: first.etag }).kind,
++      'fulfilled'
++    )
++  })
++})
+diff --git a/tests/unit/pse_cache_service.spec.ts b/tests/unit/pse_cache_service.spec.ts
+index 6338d8c..c5f62c7 100644
+--- a/tests/unit/pse_cache_service.spec.ts
++++ b/tests/unit/pse_cache_service.spec.ts
+@@ -5,6 +5,8 @@ import { test } from '@japa/runner'
+ import sharp from 'sharp'
+ import {
+   getPseThumbnail,
++  PSE_LIMIT_INPUT_PIXELS,
++  pseCacheEtag,
+   pseCacheFile,
+   trimPseCache,
+ } from '#services/pse_cache_service'
+@@ -53,10 +55,12 @@ test.group('OPDS PSE thumbnail disk cache', () => {
+       )
+       assert.equal((await fs.stat(cacheFile)).size, firstBuffer.length)
+       assert.match(path.basename(cacheFile), /^3-w400-[a-f0-9]{16}\.jpg$/)
++      assert.equal(first!.etag, pseCacheEtag(options.chapterId, cacheFile))
+ 
+       const second = await getPseThumbnail(options)
+       assert.isNotNull(second)
+       assert.equal(second!.cache, 'hit')
++      assert.equal(second!.etag, first!.etag)
+       assert.isFalse(Buffer.isBuffer(second!.body))
+       const cachedBuffer = await streamToBuffer(second!.body as NodeJS.ReadableStream)
+       assert.equal(cachedBuffer.length, firstBuffer.length)
+@@ -65,6 +69,7 @@ test.group('OPDS PSE thumbnail disk cache', () => {
+       const otherWidth = await getPseThumbnail({ ...options, width: 800 })
+       assert.isNotNull(otherWidth)
+       assert.equal(otherWidth!.cache, 'miss')
++      assert.notEqual(otherWidth!.etag, first!.etag)
+       assert.equal((await sharp(otherWidth!.body as Buffer).metadata()).width, 800)
+       assert.notEqual(
+         cacheFile,
+@@ -94,14 +99,19 @@ test.group('OPDS PSE thumbnail disk cache', () => {
+         budgetBytes: 64 * 1024 * 1024,
+       }
+ 
+-      const [first, second] = await Promise.all([
++      const results = await Promise.all([
++        getPseThumbnail(options),
++        getPseThumbnail(options),
+         getPseThumbnail(options),
+         getPseThumbnail(options),
+       ])
+-      assert.isNotNull(first)
+-      assert.isNotNull(second)
+-      assert.isTrue(Buffer.isBuffer(first!.body))
+-      assert.strictEqual(first!.body, second!.body)
++      for (const result of results) {
++        assert.isNotNull(result)
++        assert.isTrue(Buffer.isBuffer(result!.body))
++        assert.strictEqual(result!.body, results[0]!.body)
++        assert.equal(result!.etag, results[0]!.etag)
++      }
++      assert.equal(PSE_LIMIT_INPUT_PIXELS, 40_000_000)
+ 
+       const folder = path.join(cacheDirectory, '8')
+       const files = (await fs.readdir(folder)).filter((name) => name.endsWith('.jpg'))
+diff --git a/tests/unit/queue_stability.spec.ts b/tests/unit/queue_stability.spec.ts
+new file mode 100644
+index 0000000..23c896b
+--- /dev/null
++++ b/tests/unit/queue_stability.spec.ts
+@@ -0,0 +1,102 @@
++import { test } from '@japa/runner'
++import { cleanupStoppedWorkers } from '#services/queue/sql_queue_repository'
++import { buildChildFailureReason } from '#services/queue/sql_queue_worker_service'
++
++test.group('queue worker stability', () => {
++  test('records termination reasons in child failure messages', ({ assert }) => {
++    const job = { id: 42, command: 'compressChapter' }
++    const timeout = buildChildFailureReason({
++      job,
++      pid: 100,
++      code: null,
++      signal: 'SIGTERM',
++      stderr: '',
++      terminationReason: 'timeout',
++      timeoutMs: 600_000,
++    })
++    assert.include(timeout, 'terminationReason=timeout')
++    assert.include(timeout, 'timeoutMs=600000')
++    assert.include(timeout, 'signal=SIGTERM')
++
++    const lockLost = buildChildFailureReason({
++      job,
++      pid: 100,
++      code: null,
++      signal: 'SIGTERM',
++      stderr: '',
++      terminationReason: 'lock-lost',
++    })
++    assert.include(lockLost, 'terminationReason=lock-lost')
++
++    const shutdown = buildChildFailureReason({
++      job,
++      pid: 100,
++      code: null,
++      signal: 'SIGTERM',
++      stderr: '',
++      terminationReason: 'shutdown',
++    })
++    assert.include(shutdown, 'terminationReason=shutdown')
++    assert.notInclude(shutdown, 'timeoutMs=')
++  })
++
++  test('cleans expired stopped workers while keeping recent and latest entries', async ({ assert }) => {
++    const now = new Date('2026-12-20T00:00:00.000Z')
++    const old = new Date('2026-12-01T00:00:00.000Z')
++    const recent = new Date('2026-12-19T00:00:00.000Z')
++    let workers = [
++      { worker_id: 'old-1', status: 'stopped', stopped_at: old, started_at: old },
++      { worker_id: 'old-2', status: 'stopped', stopped_at: old, started_at: old },
++      { worker_id: 'recent-1', status: 'stopped', stopped_at: recent, started_at: recent },
++      { worker_id: 'running-1', status: 'running', stopped_at: null, started_at: recent },
++    ]
++
++    const matches = (record: any, where: any): boolean => {
++      if (!where) return true
++      if (where.status && record.status !== where.status) return false
++      if (where.AND && !where.AND.every((part: any) => matches(record, part))) return false
++      if (where.OR && !where.OR.some((part: any) => matches(record, part))) return false
++      if (where.stopped_at === null) {
++        if (record.stopped_at !== null) return false
++      } else if (where.stopped_at?.lt) {
++        if (!record.stopped_at || record.stopped_at >= where.stopped_at.lt) return false
++      }
++      if (where.started_at?.lt) {
++        if (!record.started_at || record.started_at >= where.started_at.lt) return false
++      }
++      if (where.worker_id?.notIn) {
++        if (where.worker_id.notIn.includes(record.worker_id)) return false
++      }
++      return true
++    }
++
++    const db = {
++      queue_worker: {
++        async findMany({ where, take }: any) {
++          return workers
++            .filter((record) => matches(record, where))
++            .sort((a, b) => (b.stopped_at?.getTime?.() ?? 0) - (a.stopped_at?.getTime?.() ?? 0))
++            .slice(0, take)
++            .map((record) => ({ worker_id: record.worker_id }))
++        },
++        async deleteMany({ where }: any) {
++          const before = workers.length
++          workers = workers.filter((record) => !matches(record, where))
++          return { count: before - workers.length }
++        },
++      },
++    }
++
++    const removed = await cleanupStoppedWorkers({
++      db,
++      now,
++      keepDays: 7,
++      keepLatest: 0,
++    })
++    assert.equal(removed, 2)
++    assert.equal(workers.some((w) => w.worker_id === 'running-1'), true)
++    assert.equal(workers.some((w) => w.worker_id === 'recent-1'), true)
++    assert.equal(workers.some((w) => w.worker_id === 'old-1'), false)
++    assert.equal(workers.some((w) => w.worker_id === 'old-2'), false)
++  })
++})
+-- 
+2.50.1 (Apple Git-155)
+

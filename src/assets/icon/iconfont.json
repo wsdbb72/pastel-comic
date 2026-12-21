@@ -1,0 +1,79 @@
+{
+  "id": "3852924",
+  "name": "smanga",
+  "font_family": "iconfont",
+  "css_prefix_text": "icon-",
+  "description": "漫画流媒体库",
+  "glyphs": [
+    {
+      "icon_id": "27464601",
+      "name": "对勾",
+      "font_class": "success-fill",
+      "unicode": "e70d",
+      "unicode_decimal": 59149
+    },
+    {
+      "icon_id": "2674480",
+      "name": "对勾",
+      "font_class": "isread",
+      "unicode": "e627",
+      "unicode_decimal": 58919
+    },
+    {
+      "icon_id": "11627452",
+      "name": "标签",
+      "font_class": "biaoqian",
+      "unicode": "e877",
+      "unicode_decimal": 59511
+    },
+    {
+      "icon_id": "629357",
+      "name": "搜索",
+      "font_class": "sousuo",
+      "unicode": "e651",
+      "unicode_decimal": 58961
+    },
+    {
+      "icon_id": "7159324",
+      "name": "排序",
+      "font_class": "paixu",
+      "unicode": "e610",
+      "unicode_decimal": 58896
+    },
+    {
+      "icon_id": "1727500",
+      "name": "253列表视图、菜单",
+      "font_class": "liebiaoshitu",
+      "unicode": "e8dc",
+      "unicode_decimal": 59612
+    },
+    {
+      "icon_id": "1727501",
+      "name": "252宫格视图",
+      "font_class": "gonggeshitu",
+      "unicode": "e8dd",
+      "unicode_decimal": 59613
+    },
+    {
+      "icon_id": "26257242",
+      "name": "语言",
+      "font_class": "yuyan",
+      "unicode": "e618",
+      "unicode_decimal": 58904
+    },
+    {
+      "icon_id": "3727371",
+      "name": "目录",
+      "font_class": "mulu",
+      "unicode": "e603",
+      "unicode_decimal": 58883
+    },
+    {
+      "icon_id": "6807165",
+      "name": "Bookmark-3",
+      "font_class": "bookmark",
+      "unicode": "ebd6",
+      "unicode_decimal": 60374
+    }
+  ]
+}

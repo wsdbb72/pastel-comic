@@ -1,0 +1,168 @@
+From 7fa86ee0ac5bca7413d7bbe6f0782ee107613b81 Mon Sep 17 00:00:00 2001
+From: wsdbb72 <17094958+wsdbb72@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 11:03:57 +0800
+Subject: [PATCH] fix(opds): hash non-ASCII ETag identity to prevent
+ ERR_INVALID_CHAR crash
+
+---
+ app/services/pse_cache_service.ts |  4 ++-
+ app/utils/http_etag.ts            | 52 +++++++++++++++++++++++++++++++
+ app/utils/http_range.ts           |  5 +--
+ tests/unit/http_etag.spec.ts      | 27 ++++++++++++++++
+ 4 files changed, 85 insertions(+), 3 deletions(-)
+
+diff --git a/app/services/pse_cache_service.ts b/app/services/pse_cache_service.ts
+index 230bc41..7f0e153 100644
+--- a/app/services/pse_cache_service.ts
++++ b/app/services/pse_cache_service.ts
+@@ -3,6 +3,7 @@ import type { Dirent, ReadStream, Stats } from 'node:fs'
+ import fs from 'node:fs/promises'
+ import path from 'node:path'
+ import { path_cache } from '#utils/index'
++import { etag_identity_token } from '#utils/http_etag'
+ 
+ /**
+  * OPDS-PSE (`?width=N`) 缩图磁盘缓存。
+@@ -85,7 +86,8 @@ export function pseCacheFile(
+ 
+ /** 缩图内容指纹 ETag：由章节/页码/宽度/源文件版本派生的缓存文件名决定。 */
+ export function pseCacheEtag(chapterId: number, cacheFile: string): string {
+-  return `"smanga-pse-${chapterId}-${path.basename(cacheFile, '.jpg')}"`
++  const token = etag_identity_token(path.basename(cacheFile, '.jpg'))
++  return `"smanga-pse-${chapterId}-${token}"`
+ }
+ 
+ function runLimited<T>(job: () => Promise<T>): Promise<T> {
+diff --git a/app/utils/http_etag.ts b/app/utils/http_etag.ts
+index ae25527..c8e00c2 100644
+--- a/app/utils/http_etag.ts
++++ b/app/utils/http_etag.ts
+@@ -8,6 +8,58 @@ export function strong_etag(content: string | Buffer): string {
+   return `"${createHash('sha256').update(content).digest('hex').slice(0, 32)}"`
+ }
+ 
++/**
++ * 将任意 identity 编码为可安全放入 HTTP 响应头的 ASCII 标识。
++ * 纯安全 ASCII（字母/数字/._-）保持原样；含中文、空白、控制字符、引号等时使用 sha1 前 16 位十六进制。
++ */
++export function etag_identity_token(identity: unknown): string {
++  const raw = String(identity ?? '')
++  if (/^[A-Za-z0-9._-]+$/.test(raw)) return raw
++  return createHash('sha1').update(raw).digest('hex').slice(0, 16)
++}
++
++/** 基于文件大小、mtime 与 identity 生成强 ETag，确保输出严格为合法 ASCII ETag。 */
++export function file_etag(
++  stat: { size: number; mtimeMs: number },
++  identity?: string
++): string
++export function file_etag(
++  identity: string,
++  size: number,
++  mtimeMs: number
++): string
++export function file_etag(
++  identity: string,
++  stat: { size: number; mtimeMs: number }
++): string
++export function file_etag(
++  first: string | { size: number; mtimeMs: number },
++  second?: string | number | { size: number; mtimeMs: number },
++  mtimeMs?: number
++): string {
++  let identity: unknown
++  let sizeRaw: unknown
++  let mtimeRaw: unknown
++  if (typeof first === 'string') {
++    identity = first
++    if (typeof second === 'number') {
++      sizeRaw = second
++      mtimeRaw = mtimeMs
++    } else {
++      const statArg = second as { size?: unknown; mtimeMs?: unknown } | undefined
++      sizeRaw = statArg?.size
++      mtimeRaw = statArg?.mtimeMs
++    }
++  } else {
++    identity = second
++    sizeRaw = first?.size
++    mtimeRaw = first?.mtimeMs
++  }
++  const size = Math.max(0, Math.floor(Number(sizeRaw) || 0))
++  const mtime = Math.max(0, Math.floor(Number(mtimeRaw) || 0))
++  return `"smanga-${etag_identity_token(identity)}-${size.toString(16)}-${mtime.toString(16)}"`
++}
++
+ /**
+  * 判断请求的 If-None-Match 是否匹配给定 ETag。
+  *
+diff --git a/app/utils/http_range.ts b/app/utils/http_range.ts
+index 217a6d4..0f4a8e5 100644
+--- a/app/utils/http_range.ts
++++ b/app/utils/http_range.ts
+@@ -1,3 +1,5 @@
++import { file_etag } from '#utils/http_etag'
++
+ /**
+  * HTTP Range / If-Range helpers (Issue #27).
+  *
+@@ -128,11 +130,10 @@ export function make_file_validators(
+   stat: { size: number; mtimeMs: number },
+   identity: string = 'file'
+ ): FileValidators {
+-  const size = Math.max(0, Math.floor(Number(stat.size) || 0))
+   const mtimeMs = Math.max(0, Math.floor(Number(stat.mtimeMs) || 0))
+   const lastModifiedMs = Math.floor(mtimeMs / 1000) * 1000
+   return {
+-    etag: `"smanga-${identity}-${size.toString(16)}-${mtimeMs.toString(16)}"`,
++    etag: file_etag(identity, stat),
+     lastModified: new Date(lastModifiedMs).toUTCString(),
+     lastModifiedMs,
+   }
+diff --git a/tests/unit/http_etag.spec.ts b/tests/unit/http_etag.spec.ts
+index 186147a..000724a 100644
+--- a/tests/unit/http_etag.spec.ts
++++ b/tests/unit/http_etag.spec.ts
+@@ -1,5 +1,7 @@
++import { validateHeaderValue } from 'node:http'
+ import { test } from '@japa/runner'
+ import {
++  file_etag,
+   if_modified_since_not_modified,
+   if_none_match_matches,
+   is_not_modified,
+@@ -15,6 +17,31 @@ test.group('HTTP ETag helpers', () => {
+     assert.equal(strong_etag(Buffer.from('x')), strong_etag('x'))
+   })
+ 
++  test('file_etag encodes non-ASCII identities into valid ASCII ETags without collisions', ({
++    assert,
++  }) => {
++    const identities = [
++      'cover:5149:/mnt/manga/韩漫/第一话/001.jpg',
++      'cover:5149:/mnt/manga/日本語/第一話/001.jpg',
++      'cover:5149:/mnt/manga/한국어/1화/001.jpg',
++      'cover:😀🎉/cover.jpg',
++      'cover:"quoted"/cover.jpg',
++      'cover:line1\nline2\r\ncover.jpg',
++      'cover:path with spaces/cover.jpg',
++    ]
++    for (const identity of identities) {
++      const etag = file_etag(identity, 1024, 1766050000123)
++      assert.match(etag, /^"[A-Za-z0-9._-]+"$/)
++      assert.doesNotThrow(() => validateHeaderValue('etag', etag))
++    }
++
++    const first = file_etag('cover:5149:/mnt/manga/韩漫/a.jpg', 100, 1700000000123)
++    const second = file_etag('cover:5149:/mnt/manga/韩漫/b.jpg', 100, 1700000000123)
++    assert.notEqual(first, second)
++    assert.doesNotThrow(() => validateHeaderValue('etag', first))
++    assert.doesNotThrow(() => validateHeaderValue('etag', second))
++  })
++
+   test('matches If-None-Match with weak comparison, lists, wildcard and arrays', ({ assert }) => {
+     const etag = strong_etag('<feed/>')
+     assert.isTrue(if_none_match_matches(etag, etag))
+-- 
+2.50.1 (Apple Git-155)
+
