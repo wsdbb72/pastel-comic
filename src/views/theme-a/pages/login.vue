@@ -29,8 +29,9 @@
 
     <div class="ta-login-shell">
       <section class="ta-login-showcase" aria-hidden="true">
-        <div class="ta-showcase-frame">
-          <PastelHeroArt variant="sakura" />
+        <div class="ta-showcase-stars" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
         </div>
         <div class="ta-showcase-copy">
           <span class="ta-showcase-eyebrow"><PastelIcon name="sparkles" :size="13" /> Pastel Comic</span>
@@ -104,7 +105,6 @@ import { useRouter } from 'vue-router'
 import loginApi from '@/api/login'
 import { useSessionStore } from '@/store/session'
 import PastelIcon from '@/components/pastel-icon.vue'
-import PastelHeroArt from '../components/pastel-hero-art.vue'
 import { useColorTheme } from '@/views/composables/use-color-theme'
 import { openExternalUrl } from '@/utils/native-bridge'
 import '@/style/pastel-tokens.css'
@@ -208,17 +208,22 @@ onBeforeUnmount(() => {
   padding: max(20px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
   box-sizing: border-box;
   overflow: hidden;
-  background: linear-gradient(155deg, #F7F5FF 0%, #F1F6FF 48%, #FFF2FA 100%);
+  background-color: var(--pastel-bg, #F6F5FC);
+  background-image: var(--shell-bg-image);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
   font-family: var(--pastel-font);
   color: var(--pastel-text, #252840);
 }
 .ta-login.sa-dark {
-  background: linear-gradient(155deg, #131428 0%, #1A1B35 50%, #211A38 100%);
+  background-color: #171827;
   color: #F0F0FA;
 }
 
-/* ---- 背景：流动极光 + 景深光斑 ---- */
-.ta-login-bg { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+/* ---- 背景：轻柔景深光斑（叠加在樱花/夜樱全屏插画之上） ---- */
+.ta-login-bg { position: absolute; inset: 0; pointer-events: none; overflow: hidden; opacity: 0.24; }
+.ta-login.sa-dark .ta-login-bg { opacity: 0.32; }
 .ta-aurora { position: absolute; inset: -8%; }
 .ta-aurora-blob {
   position: absolute;
@@ -339,25 +344,83 @@ onBeforeUnmount(() => {
   overflow: hidden;
   min-height: 540px;
   border-radius: 26px;
-  border: 1px solid rgba(255, 255, 255, 0.56);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.66), 0 24px 60px rgba(76, 84, 170, 0.22);
-  background: linear-gradient(145deg, #DDE5FF, #E9DBFF 55%, #FFE3F0);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.66),
+    inset 1px 0 0 rgba(255, 255, 255, 0.34),
+    0 24px 60px rgba(76, 84, 170, 0.20);
+  /* 纯净液态玻璃渐变卡片：不再重复铺底图，让全屏樱花蓝天五重塔成为唯一主背景 */
+  background-color: transparent;
+  background-image:
+    radial-gradient(circle at 82% 14%, rgba(167, 139, 250, 0.20), transparent 42%),
+    radial-gradient(circle at 16% 86%, rgba(102, 137, 245, 0.16), transparent 44%),
+    linear-gradient(138deg, rgba(255, 255, 255, 0.50) 0%, rgba(255, 255, 255, 0.22) 38%, rgba(233, 238, 255, 0.20) 68%, rgba(255, 236, 246, 0.18) 100%);
+  backdrop-filter: blur(26px) saturate(170%);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
 }
-.ta-showcase-frame { position: absolute; inset: 0; }
-.ta-showcase-frame :deep(.pastel-hero-art) { opacity: 0.95; }
 .ta-login-showcase::after {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(120deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0.08) 22%, transparent 42%);
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.12) 20%, transparent 42%),
+    radial-gradient(circle at 76% 90%, rgba(242, 139, 184, 0.14), transparent 38%),
+    linear-gradient(180deg, transparent 58%, rgba(102, 137, 245, 0.12) 100%);
+}
+.ta-showcase-stars {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+.ta-showcase-stars::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.80) 1px, transparent 1.7px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.56) 1px, transparent 1.9px);
+  background-size: 96px 88px, 148px 132px;
+  background-position: 14px 22px, 52px 68px;
+  opacity: 0.55;
+}
+.ta-showcase-stars span {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: rgba(255, 255, 255, 0.92);
+  clip-path: polygon(50% 0%, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0% 50%, 39% 39%);
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.78));
+  opacity: 0.42;
+  animation: ta-star-twinkle 4.8s ease-in-out infinite alternate;
+}
+.ta-showcase-stars span:nth-child(1) { top: 12%; right: 16%; width: 11px; height: 11px; animation-delay: -0.6s; }
+.ta-showcase-stars span:nth-child(2) { top: 24%; right: 34%; width: 6px; height: 6px; animation-delay: -2.1s; }
+.ta-showcase-stars span:nth-child(3) { top: 46%; right: 12%; width: 8px; height: 8px; animation-delay: -3.4s; }
+.ta-showcase-stars span:nth-child(4) { top: 62%; right: 28%; width: 5px; height: 5px; animation-delay: -1.2s; }
+.ta-showcase-stars span:nth-child(5) { bottom: 12%; right: 10%; width: 12px; height: 12px; animation-delay: -2.8s; }
+.ta-showcase-stars span:nth-child(6) { bottom: 20%; left: 14%; width: 6px; height: 6px; animation-delay: -4.0s; }
+.ta-showcase-stars span:nth-child(7) { bottom: 34%; right: 40%; width: 7px; height: 7px; animation-delay: -1.7s; }
+.ta-showcase-stars span:nth-child(8) { top: 34%; left: 22%; width: 5px; height: 5px; animation-delay: -3.0s; }
+@keyframes ta-star-twinkle {
+  from { opacity: 0.24; transform: scale(0.86) rotate(0deg); }
+  to { opacity: 0.72; transform: scale(1.08) rotate(12deg); }
 }
 .ta-showcase-copy {
   position: absolute;
   z-index: 2;
-  left: 32px;
-  top: 34px;
-  max-width: 66%;
+  left: 30px;
+  top: 30px;
+  max-width: 68%;
+  padding: 20px 22px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  background: rgba(255, 255, 255, 0.42);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 14px 36px rgba(76, 84, 170, 0.16);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -395,24 +458,31 @@ onBeforeUnmount(() => {
 
 /* 深色模式左侧插画板：深邃极光紫蓝底 + 高对比文案与层次 */
 .ta-login.sa-dark .ta-login-showcase {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: linear-gradient(155deg, #212542 0%, #2F2954 52%, #1E2845 100%);
+  border-color: rgba(255, 255, 255, 0.14);
+  background-color: transparent;
+  background-image:
+    radial-gradient(circle at 82% 14%, rgba(167, 139, 250, 0.20), transparent 44%),
+    radial-gradient(circle at 14% 86%, rgba(102, 137, 245, 0.16), transparent 46%),
+    linear-gradient(138deg, rgba(46, 50, 84, 0.48) 0%, rgba(25, 28, 52, 0.32) 44%, rgba(58, 40, 84, 0.32) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 1px 0 0 rgba(255, 255, 255, 0.06),
-    0 24px 60px rgba(0, 0, 0, 0.44);
-}
-.ta-login.sa-dark .ta-showcase-frame { opacity: 0.82; }
-.ta-login.sa-dark .ta-showcase-frame :deep(.pastel-hero-art) { opacity: 0.88; }
-.ta-login.sa-dark .ta-showcase-frame :deep(.pastel-hero-art svg) {
-  filter: brightness(0.56) saturate(1.42) hue-rotate(8deg) contrast(1.06);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 1px 0 0 rgba(255, 255, 255, 0.05),
+    0 24px 60px rgba(0, 0, 0, 0.40);
 }
 .ta-login.sa-dark .ta-login-showcase::after {
   background:
-    radial-gradient(circle at 78% 16%, rgba(167, 139, 250, 0.34), transparent 46%),
-    radial-gradient(circle at 14% 88%, rgba(102, 137, 245, 0.30), transparent 48%),
-    linear-gradient(160deg, rgba(33, 37, 66, 0.70) 0%, rgba(47, 41, 84, 0.28) 46%, rgba(30, 40, 69, 0.80) 100%),
-    linear-gradient(120deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 22%, transparent 42%);
+    radial-gradient(circle at 78% 16%, rgba(167, 139, 250, 0.16), transparent 46%),
+    linear-gradient(180deg, transparent 52%, rgba(12, 14, 34, 0.34) 100%);
+}
+.ta-login.sa-dark .ta-showcase-stars::before { opacity: 0.36; }
+.ta-login.sa-dark .ta-showcase-stars span {
+  background: rgba(226, 232, 255, 0.92);
+  filter: drop-shadow(0 0 8px rgba(183, 165, 255, 0.78));
+}
+.ta-login.sa-dark .ta-showcase-copy {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(18, 22, 42, 0.46);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 14px 36px rgba(0, 0, 0, 0.28);
 }
 .ta-login.sa-dark .ta-showcase-eyebrow {
   border-color: rgba(255, 255, 255, 0.20);
@@ -437,18 +507,26 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   padding: 34px 32px 28px;
   border-radius: 24px;
-  border: 1px solid var(--glass-border-color, rgba(255, 255, 255, 0.62));
-  background: var(--glass-bg-strong, linear-gradient(135deg, rgba(255, 255, 255, 0.86), rgba(244, 243, 255, 0.62)));
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
   box-shadow:
-    var(--glass-border, inset 0 1px 0 rgba(255, 255, 255, 0.82), inset 1px 0 0 rgba(255, 255, 255, 0.52), inset 0 -1px 0 rgba(167, 139, 250, 0.12)),
-    0 26px 64px rgba(84, 92, 170, 0.22),
-    0 8px 20px rgba(102, 137, 245, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.82), inset 1px 0 0 rgba(255, 255, 255, 0.48), inset 0 -1px 0 rgba(167, 139, 250, 0.12),
+    0 26px 64px rgba(84, 92, 170, 0.20),
+    0 8px 20px rgba(102, 137, 245, 0.10);
   display: flex;
   flex-direction: column;
   justify-content: center;
   animation: ta-login-rise 540ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.ta-login.sa-dark .ta-login-card {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(24, 28, 50, 0.68);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 1px 0 0 rgba(255, 255, 255, 0.06),
+    0 26px 64px rgba(0, 0, 0, 0.42),
+    0 8px 20px rgba(0, 0, 0, 0.22);
 }
 .ta-login-card::before {
   content: "";
@@ -701,6 +779,7 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .ta-aurora-blob,
   .ta-bokeh,
+  .ta-showcase-stars span,
   .ta-login-card,
   .ta-btn-spinner {
     animation: none !important;

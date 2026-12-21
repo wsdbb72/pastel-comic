@@ -1,12 +1,7 @@
 <template>
 	<div class="style-a style-a-mobile" :class="{ 'sa-dark': isDarkMode }">
 		<android-seat />
-		<div class="pa-ambient" aria-hidden="true">
-			<span class="pa-ambient__blob pa-ambient__blob--1"></span>
-			<span class="pa-ambient__blob pa-ambient__blob--2"></span>
-			<span class="pa-ambient__blob pa-ambient__blob--3"></span>
-			<span class="pa-ambient__blob pa-ambient__blob--4"></span>
-		</div>
+		<div class="pa-mobile-bg" aria-hidden="true"></div>
 		<!-- 移动端紧凑顶部栏 -->
 		<header
 			class="sa-mobile-header"
@@ -660,10 +655,22 @@ onBeforeUnmount(() => {
 	flex-direction: column;
 	overflow: hidden;
 	box-sizing: border-box;
-	background: var(--pastel-bg, #F6F5FC);
+	background: transparent;
 	color: var(--pastel-text, #252840);
 	font-size: 1.4rem;
 	font-family: var(--pastel-font);
+}
+
+.pa-mobile-bg {
+	position: fixed;
+	inset: 0;
+	z-index: 0;
+	pointer-events: none;
+	background-color: var(--pastel-bg, #F6F5FC);
+	background-image: var(--shell-bg-image);
+	background-size: cover;
+	background-position: center;
+	background-repeat: no-repeat;
 }
 
 /* 移动端顶部栏 */
@@ -678,11 +685,11 @@ onBeforeUnmount(() => {
 	padding-top: max(1.2rem, env(safe-area-inset-top, 0px));
 	padding-left: max(1.6rem, env(safe-area-inset-left, 0px));
 	padding-right: max(1.6rem, env(safe-area-inset-right, 0px));
-	background: var(--glass-bg);
-	backdrop-filter: var(--glass-blur);
-	-webkit-backdrop-filter: var(--glass-blur);
-	border-bottom: 1px solid var(--glass-border-color);
-	box-shadow: var(--glass-border), 0 6px 20px rgba(88, 96, 156, 0.07);
+	background: var(--glass-topbar-bg, rgba(255, 255, 255, 0.34));
+	backdrop-filter: blur(18px) saturate(160%);
+	-webkit-backdrop-filter: blur(18px) saturate(160%);
+	border-bottom: 1px solid rgba(255, 255, 255, 0.42);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 20px rgba(88, 96, 156, 0.06);
 }
 
 .sa-mobile-header--with-actions {

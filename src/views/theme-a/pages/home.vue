@@ -1,150 +1,229 @@
 <template>
 	<div class="sa-home">
-		<!-- Hero Banner：真实漫画随机轮转 + 液态玻璃渐进模糊过渡 -->
-		<section class="pa-hero" aria-label="随机漫画推荐" @mouseenter="pauseCarousel" @mouseleave="resumeCarousel" @touchstart.passive="onHeroTouchStart" @touchend.passive="onHeroTouchEnd">
-			<div class="pa-hero-track">
-				<div
-					v-for="(slide, index) in slides"
-					:key="slide.id"
-					class="pa-hero-slide"
-					:class="{ 'is-active': index === currentSlide, 'is-fallback': slide.fallback }"
-					:aria-hidden="index !== currentSlide"
-				>
-					<PastelHeroArt v-if="slide.fallback" :variant="slide.variant || 'sakura'" />
-					<template v-else>
-						<img v-if="heroBackground(slide)" class="pa-hero-bg" :src="heroBackground(slide)" alt="" draggable="false" @error="handleHeroImageError(slide)" />
-						<div v-else class="pa-hero-bg pa-hero-bg--placeholder" aria-hidden="true" />
-					</template>
-
-					<!-- 核心：多层液态玻璃渐进模糊过渡 -->
-					<div class="pa-hero-glass" aria-hidden="true">
-						<span class="pa-hero-blur pa-hero-blur--deep" data-blur="34"></span>
-						<span class="pa-hero-blur pa-hero-blur--mid" data-blur="18"></span>
-						<span class="pa-hero-blur pa-hero-blur--soft" data-blur="8"></span>
-						<span class="pa-hero-blur pa-hero-blur--fine" data-blur="3"></span>
-						<span class="pa-hero-veil"></span>
-						<span class="pa-hero-glint"></span>
-					</div>
-
-					<div class="pa-hero-content">
-						<span class="pa-hero-eyebrow"><PastelIcon name="sparkles" :size="13" /> {{ slide.eyebrow }}</span>
-						<h1 :title="slide.title">{{ slide.title }}</h1>
-						<div v-if="!slide.fallback" class="pa-hero-chips">
-							<span class="pa-hero-chip"><PastelIcon name="user" :size="12" /><span>{{ slide.author }}</span></span>
-							<span class="pa-hero-chip"><PastelIcon name="library" :size="12" /><span>{{ slide.mediaName }}</span></span>
-							<span class="pa-hero-chip"><PastelIcon name="book-open" :size="12" /><span>{{ slide.chapterCount }} 章</span></span>
-						</div>
-						<p>{{ slide.description }}</p>
-						<div class="pa-hero-actions">
-							<button type="button" class="pa-hero-cta" @click="readSlide(slide)">
-								<PastelIcon name="play" :size="15" />
-								<span>{{ slide.fallback ? '探索漫画' : '立即阅读' }}</span>
-							</button>
-							<button v-if="!slide.fallback" type="button" class="pa-hero-cta pa-hero-cta--ghost" @click="goManga(slide)">
-								<PastelIcon name="book-open" :size="15" />
-								<span>查看详情</span>
-							</button>
-						</div>
-					</div>
-
-					<button
-						v-if="!slide.fallback"
-						type="button"
-						class="pa-hero-cover-card"
-						:aria-label="`查看《${slide.title}》详情`"
-						@click="goManga(slide)"
+		<!-- Hero 行：左侧随机漫画 Banner + 右侧今日推荐毛玻璃卡片 -->
+		<div class="pa-hero-row">
+			<section class="pa-hero" aria-label="随机漫画推荐" @mouseenter="pauseCarousel" @mouseleave="resumeCarousel" @touchstart.passive="onHeroTouchStart" @touchend.passive="onHeroTouchEnd">
+				<div class="pa-hero-track">
+					<div
+						v-for="(slide, index) in slides"
+						:key="slide.id"
+						class="pa-hero-slide"
+						:class="{ 'is-active': index === currentSlide, 'is-fallback': slide.fallback }"
+						:aria-hidden="index !== currentSlide"
 					>
-						<span class="pa-hero-cover-frame">
+						<PastelHeroArt v-if="slide.fallback" :variant="slide.variant || 'sakura'" />
+						<template v-else>
+							<img v-if="heroBackground(slide)" class="pa-hero-bg" :src="heroBackground(slide)" alt="" draggable="false" @error="handleHeroImageError(slide)" />
+							<div v-else class="pa-hero-bg pa-hero-bg--placeholder" aria-hidden="true" />
+						</template>
+
+						<!-- 多层液态玻璃渐进模糊过渡 -->
+						<div class="pa-hero-glass" aria-hidden="true">
+							<span class="pa-hero-blur pa-hero-blur--deep" data-blur="34"></span>
+							<span class="pa-hero-blur pa-hero-blur--mid" data-blur="18"></span>
+							<span class="pa-hero-blur pa-hero-blur--soft" data-blur="8"></span>
+							<span class="pa-hero-blur pa-hero-blur--fine" data-blur="3"></span>
+							<span class="pa-hero-veil"></span>
+							<span class="pa-hero-glint"></span>
+						</div>
+
+						<div class="pa-hero-content">
+							<span class="pa-hero-eyebrow"><PastelIcon name="sparkles" :size="12" /> {{ slide.eyebrow }}</span>
+							<h1 :title="slide.title">{{ slide.title }}</h1>
+							<div v-if="!slide.fallback" class="pa-hero-chips">
+								<span class="pa-hero-chip"><PastelIcon name="user" :size="11" /><span>{{ slide.author }}</span></span>
+								<span class="pa-hero-chip"><PastelIcon name="library" :size="11" /><span>{{ slide.mediaName }}</span></span>
+								<span class="pa-hero-chip"><PastelIcon name="book-open" :size="11" /><span>{{ slide.chapterCount }} 章</span></span>
+							</div>
+							<div class="pa-hero-actions">
+								<button type="button" class="pa-hero-cta" @click="readSlide(slide)">
+									<PastelIcon name="play" :size="14" />
+									<span>{{ slide.fallback ? '探索漫画' : '立即阅读' }}</span>
+								</button>
+								<button v-if="!slide.fallback" type="button" class="pa-hero-cta pa-hero-cta--ghost" @click="goManga(slide)">
+									<PastelIcon name="book-open" :size="14" />
+									<span>查看详情</span>
+								</button>
+							</div>
+						</div>
+
+						<button
+							v-if="!slide.fallback"
+							type="button"
+							class="pa-hero-cover-card"
+							:aria-label="`查看《${slide.title}》详情`"
+							@click="goManga(slide)"
+						>
+							<span class="pa-hero-cover-frame">
+								<MediaCover
+									:file="slide.cover"
+									cover-kind="manga"
+									:cover-id="slide.mangaId"
+									:cover-version="slide.coverVersion"
+									:seed="slide.mangaId"
+									variant="A"
+									fit="cover"
+								>
+									<img
+										v-if="heroBackground(slide)"
+										class="pa-hero-cover-img"
+										:src="heroBackground(slide)"
+										:alt="slide.title"
+										draggable="false"
+										@error="handleHeroImageError(slide)"
+									/>
+								</MediaCover>
+							</span>
+						</button>
+					</div>
+				</div>
+
+				<button v-if="slides.length > 1" type="button" class="pa-hero-arrow is-prev" aria-label="上一部" @click="prevSlide">
+					<PastelIcon name="chevron-left" :size="18" />
+				</button>
+				<button v-if="slides.length > 1" type="button" class="pa-hero-arrow is-next" aria-label="下一部" @click="nextSlide">
+					<PastelIcon name="chevron-right" :size="18" />
+				</button>
+
+				<div v-if="slides.length > 1" class="pa-hero-dots" role="tablist" aria-label="轮播切换">
+					<button
+						v-for="(slide, index) in slides"
+						:key="slide.id"
+						type="button"
+						:class="{ active: index === currentSlide }"
+						:aria-label="`切换到第 ${index + 1} 张`"
+						:aria-selected="index === currentSlide"
+						@click="goSlide(index)"
+					/>
+				</div>
+			</section>
+
+			<!-- 今日推荐 / 今日热度 毛玻璃卡片 -->
+			<aside class="pa-today-card" aria-label="今日推荐">
+				<header class="pa-today-head">
+					<div class="pa-today-title">
+						<span class="pa-today-flame" aria-hidden="true">🔥</span>
+						<span>今日推荐</span>
+					</div>
+					<button type="button" class="pa-today-more" @click="router.push('/media')">
+						更多 <PastelIcon name="chevron-right" :size="12" />
+					</button>
+				</header>
+				<div v-if="todayPicks.length" class="pa-today-list">
+					<button
+						v-for="(item, index) in todayPicks"
+						:key="`today-${item.mangaId}`"
+						type="button"
+						class="pa-today-item"
+						@click="goManga(item)"
+					>
+						<span class="pa-today-rank" :class="`is-${index + 1}`">{{ index + 1 }}</span>
+						<span class="pa-today-thumb">
 							<MediaCover
-								:file="slide.cover"
+								:file="coverOf(item)"
 								cover-kind="manga"
-								:cover-id="slide.mangaId"
-								:cover-version="slide.coverVersion"
-								:seed="slide.mangaId"
+								:cover-id="Number(item.mangaId) || 0"
+								:cover-version="item.updateTime"
+								:seed="Number(item.mangaId) || 0"
 								variant="A"
 								fit="cover"
-							>
-								<img
-									v-if="heroBackground(slide)"
-									class="pa-hero-cover-img"
-									:src="heroBackground(slide)"
-									:alt="slide.title"
-									draggable="false"
-									@error="handleHeroImageError(slide)"
-								/>
-							</MediaCover>
+							/>
+						</span>
+						<span class="pa-today-info">
+							<strong>{{ todayName(item) }}</strong>
+							<small>{{ todayMeta(item) }}</small>
 						</span>
 					</button>
 				</div>
+				<div v-else class="pa-today-empty">
+					<PastelIcon name="sparkles" :size="18" />
+					<span>暂无推荐，导入漫画后自动更新</span>
+				</div>
+			</aside>
+		</div>
+
+		<!-- 分类胶囊筛选 + 排序 / 视图切换 同排 -->
+		<div class="pa-toolbar">
+			<div class="pa-category-bar" role="tablist" aria-label="分类筛选">
+				<button
+					v-for="(cat, index) in categoryOptions"
+					:key="String(cat.id)"
+					type="button"
+					class="pa-pill"
+					:class="[{ 'is-active': selectedCategory === cat.id }, `is-cat-${cat.id === 'all' ? 0 : ((index - 1) % 4) + 1}`]"
+					role="tab"
+					:aria-selected="selectedCategory === cat.id"
+					@click="selectCategory(cat.id)"
+				>
+					<PastelIcon :name="cat.id === 'all' ? 'sparkles' : 'folder'" :size="13" />
+					<span>{{ cat.label }}</span>
+				</button>
+			</div>
+			<div class="pa-toolbar-actions">
+				<div ref="sortMenuRef" class="pa-sort-wrap">
+					<button
+						type="button"
+						class="pa-tool-btn pa-sort-trigger"
+						:aria-expanded="showSortMenu"
+						@click.stop="showSortMenu = !showSortMenu"
+					>
+						<PastelIcon name="sliders" :size="14" />
+						<span>{{ sortMode === 'update' ? '按更新' : '按名称' }}</span>
+						<PastelIcon name="chevron-down" :size="12" />
+					</button>
+					<div v-if="showSortMenu" class="pa-sort-menu">
+						<button type="button" :class="{ active: sortMode === 'update' }" @click="selectSort('update')">
+							<span>按更新</span><PastelIcon v-if="sortMode === 'update'" name="check" :size="13" />
+						</button>
+						<button type="button" :class="{ active: sortMode === 'name' }" @click="selectSort('name')">
+							<span>按名称</span><PastelIcon v-if="sortMode === 'name'" name="check" :size="13" />
+						</button>
+					</div>
+				</div>
+				<div class="pa-view-toggle" role="group" aria-label="视图切换">
+					<button type="button" :class="{ active: viewMode === 'grid' }" aria-label="网格视图" title="网格视图" @click="viewMode = 'grid'">
+						<PastelIcon name="grid" :size="15" />
+					</button>
+					<button type="button" :class="{ active: viewMode === 'list' }" aria-label="列表视图" title="列表视图" @click="viewMode = 'list'">
+						<PastelIcon name="list" :size="15" />
+					</button>
+				</div>
+			</div>
+		</div>
+
+		<!-- 最近更新 -->
+		<section id="sa-home-latest" class="pa-section">
+			<div class="pa-section-head">
+				<div class="pa-section-title">
+					<span class="pa-section-bar" />
+					<h2>最近更新</h2>
+					<span class="pa-section-sub">{{ currentCategoryLabel }} · {{ sortedLatest.length }} 部</span>
+				</div>
+				<button type="button" class="pa-more-link" @click="goLatestMore">查看更多 <PastelIcon name="chevron-right" :size="14" /></button>
 			</div>
 
-			<button v-if="slides.length > 1" type="button" class="pa-hero-arrow is-prev" aria-label="上一部" @click="prevSlide">
-				<PastelIcon name="chevron-left" :size="18" />
-			</button>
-			<button v-if="slides.length > 1" type="button" class="pa-hero-arrow is-next" aria-label="下一部" @click="nextSlide">
-				<PastelIcon name="chevron-right" :size="18" />
-			</button>
-
-			<div v-if="slides.length > 1" class="pa-hero-dots" role="tablist" aria-label="轮播切换">
-				<button
-					v-for="(slide, index) in slides"
-					:key="slide.id"
-					type="button"
-					:class="{ active: index === currentSlide }"
-					:aria-label="`切换到第 ${index + 1} 张`"
-					:aria-selected="index === currentSlide"
-					@click="goSlide(index)"
+			<div v-if="loadingLatest" class="pa-skeleton-grid">
+				<PastelSkeleton variant="card" :count="12" />
+			</div>
+			<PastelErrorState v-else-if="latestError" title="最近更新加载失败" :description="latestErrorText" @retry="retryLatest" />
+			<PastelEmpty v-else-if="!sortedLatest.length" title="暂无最近更新" description="导入漫画或稍后再来看看" />
+			<div v-else :class="['pa-manga-grid', { 'is-list': viewMode === 'list' }]">
+				<PastelMangaCard
+					v-for="item in sortedLatest"
+					:key="item.mangaId"
+					:item="item"
+					:progress="progressFor(item)"
+					@click="goManga(item)"
+					@contextmenu="openThemeContextMenu($event, 'manga', item)"
 				/>
 			</div>
 		</section>
-
-		<!-- 数据概览 -->
-		<section class="pa-stats" aria-label="数据概览">
-			<div class="pa-stat-card">
-				<span class="pa-stat-icon is-blue"><PastelIcon name="library" :size="19" /></span>
-				<div><strong>{{ statsData.mangaCount.toLocaleString() }}</strong><small>漫画总数</small></div>
-				<em>+{{ statsData.mangaWeekAdd.toLocaleString() }} 本周</em>
-			</div>
-			<div class="pa-stat-card">
-				<span class="pa-stat-icon is-purple"><PastelIcon name="book-open" :size="19" /></span>
-				<div><strong>{{ statsData.chapterCount.toLocaleString() }}</strong><small>章节总数</small></div>
-				<em>+{{ statsData.chapterWeekAdd.toLocaleString() }} 本周</em>
-			</div>
-			<div class="pa-stat-card">
-				<span class="pa-stat-icon is-pink"><PastelIcon name="flame" :size="19" /></span>
-				<div><strong>{{ statsData.readToday.toLocaleString() }}</strong><small>今日阅读</small></div>
-				<em>章</em>
-			</div>
-			<div class="pa-stat-card">
-				<span class="pa-stat-icon is-mint"><PastelIcon name="clock" :size="19" /></span>
-				<div><strong>{{ statsData.readThisWeek.toLocaleString() }}</strong><small>本周阅读</small></div>
-				<em>章</em>
-			</div>
-		</section>
-
-		<!-- 分类快捷筛选栏：基于真实媒体库动态生成 -->
-		<div class="pa-category-bar" role="tablist" aria-label="分类筛选">
-			<button
-				v-for="cat in categoryOptions"
-				:key="String(cat.id)"
-				type="button"
-				class="pa-pill"
-				:class="{ 'is-active': selectedCategory === cat.id }"
-				role="tab"
-				:aria-selected="selectedCategory === cat.id"
-				@click="selectCategory(cat.id)"
-			>
-				<PastelIcon v-if="cat.id === 'all'" name="sparkles" :size="13" />
-				<PastelIcon v-else name="folder" :size="13" />
-				{{ cat.label }}
-			</button>
-		</div>
 
 		<!-- 继续阅读 -->
 		<section v-if="continueList.length" class="pa-section">
 			<div class="pa-section-head">
 				<div class="pa-section-title">
-					<span class="pa-section-bar" />
+					<span class="pa-section-bar is-pink" />
 					<h2>继续阅读</h2>
 				</div>
 				<button type="button" class="pa-more-link" @click="router.push('/history')">查看全部 <PastelIcon name="chevron-right" :size="14" /></button>
@@ -156,34 +235,6 @@
 					:item="item"
 					variant="A"
 					@click="goRead(item)"
-					@contextmenu="openThemeContextMenu($event, 'manga', item)"
-				/>
-			</div>
-		</section>
-
-		<!-- 最近更新 -->
-		<section id="sa-home-latest" class="pa-section">
-			<div class="pa-section-head">
-				<div class="pa-section-title">
-					<span class="pa-section-bar" />
-					<h2>最近更新</h2>
-					<span class="pa-section-sub">{{ currentCategoryLabel }} · {{ filteredLatest.length }} 部</span>
-				</div>
-				<button type="button" class="pa-more-link" @click="goLatestMore">查看更多 <PastelIcon name="chevron-right" :size="14" /></button>
-			</div>
-
-			<div v-if="loadingLatest" class="pa-skeleton-grid">
-				<PastelSkeleton variant="card" :count="12" />
-			</div>
-			<PastelErrorState v-else-if="latestError" title="最近更新加载失败" :description="latestErrorText" @retry="retryLatest" />
-			<PastelEmpty v-else-if="!filteredLatest.length" title="暂无最近更新" description="导入漫画或稍后再来看看" />
-			<div v-else class="pa-manga-grid">
-				<PastelMangaCard
-					v-for="item in filteredLatest"
-					:key="item.mangaId"
-					:item="item"
-					:progress="progressFor(item)"
-					@click="goManga(item)"
 					@contextmenu="openThemeContextMenu($event, 'manga', item)"
 				/>
 			</div>
@@ -641,14 +692,6 @@ watch(() => slides.value.length, () => {
 	startCarousel()
 })
 
-const statsData = ref({
-	mangaCount: 0,
-	chapterCount: 0,
-	mangaWeekAdd: 0,
-	chapterWeekAdd: 0,
-	readToday: 0,
-	readThisWeek: 0,
-})
 const continueList = ref<any[]>([])
 const latestList = ref<any[]>([])
 const mediaList = ref<any[]>([])
@@ -661,15 +704,11 @@ const loadingHot = ref(true)
 const hotError = ref(false)
 const loadingShelf = ref(true)
 const selectedCategory = ref<'all' | number>('all')
+const sortMode = ref<'update' | 'name'>('update')
+const viewMode = ref<'grid' | 'list'>('grid')
+const showSortMenu = ref(false)
+const sortMenuRef = ref<HTMLElement | null>(null)
 let active = true
-
-async function loadStats() {
-	try {
-		const res = await chartsApi.get_count()
-		if (!active) return
-		statsData.value = { ...statsData.value, ...(res || {}) }
-	} catch { /* keep zeros */ }
-}
 
 async function loadContinue() {
 	try {
@@ -809,6 +848,89 @@ const filteredLatest = computed(() => {
 	return latestList.value.filter((item: any) => Number(item?.mediaId) === id)
 })
 
+function timeValue(raw: any): number {
+	if (raw === null || raw === undefined || raw === '') return 0
+	if (typeof raw === 'number') return raw < 1e12 ? raw * 1000 : raw
+	const text = String(raw).trim()
+	if (/^\d+$/.test(text)) {
+		const n = Number(text)
+		return n < 1e12 ? n * 1000 : n
+	}
+	const time = new Date(text.replace(/\//g, '-')).getTime()
+	return Number.isFinite(time) ? time : 0
+}
+
+const sortedLatest = computed(() => {
+	const list = [...filteredLatest.value]
+	if (sortMode.value === 'name') {
+		return list.sort((a, b) => asText(a?.mangaName || a?.title).localeCompare(asText(b?.mangaName || b?.title), 'zh-Hans-CN'))
+	}
+	return list.sort((a, b) => {
+		const diff = timeValue(b?.updateTime || b?.chapterUpdateTime || b?.createTime) - timeValue(a?.updateTime || a?.chapterUpdateTime || a?.createTime)
+		return diff !== 0 ? diff : Number(b?.mangaId || 0) - Number(a?.mangaId || 0)
+	})
+})
+
+function selectSort(mode: 'update' | 'name') {
+	sortMode.value = mode
+	showSortMenu.value = false
+}
+
+function onHomeGlobalClick(event: MouseEvent) {
+	const target = event.target as Node | null
+	if (sortMenuRef.value && target && !sortMenuRef.value.contains(target)) {
+		showSortMenu.value = false
+	}
+}
+
+const todayPicks = computed(() => {
+	const seen = new Set<number>()
+	const picked: any[] = []
+	for (const source of [shelfList.value, hotList.value, latestList.value, continueList.value]) {
+		for (const item of source) {
+			const id = Number(item?.mangaId)
+			if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue
+			seen.add(id)
+			picked.push(item)
+			if (picked.length >= 3) return picked
+		}
+	}
+	return picked
+})
+
+function todayName(item: any) {
+	return asText(item?.mangaName || item?.title || item?.name) || `未命名漫画 ${Number(item?.mangaId) || ''}`.trim()
+}
+
+function relativeUpdate(raw: any): string {
+	const time = timeValue(raw)
+	if (!time) return ''
+	const diff = Date.now() - time
+	if (diff < 0) return ''
+	if (diff < 60 * 60 * 1000) return '刚刚更新'
+	if (diff < 24 * 60 * 60 * 1000) return `${Math.max(1, Math.floor(diff / 3_600_000))} 小时前`
+	const days = Math.floor(diff / 86_400_000)
+	if (days <= 30) return `${days} 天前`
+	return ''
+}
+
+function todayMeta(item: any): string {
+	const parts: string[] = []
+	const count = Number(item?.chapterCount ?? item?.chapterNum ?? item?.latest?.chapterCount ?? 0)
+	if (Number.isFinite(count) && count > 0) parts.push(`共 ${count} 话`)
+	const rel = relativeUpdate(item?.updateTime || item?.chapterUpdateTime)
+	if (rel) parts.push(rel)
+	if (!parts.length) {
+		const chapter = asText(item?.latest?.chapterName || item?.latestChapterName || item?.chapterName)
+		if (chapter) parts.push(chapter)
+	}
+	if (!parts.length) {
+		const media = asText(item?.mediaName)
+		if (media) parts.push(media)
+	}
+	return parts.join(' · ') || '最近更新'
+}
+
 function selectCategory(id: 'all' | number) {
 	if (id === 'all') {
 		selectedCategory.value = 'all'
@@ -871,7 +993,8 @@ function goLatestMore() {
 onMounted(async () => {
 	void collectionStatus.ensureLoaded()
 	startCarousel()
-	await Promise.allSettled([loadStats(), loadContinue(), loadLatest(), loadLibraries(), loadShelf()])
+	window.addEventListener('click', onHomeGlobalClick)
+	await Promise.allSettled([loadContinue(), loadLatest(), loadLibraries(), loadShelf()])
 	if (!active) return
 	await refreshHeroSlides(true)
 	if (!active) return
@@ -882,6 +1005,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
 	active = false
+	window.removeEventListener('click', onHomeGlobalClick)
 	pauseCarousel()
 })
 </script>
@@ -890,19 +1014,27 @@ onBeforeUnmount(() => {
 .sa-home {
 	display: flex;
 	flex-direction: column;
-	gap: 26px;
+	gap: 20px;
 	min-width: 0;
 }
 
-/* ---- Hero：随机漫画轮转 + 液态玻璃渐进模糊过渡 ---- */
+/* ---- Hero 行：Banner + 今日推荐 ---- */
+.pa-hero-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 18px;
+	min-width: 0;
+}
 .pa-hero {
+	--hero-cover-w: clamp(116px, 12vw, 144px);
 	position: relative;
-	height: 280px;
-	border-radius: 22px;
+	height: 256px;
+	border-radius: 20px;
 	overflow: hidden;
-	background: linear-gradient(135deg, #e5e9ff, #f2e6ff 52%, #ffe9f3);
-	box-shadow: var(--glass-border, inset 0 1px 0 rgba(255,255,255,.72)), var(--glass-shadow, 0 14px 38px rgba(88,96,156,.16));
+	background: linear-gradient(135deg, #dfe5ff, #ebe0ff 52%, #ffe6f2);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 14px 38px rgba(66, 78, 156, 0.18);
 	isolation: isolate;
+	min-width: 0;
 }
 .pa-hero::after {
 	content: "";
@@ -910,7 +1042,7 @@ onBeforeUnmount(() => {
 	inset: 0;
 	z-index: 2;
 	pointer-events: none;
-	opacity: 0.16;
+	opacity: 0.14;
 	mix-blend-mode: soft-light;
 	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
 }
@@ -933,11 +1065,11 @@ onBeforeUnmount(() => {
 	display: block;
 	object-fit: cover;
 	object-position: center;
-	transform: scale(1.06);
-	filter: saturate(1.08) brightness(1.03);
+	transform: scale(1.08);
+	filter: saturate(1.12) brightness(1.02);
 	transition: transform 7s ease, filter 520ms ease;
 }
-.pa-hero-slide.is-active .pa-hero-bg { transform: scale(1.06); }
+.pa-hero-slide.is-active .pa-hero-bg { transform: scale(1.08); }
 .pa-hero-bg--placeholder {
 	background:
 		radial-gradient(circle at 22% 20%, rgba(102, 137, 245, 0.42), transparent 48%),
@@ -947,9 +1079,7 @@ onBeforeUnmount(() => {
 }
 .pa-hero-slide.is-fallback :deep(.pastel-hero-art) { opacity: 0.96; }
 
-/* 多层液态玻璃渐进模糊：
-   从右（清晰封面，mask 全透明）向左逐层叠加 3px → 8px → 18px → 34px 模糊，
-   再用融合玻璃底色把左侧柔和地融合成可读的文字区。 */
+/* 多层液态玻璃渐进模糊：右侧清晰封面 → 左侧逐层加重 blur 过渡到可读文字区 */
 .pa-hero-glass {
 	position: absolute;
 	inset: 0;
@@ -987,96 +1117,92 @@ onBeforeUnmount(() => {
 	position: absolute;
 	inset: 0;
 	background:
-		radial-gradient(circle at 12% 16%, rgba(102, 137, 245, 0.16), transparent 42%),
-		radial-gradient(circle at 38% 92%, rgba(242, 139, 184, 0.12), transparent 46%),
+		radial-gradient(circle at 12% 16%, rgba(102, 137, 245, 0.28), transparent 44%),
+		radial-gradient(circle at 38% 92%, rgba(242, 139, 184, 0.18), transparent 46%),
 		linear-gradient(to left,
-			rgba(250, 248, 255, 0.02) 0%,
-			rgba(248, 246, 255, 0.08) 32%,
-			rgba(246, 244, 255, 0.42) 62%,
-			rgba(244, 242, 255, 0.76) 86%,
-			rgba(246, 244, 255, 0.86) 100%);
+			rgba(90, 104, 224, 0.02) 0%,
+			rgba(90, 104, 224, 0.12) 30%,
+			rgba(88, 100, 216, 0.46) 58%,
+			rgba(80, 92, 204, 0.66) 84%,
+			rgba(72, 84, 194, 0.74) 100%);
 }
 .sa-dark .pa-hero { background: linear-gradient(135deg, #232746, #2a2450 54%, #332244); }
-.sa-dark .pa-hero-bg { filter: saturate(1.05) brightness(0.78); }
+.sa-dark .pa-hero-bg { filter: saturate(1.05) brightness(0.82); }
 .sa-dark .pa-hero-veil {
 	background:
-		radial-gradient(circle at 14% 18%, rgba(102, 137, 245, 0.22), transparent 44%),
-		radial-gradient(circle at 40% 90%, rgba(167, 139, 250, 0.18), transparent 46%),
+		radial-gradient(circle at 14% 18%, rgba(102, 137, 245, 0.26), transparent 44%),
+		radial-gradient(circle at 40% 90%, rgba(167, 139, 250, 0.20), transparent 46%),
 		linear-gradient(to left,
 			rgba(18, 19, 38, 0.02) 0%,
-			rgba(19, 20, 42, 0.10) 32%,
-			rgba(22, 23, 48, 0.46) 62%,
+			rgba(19, 20, 42, 0.12) 30%,
+			rgba(22, 23, 48, 0.52) 60%,
 			rgba(18, 19, 38, 0.82) 86%,
-			rgba(16, 17, 34, 0.90) 100%);
+			rgba(16, 17, 34, 0.88) 100%);
 }
 .pa-hero-glint {
 	position: absolute;
 	inset: 0;
 	background:
-		linear-gradient(116deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.08) 16%, transparent 32%),
-		radial-gradient(circle at 86% 10%, rgba(255, 255, 255, 0.28), transparent 28%);
-	opacity: 0.62;
+		linear-gradient(116deg, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0.06) 16%, transparent 32%),
+		radial-gradient(circle at 86% 10%, rgba(255, 255, 255, 0.24), transparent 28%);
+	opacity: 0.58;
 }
 .pa-hero-glint::after {
 	content: "";
 	position: absolute;
 	inset: 0;
-	background: linear-gradient(128deg, transparent 40%, rgba(255, 255, 255, 0.20) 49%, transparent 57%);
+	background: linear-gradient(128deg, transparent 40%, rgba(255, 255, 255, 0.16) 49%, transparent 57%);
 }
-.sa-dark .pa-hero-glint { opacity: 0.26; }
+.sa-dark .pa-hero-glint { opacity: 0.22; }
 
 .pa-hero-content {
 	position: absolute;
 	z-index: 3;
-	left: 62px;
-	top: 50%;
-	transform: translateY(-50%);
-	width: min(54%, 620px);
-	max-height: calc(100% - 34px);
+	left: 64px;
+	top: 12px;
+	bottom: 38px;
+	width: min(52%, calc(100% - 64px - var(--hero-cover-w) - 112px));
+	max-height: none;
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
-	gap: 9px;
+	justify-content: center;
+	gap: 8px;
 	min-width: 0;
+	overflow: hidden;
 }
 .pa-hero-eyebrow {
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	padding: 5px 11px;
+	padding: 4px 10px;
 	border-radius: 999px;
-	border: 1px solid rgba(255, 255, 255, 0.66);
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.42));
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 12px rgba(102, 137, 245, 0.12);
-	color: #5775ea;
-	font-size: 11px;
-	font-weight: 800;
+	border: 1px solid rgba(255, 255, 255, 0.52);
+	background: rgba(255, 255, 255, 0.18);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
+	color: #fff;
+	font-size: 10.5px;
+	font-weight: 700;
 	letter-spacing: 0.03em;
 	backdrop-filter: blur(12px) saturate(150%);
 	-webkit-backdrop-filter: blur(12px) saturate(150%);
-}
-.sa-dark .pa-hero-eyebrow {
-	border-color: rgba(255, 255, 255, 0.16);
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.05));
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.18);
-	color: #cfd8ff;
+	text-shadow: 0 1px 6px rgba(30, 40, 110, 0.35);
 }
 .pa-hero-content h1 {
 	margin: 0;
 	max-width: 100%;
-	font-size: clamp(23px, 2.7vw, 36px);
+	font-size: clamp(22px, 2.3vw, 32px);
 	line-height: 1.16;
 	font-weight: 800;
-	letter-spacing: -0.02em;
-	color: #191e3d;
+	letter-spacing: -0.01em;
+	color: #fff;
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
 	overflow: hidden;
 	overflow-wrap: anywhere;
-	text-shadow: 0 1px 0 rgba(255, 255, 255, 0.32);
+	text-shadow: 0 2px 14px rgba(30, 42, 112, 0.48), 0 1px 3px rgba(24, 34, 96, 0.42);
 }
-.sa-dark .pa-hero-content h1 { color: #f7f8ff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.32); }
 .pa-hero-chips {
 	display: flex;
 	align-items: center;
@@ -1093,79 +1219,54 @@ onBeforeUnmount(() => {
 	max-width: 100%;
 	padding: 4px 9px;
 	border-radius: 999px;
-	border: 1px solid rgba(255, 255, 255, 0.62);
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.34));
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.74), 0 3px 10px rgba(88, 96, 156, 0.10);
+	border: 1px solid rgba(255, 255, 255, 0.46);
+	background: rgba(255, 255, 255, 0.22);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36);
 	backdrop-filter: blur(10px) saturate(145%);
 	-webkit-backdrop-filter: blur(10px) saturate(145%);
-	color: #3a4268;
+	color: #fff;
 	font-size: 11px;
-	font-weight: 700;
+	font-weight: 600;
 	line-height: 1.2;
+	text-shadow: 0 1px 6px rgba(24, 34, 96, 0.32);
 }
 .pa-hero-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pa-hero-chip :deep(.pastel-icon) { flex-shrink: 0; color: #6689F5; }
-.sa-dark .pa-hero-chip {
-	border-color: rgba(255, 255, 255, 0.14);
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 3px 10px rgba(0, 0, 0, 0.18);
-	color: #d5d9f0;
-}
-.sa-dark .pa-hero-chip :deep(.pastel-icon) { color: #a9bbff; }
-.pa-hero-content p {
-	margin: 0;
-	max-width: 100%;
-	font-size: clamp(12px, 1.05vw, 13.5px);
-	line-height: 1.55;
-	color: #414869;
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
-	overflow: hidden;
-	overflow-wrap: anywhere;
-}
-.sa-dark .pa-hero-content p { color: #c6cbe6; }
+.pa-hero-chip :deep(.pastel-icon) { flex-shrink: 0; color: #e6ebff; }
 .pa-hero-actions {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 8px;
-	margin-top: 3px;
+	margin-top: 2px;
 }
 .pa-hero-cta {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	gap: 6px;
-	min-height: 38px;
-	padding: 0 17px;
+	min-height: 34px;
+	padding: 0 15px;
 	border: 1px solid rgba(255, 255, 255, 0.34);
 	border-radius: 999px;
-	background: linear-gradient(135deg, #6689F5 0%, #7d7bf2 56%, #A78BFA 100%);
+	background: linear-gradient(135deg, #6689F5 0%, #8EA8FF 100%);
 	color: #fff;
-	font-size: 12.5px;
+	font-size: 12px;
 	font-weight: 800;
 	cursor: pointer;
-	box-shadow: 0 8px 20px rgba(102, 137, 245, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+	box-shadow: 0 8px 20px rgba(42, 62, 170, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.42);
 	transition: transform 180ms ease, box-shadow 180ms ease, filter 180ms ease;
 }
-.pa-hero-cta:hover { transform: translateY(-2px); filter: brightness(1.04); box-shadow: 0 12px 26px rgba(102, 137, 245, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.48); }
+.pa-hero-cta:hover { transform: translateY(-2px); filter: brightness(1.05); box-shadow: 0 12px 26px rgba(42, 62, 170, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.48); }
 .pa-hero-cta:active { transform: scale(0.97); }
 .pa-hero-cta--ghost {
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.66), rgba(255, 255, 255, 0.38));
-	border-color: rgba(255, 255, 255, 0.68);
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 6px 16px rgba(88, 96, 156, 0.12);
+	background: rgba(255, 255, 255, 0.22);
+	border-color: rgba(255, 255, 255, 0.54);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 6px 16px rgba(24, 34, 110, 0.16);
 	backdrop-filter: blur(12px) saturate(150%);
 	-webkit-backdrop-filter: blur(12px) saturate(150%);
-	color: #30375c;
+	color: #fff;
 }
-.pa-hero-cta--ghost:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 10px 22px rgba(88, 96, 156, 0.18); }
-.sa-dark .pa-hero-cta--ghost {
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
-	border-color: rgba(255, 255, 255, 0.18);
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 16px rgba(0, 0, 0, 0.22);
-	color: #e6e9ff;
-}
+.pa-hero-cta--ghost:hover { background: rgba(255, 255, 255, 0.32); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 10px 22px rgba(24, 34, 110, 0.22); }
 
 .pa-hero-arrow {
 	position: absolute;
@@ -1178,85 +1279,60 @@ onBeforeUnmount(() => {
 	width: 32px;
 	height: 32px;
 	padding: 0;
-	border: 1px solid rgba(255, 255, 255, 0.66);
+	border: 1px solid rgba(255, 255, 255, 0.56);
 	border-radius: 50%;
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.66), rgba(255, 255, 255, 0.38));
+	background: rgba(255, 255, 255, 0.22);
 	backdrop-filter: blur(12px) saturate(150%);
 	-webkit-backdrop-filter: blur(12px) saturate(150%);
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 6px 16px rgba(88, 96, 156, 0.16);
-	color: #343b62;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.40), 0 6px 16px rgba(24, 34, 110, 0.18);
+	color: #fff;
 	cursor: pointer;
 	transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease;
 }
-.pa-hero-arrow:hover { transform: translateY(-50%) scale(1.06); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 10px 20px rgba(102, 137, 245, 0.22); }
+.pa-hero-arrow:hover { transform: translateY(-50%) scale(1.06); background: rgba(255, 255, 255, 0.34); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 10px 20px rgba(40, 60, 160, 0.24); }
 .pa-hero-arrow.is-prev { left: 14px; }
-.pa-hero-arrow.is-next { right: 226px; }
-.sa-dark .pa-hero-arrow {
-	border-color: rgba(255, 255, 255, 0.16);
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 16px rgba(0, 0, 0, 0.24);
-	color: #e6e9ff;
-}
+.pa-hero-arrow.is-next { right: calc(28px + var(--hero-cover-w) + 14px); }
 
-/* 最右侧 2:3 完整封面实体卡片 */
+/* 右侧高清封面自然融入横幅，无死板厚白框 */
 .pa-hero-cover-card {
 	position: absolute;
 	z-index: 4;
-	right: 38px;
+	right: 28px;
 	top: 50%;
-	width: clamp(142px, 13.5vw, 168px);
-	aspect-ratio: 2 / 3;
+	width: var(--hero-cover-w);
+	aspect-ratio: 2 / 2.9;
 	padding: 0;
 	border: 0;
 	background: transparent;
 	cursor: pointer;
-	border-radius: 16px;
+	border-radius: 14px;
 	animation: pa-hero-float 5.6s ease-in-out infinite;
 }
 @keyframes pa-hero-float {
 	0%, 100% { transform: translateY(-50%) translateY(0); }
-	50% { transform: translateY(-50%) translateY(-6px); }
+	50% { transform: translateY(-50%) translateY(-5px); }
 }
 .pa-hero-cover-frame {
 	position: relative;
 	display: block;
 	width: 100%;
 	height: 100%;
-	border-radius: 16px;
+	border-radius: 14px;
 	overflow: hidden;
 	background: var(--pastel-bg-soft, #EBEAF7);
-	box-shadow:
-		0 20px 44px rgba(76, 84, 170, 0.32),
-		0 6px 16px rgba(102, 137, 245, 0.20),
-		0 0 0 1px rgba(255, 255, 255, 0.62),
-		inset 0 1px 0 rgba(255, 255, 255, 0.72);
+	box-shadow: 0 16px 36px rgba(26, 36, 100, 0.34), 0 4px 12px rgba(42, 62, 170, 0.16);
 	transition: transform 260ms cubic-bezier(0.2, 0.7, 0.3, 1), box-shadow 260ms ease;
 }
-.pa-hero-cover-frame::after {
-	content: "";
-	position: absolute;
-	inset: 0;
-	z-index: 2;
-	border-radius: 16px;
-	pointer-events: none;
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), inset 1px 0 0 rgba(255, 255, 255, 0.52),
-		inset 0 -1px 0 rgba(102, 137, 245, 0.18), inset -1px 0 0 rgba(167, 139, 250, 0.14);
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.28), transparent 32%);
-}
 .pa-hero-cover-card:hover .pa-hero-cover-frame {
-	transform: translateY(-4px) scale(1.025);
-	box-shadow:
-		0 26px 54px rgba(76, 84, 170, 0.38),
-		0 8px 20px rgba(102, 137, 245, 0.24),
-		0 0 0 1px rgba(255, 255, 255, 0.72),
-		inset 0 1px 0 rgba(255, 255, 255, 0.78);
+	transform: translateY(-3px) scale(1.02);
+	box-shadow: 0 22px 46px rgba(26, 36, 100, 0.40), 0 6px 16px rgba(42, 62, 170, 0.20);
 }
 .pa-hero-cover-frame :deep(.t-cover) {
 	width: 100%;
 	height: 100%;
 	border-radius: 0;
 	background-size: cover !important;
-	background-position: center !important;
+	background-position: top center !important;
 }
 .pa-hero-cover-img {
 	position: absolute;
@@ -1266,125 +1342,358 @@ onBeforeUnmount(() => {
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
-	object-position: center;
+	object-position: top center;
 	pointer-events: none;
 }
-.sa-dark .pa-hero-cover-frame {
-	box-shadow:
-		0 22px 48px rgba(4, 6, 22, 0.58),
-		0 8px 20px rgba(102, 137, 245, 0.26),
-		0 0 0 1px rgba(255, 255, 255, 0.20),
-		inset 0 1px 0 rgba(255, 255, 255, 0.30);
-}
 
+/* 左下角胶囊轮播指示器：当前项白长条，其余圆点 */
 .pa-hero-dots {
 	position: absolute;
 	z-index: 5;
-	left: 50%;
-	bottom: 12px;
-	transform: translateX(-50%);
+	left: 16px;
+	bottom: 11px;
 	display: flex;
 	align-items: center;
-	gap: 6px;
-	padding: 6px 10px;
+	gap: 5px;
+	padding: 5px 8px;
 	border-radius: 999px;
-	border: 1px solid rgba(255, 255, 255, 0.62);
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0.32));
+	border: 1px solid rgba(255, 255, 255, 0.40);
+	background: rgba(255, 255, 255, 0.16);
 	backdrop-filter: blur(14px) saturate(150%);
 	-webkit-backdrop-filter: blur(14px) saturate(150%);
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 6px 16px rgba(88, 96, 156, 0.14);
-}
-.sa-dark .pa-hero-dots {
-	border-color: rgba(255, 255, 255, 0.14);
-	background: linear-gradient(135deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04));
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 16px rgba(0, 0, 0, 0.22);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 6px 16px rgba(20, 30, 90, 0.18);
 }
 .pa-hero-dots button {
-	width: 7px;
-	height: 7px;
+	width: 6px;
+	height: 6px;
 	padding: 0;
 	border: 0;
 	border-radius: 999px;
-	background: rgba(102, 137, 245, 0.30);
+	background: rgba(255, 255, 255, 0.58);
 	cursor: pointer;
 	transition: width 220ms ease, background-color 220ms ease;
 }
 .pa-hero-dots button.active {
-	width: 22px;
-	background: linear-gradient(90deg, #6689F5, #A78BFA);
-	box-shadow: 0 0 10px rgba(102, 137, 245, 0.45);
+	width: 20px;
+	background: #fff;
+	box-shadow: 0 0 10px rgba(255, 255, 255, 0.65);
 }
 
-/* ---- 统计 ---- */
-.pa-stats {
-	display: grid;
-	grid-template-columns: repeat(4, minmax(0, 1fr));
-	gap: 14px;
+/* ---- 今日推荐毛玻璃卡片 ---- */
+.pa-today-card {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 0;
+	padding: 14px 13px 12px;
+	box-sizing: border-box;
+	border-radius: 20px;
+	border: 1px solid var(--glass-card-border, rgba(255, 255, 255, 0.65));
+	background: var(--glass-today-bg, rgba(255, 255, 255, 0.68));
+	backdrop-filter: blur(22px) saturate(160%);
+	-webkit-backdrop-filter: blur(22px) saturate(160%);
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.72),
+		inset 1px 0 0 rgba(255, 255, 255, 0.38),
+		0 12px 32px rgba(72, 84, 150, 0.16);
 }
-.pa-stat-card {
+.sa-dark .pa-today-card {
+	border-color: rgba(255, 255, 255, 0.14);
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.12),
+		inset 1px 0 0 rgba(255, 255, 255, 0.05),
+		0 14px 34px rgba(0, 0, 0, 0.36);
+}
+.pa-today-head {
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 0 2px 2px;
+	flex-shrink: 0;
+}
+.pa-today-title {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 13.5px;
+	font-weight: 800;
+	color: var(--pastel-text, #252840);
+	white-space: nowrap;
+}
+.pa-today-flame { font-size: 13px; line-height: 1; }
+.pa-today-more {
+	display: inline-flex;
+	align-items: center;
+	gap: 1px;
+	border: 0;
+	background: transparent;
+	padding: 2px 0;
+	color: var(--pastel-primary, #6689F5);
+	font-size: 11px;
+	font-weight: 700;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.pa-today-more:hover { color: var(--pastel-primary-hover, #5276E8); }
+.pa-today-list {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	gap: 6px;
+}
+.pa-today-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
 	min-width: 0;
-	padding: 15px 16px;
-	background: var(--glass-bg, #fff);
-	border: 1px solid var(--glass-border-color, #E5E4F3);
-	border-radius: 18px;
-	box-shadow: var(--glass-border, none), var(--glass-shadow, 0 4px 14px rgba(88,96,156,.08));
-	backdrop-filter: var(--glass-blur-soft, blur(14px));
-	-webkit-backdrop-filter: var(--glass-blur-soft, blur(14px));
-	transition: transform var(--pastel-transition), box-shadow var(--pastel-transition);
+	padding: 5px 6px;
+	border: 1px solid transparent;
+	border-radius: 13px;
+	background: transparent;
+	text-align: left;
+	cursor: pointer;
+	transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
 }
-.pa-stat-card:hover {
-	transform: translateY(-2px);
-	box-shadow: var(--glass-border, none), var(--glass-shadow-hover, 0 10px 30px rgba(88,96,156,.12));
+.pa-today-item:hover {
+	background: rgba(255, 255, 255, 0.42);
+	border-color: rgba(255, 255, 255, 0.55);
+	transform: translateX(1px);
 }
-.pa-stat-icon {
+.sa-dark .pa-today-item:hover {
+	background: rgba(255, 255, 255, 0.07);
+	border-color: rgba(255, 255, 255, 0.10);
+}
+.pa-today-rank {
+	flex-shrink: 0;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 40px;
-	height: 40px;
-	border-radius: 12px;
-	flex-shrink: 0;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	font-size: 10.5px;
+	font-weight: 800;
+	color: #fff;
+	line-height: 1;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 3px 8px rgba(88, 96, 156, 0.20);
 }
-.pa-stat-icon.is-blue { color: var(--pastel-primary, #6689F5); background: var(--pastel-primary-soft, #E9EEFF); }
-.pa-stat-icon.is-purple { color: var(--pastel-secondary, #A78BFA); background: var(--pastel-secondary-soft, #F0EAFF); }
-.pa-stat-icon.is-pink { color: var(--pastel-accent, #F28BB8); background: var(--pastel-accent-soft, #FFE8F2); }
-.pa-stat-icon.is-mint { color: var(--pastel-success, #5BC49B); background: color-mix(in srgb, var(--pastel-success, #5BC49B) 15%, transparent); }
-.pa-stat-card > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.pa-stat-card strong { font-size: 21px; line-height: 1.15; font-weight: 800; color: var(--pastel-text, #252840); font-variant-numeric: tabular-nums; }
-.pa-stat-card small { font-size: 11.5px; color: var(--pastel-text-3, #A0A4B8); font-weight: 600; }
-.pa-stat-card em { font-style: normal; align-self: flex-start; padding: 3px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; color: var(--pastel-success, #5BC49B); background: color-mix(in srgb, var(--pastel-success, #5BC49B) 13%, transparent); white-space: nowrap; }
+.pa-today-rank.is-1 { background: linear-gradient(135deg, #FF8AA4, #FF5E7E); }
+.pa-today-rank.is-2 { background: linear-gradient(135deg, #FFC26E, #FFAD4D); }
+.pa-today-rank.is-3 { background: linear-gradient(135deg, #84B4FF, #5B9BFF); }
+.pa-today-thumb {
+	flex-shrink: 0;
+	width: 34px;
+	height: 46px;
+	border-radius: 8px;
+	overflow: hidden;
+	background: var(--pastel-bg-soft, #F0EFF8);
+	box-shadow: 0 3px 8px rgba(60, 72, 140, 0.16);
+}
+.pa-today-thumb :deep(.t-cover) {
+	width: 100%;
+	height: 100%;
+	border-radius: 8px;
+	background-size: cover !important;
+	background-position: top center !important;
+}
+.pa-today-info {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+.pa-today-info strong {
+	font-size: 12.5px;
+	font-weight: 800;
+	line-height: 1.25;
+	color: var(--pastel-text, #252840);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.pa-today-info small {
+	font-size: 10.5px;
+	font-weight: 500;
+	line-height: 1.25;
+	color: var(--pastel-text-2, #747A98);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.sa-dark .pa-today-info small { color: #a6accd; }
+.pa-today-empty {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 12px;
+	text-align: center;
+	font-size: 12px;
+	color: var(--pastel-text-3, #A0A4B8);
+}
 
-/* ---- 分类胶囊 ---- */
+/* ---- 工具栏：分类胶囊 + 排序/视图 ---- */
+.pa-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-width: 0;
+}
 .pa-category-bar {
+	flex: 1;
+	min-width: 0;
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	overflow-x: auto;
 	overflow-y: hidden;
-	padding: 2px 2px 6px;
+	padding: 2px 2px 4px;
 	scrollbar-width: none;
 	-webkit-overflow-scrolling: touch;
 }
 .pa-category-bar::-webkit-scrollbar { display: none; }
-.pa-category-bar .pa-pill { flex-shrink: 0; min-height: 34px; }
-
-/* ---- Section ---- */
-.pa-section { display: flex; flex-direction: column; gap: 15px; min-width: 0; scroll-margin-top: 12px; }
-.pa-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.pa-section-title { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
-.pa-section-bar {
-	width: 5px;
-	height: 20px;
-	border-radius: 999px;
-	background: linear-gradient(180deg, var(--pastel-primary, #6689F5), var(--pastel-secondary, #A78BFA));
+.pa-category-bar .pa-pill {
+	flex-shrink: 0;
+	min-height: 34px;
+	padding: 0 13px;
+	background: var(--glass-card-bg, rgba(255, 255, 255, 0.78));
+	border-color: var(--glass-card-border, rgba(255, 255, 255, 0.65));
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 4px 12px rgba(88, 96, 156, 0.08);
+	backdrop-filter: blur(14px) saturate(150%);
+	-webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+.pa-category-bar .pa-pill.is-active {
+	background: linear-gradient(135deg, #6689F5, #8EA8FF);
+	border-color: rgba(255, 255, 255, 0.46);
+	color: #fff;
+	box-shadow: 0 6px 18px rgba(102, 137, 245, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+.pa-category-bar .pa-pill :deep(.pastel-icon) { flex-shrink: 0; }
+.pa-category-bar .pa-pill.is-cat-0 :deep(.pastel-icon) { color: #6689F5; }
+.pa-category-bar .pa-pill.is-cat-1 :deep(.pastel-icon) { color: #6689F5; }
+.pa-category-bar .pa-pill.is-cat-2 :deep(.pastel-icon) { color: #F28BB8; }
+.pa-category-bar .pa-pill.is-cat-3 :deep(.pastel-icon) { color: #FFAD4D; }
+.pa-category-bar .pa-pill.is-cat-4 :deep(.pastel-icon) { color: #5BC49B; }
+.pa-category-bar .pa-pill.is-active :deep(.pastel-icon) { color: #fff; }
+.pa-toolbar-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
 	flex-shrink: 0;
 }
-.pa-section-bar.is-pink { background: linear-gradient(180deg, var(--pastel-accent, #F28BB8), var(--pastel-secondary, #A78BFA)); }
-.pa-section-bar.is-purple { background: linear-gradient(180deg, var(--pastel-secondary, #A78BFA), var(--pastel-primary, #6689F5)); }
-.pa-section-title h2 { margin: 0; font-size: 18px; font-weight: 800; color: var(--pastel-text, #252840); letter-spacing: -0.01em; }
+.pa-sort-wrap { position: relative; }
+.pa-tool-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	height: 34px;
+	padding: 0 11px;
+	border-radius: 999px;
+	border: 1px solid var(--glass-card-border, rgba(255, 255, 255, 0.65));
+	background: var(--glass-card-bg, rgba(255, 255, 255, 0.78));
+	color: var(--pastel-text-2, #747A98);
+	font-size: 12px;
+	font-weight: 700;
+	cursor: pointer;
+	white-space: nowrap;
+	backdrop-filter: blur(14px) saturate(150%);
+	-webkit-backdrop-filter: blur(14px) saturate(150%);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 4px 12px rgba(88, 96, 156, 0.08);
+	transition: all 160ms ease;
+}
+.pa-tool-btn:hover { color: var(--pastel-primary, #6689F5); border-color: rgba(102, 137, 245, 0.42); }
+.pa-sort-menu {
+	position: absolute;
+	top: calc(100% + 8px);
+	right: 0;
+	z-index: 50;
+	min-width: 136px;
+	padding: 5px;
+	border-radius: 16px;
+	border: 1px solid var(--glass-card-border, rgba(255, 255, 255, 0.65));
+	background: var(--glass-today-bg, rgba(255, 255, 255, 0.82));
+	backdrop-filter: blur(22px) saturate(160%);
+	-webkit-backdrop-filter: blur(22px) saturate(160%);
+	box-shadow: 0 14px 34px rgba(72, 84, 150, 0.20);
+}
+.sa-dark .pa-sort-menu { background: rgba(24, 28, 50, 0.88); }
+.pa-sort-menu button {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	padding: 8px 10px;
+	border: 0;
+	border-radius: 10px;
+	background: transparent;
+	color: var(--pastel-text-2, #747A98);
+	font-size: 12.5px;
+	font-weight: 600;
+	cursor: pointer;
+	text-align: left;
+}
+.pa-sort-menu button:hover { background: rgba(102, 137, 245, 0.10); color: var(--pastel-text, #252840); }
+.pa-sort-menu button.active { background: rgba(102, 137, 245, 0.14); color: var(--pastel-primary, #6689F5); }
+.pa-view-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	height: 34px;
+	padding: 3px;
+	box-sizing: border-box;
+	border-radius: 999px;
+	border: 1px solid var(--glass-card-border, rgba(255, 255, 255, 0.65));
+	background: var(--glass-card-bg, rgba(255, 255, 255, 0.78));
+	backdrop-filter: blur(14px) saturate(150%);
+	-webkit-backdrop-filter: blur(14px) saturate(150%);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 4px 12px rgba(88, 96, 156, 0.08);
+}
+.pa-view-toggle button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 26px;
+	padding: 0;
+	border: 0;
+	border-radius: 999px;
+	background: transparent;
+	color: var(--pastel-text-3, #A0A4B8);
+	cursor: pointer;
+	transition: all 160ms ease;
+}
+.pa-view-toggle button:hover { color: var(--pastel-primary, #6689F5); }
+.pa-view-toggle button.active {
+	background: linear-gradient(135deg, #6689F5, #8EA8FF);
+	color: #fff;
+	box-shadow: 0 3px 8px rgba(102, 137, 245, 0.30);
+}
+
+/* ---- Section ---- */
+.pa-section { display: flex; flex-direction: column; gap: 13px; min-width: 0; scroll-margin-top: 12px; }
+.pa-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pa-section-title { display: flex; align-items: center; gap: 9px; min-width: 0; flex-wrap: wrap; }
+.pa-section-bar {
+	width: 4px;
+	height: 19px;
+	border-radius: 999px;
+	background: linear-gradient(180deg, #6689F5, #A78BFA);
+	flex-shrink: 0;
+}
+.pa-section-bar.is-pink { background: linear-gradient(180deg, #F28BB8, #A78BFA); }
+.pa-section-bar.is-purple { background: linear-gradient(180deg, #A78BFA, #6689F5); }
+.pa-section-title h2 { margin: 0; font-size: 17.5px; font-weight: 800; color: var(--pastel-text, #252840); letter-spacing: -0.01em; text-shadow: 0 1px 10px rgba(255, 255, 255, 0.25); }
+.sa-dark .pa-section-title h2 { text-shadow: 0 1px 12px rgba(0, 0, 0, 0.35); }
 .pa-section-sub { font-size: 11.5px; font-weight: 600; color: var(--pastel-text-3, #A0A4B8); }
 .pa-more-link {
 	display: inline-flex;
@@ -1404,7 +1713,7 @@ onBeforeUnmount(() => {
 
 .pa-continue-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
 	gap: 12px;
 	min-width: 0;
 }
@@ -1413,61 +1722,100 @@ onBeforeUnmount(() => {
 .pa-manga-grid {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 18px 14px;
+	gap: 15px 14px;
 	min-width: 0;
 }
 .pa-manga-grid > * { min-width: 0; }
+
+/* 列表视图：紧凑横向玻璃卡片 */
+.pa-manga-grid.is-list {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+}
+.pa-manga-grid.is-list :deep(.pa-manga-card) {
+	flex-direction: row;
+	align-items: center;
+	gap: 10px;
+	padding: 7px;
+}
+.pa-manga-grid.is-list :deep(.pa-manga-cover) {
+	width: 78px;
+	flex-shrink: 0;
+	aspect-ratio: 2 / 3;
+	border-radius: 10px;
+}
+.pa-manga-grid.is-list :deep(.pa-manga-info) {
+	flex: 1;
+	padding: 2px 2px 2px 0;
+}
+.pa-manga-grid.is-list :deep(.pa-manga-name) {
+	white-space: normal;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
 .pa-skeleton-grid { min-width: 0; }
 .pa-skeleton-grid :deep(.pastel-skeleton-wrap) {
 	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 15px 14px;
 }
 
+/* 响应式列数：360~430 手机 2 列 / 600 3 列 / 768 4 列 / 1280 5 列 / 1440 6 列 / 1800 7 列 */
 @media (min-width: 600px) {
 	.pa-manga-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (min-width: 768px) {
-	.pa-manga-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px 16px; }
-	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+	.pa-manga-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+	.pa-manga-grid.is-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
 }
-@media (max-width: 1180px) {
-	.pa-hero-content { left: 58px; width: calc(100% - 316px); }
-	.pa-hero-cover-card { right: 24px; width: 142px; }
-	.pa-hero-arrow.is-next { right: 190px; }
+@media (max-width: 1099px) {
+	.pa-hero-row { grid-template-columns: minmax(0, 1fr); }
+	.pa-today-card { min-height: 0; }
+	.pa-today-list { flex-direction: row; gap: 8px; }
+	.pa-today-item { flex: 1; min-width: 0; }
+	.pa-today-item:hover { transform: none; }
 }
-@media (min-width: 1200px) {
+@media (min-width: 1100px) {
+	.pa-hero-row { grid-template-columns: minmax(0, 1fr) 268px; gap: 18px; }
+	.pa-hero { height: 256px; }
+	.pa-today-card { height: 256px; }
+}
+@media (min-width: 1280px) {
 	.pa-manga-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 @media (min-width: 1440px) {
-	.pa-manga-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+	.pa-manga-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 14px; }
+	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 14px; }
 }
 @media (min-width: 1800px) {
 	.pa-manga-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
 
-@media (max-width: 900px) {
-	.pa-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	.pa-stat-card em { display: none; }
+@media (max-width: 1180px) {
+	.pa-hero-content { left: 58px; width: min(52%, calc(100% - 58px - var(--hero-cover-w) - 108px)); }
+	.pa-hero-cover-card { right: 24px; }
+	.pa-hero-arrow.is-prev { left: 12px; }
+	.pa-hero-arrow.is-next { right: calc(24px + var(--hero-cover-w) + 12px); }
 }
 
 @media (max-width: 767px) {
-	.sa-home { gap: 18px; }
-	.pa-hero {
-		height: clamp(200px, 55vw, 220px);
-		border-radius: 18px;
-	}
+	.sa-home { gap: 16px; }
+	.pa-hero { --hero-cover-w: 74px; height: clamp(204px, 55vw, 228px); border-radius: 18px; }
 	.pa-hero-content {
-		left: 13px;
-		right: 96px;
+		left: 14px;
+		right: calc(var(--hero-cover-w) + 24px);
 		top: 10px;
-		bottom: 24px;
+		bottom: 32px;
 		transform: none;
 		width: auto;
 		max-height: none;
 		justify-content: center;
-		gap: 4px;
+		gap: 5px;
 		overflow: hidden;
 	}
 	.pa-hero-eyebrow { padding: 2px 7px; font-size: 9px; gap: 4px; max-width: 100%; }
@@ -1475,16 +1823,32 @@ onBeforeUnmount(() => {
 	.pa-hero-chips { gap: 4px; flex-wrap: nowrap; max-width: 100%; overflow: hidden; }
 	.pa-hero-chip { padding: 2px 6px; font-size: 9px; gap: 3px; flex: 0 1 auto; }
 	.pa-hero-chip span { min-width: 0; }
-	.pa-hero-content p { font-size: 10.5px; line-height: 1.38; }
-	.pa-hero-actions { gap: 6px; margin-top: 1px; }
+	.pa-hero-actions { gap: 6px; margin-top: 2px; }
 	.pa-hero-cta { min-height: 30px; padding: 0 10px; font-size: 10.5px; gap: 4px; }
 	.pa-hero-arrow { display: none; }
-	.pa-hero-cover-card { right: 11px; width: clamp(68px, 20vw, 76px); border-radius: 13px; }
-	.pa-hero-cover-frame { border-radius: 13px; box-shadow: 0 12px 26px rgba(76, 84, 170, 0.30), 0 3px 10px rgba(102, 137, 245, 0.18), 0 0 0 1px rgba(255, 255, 255, 0.62); }
-	.pa-hero-cover-frame::after { border-radius: 13px; }
-	.pa-hero-dots { bottom: 7px; padding: 4px 8px; gap: 4px; }
-	.pa-hero-dots button { width: 6px; height: 6px; }
-	.pa-hero-dots button.active { width: 17px; }
+	.pa-hero-cover-card { right: 12px; border-radius: 12px; }
+	.pa-hero-cover-frame { border-radius: 12px; box-shadow: 0 10px 24px rgba(26, 36, 100, 0.32); }
+	.pa-hero-dots { left: 12px; bottom: 8px; padding: 4px 7px; gap: 4px; }
+	.pa-hero-dots button { width: 5px; height: 5px; }
+	.pa-hero-dots button.active { width: 16px; }
+	.pa-today-card { padding: 11px; border-radius: 20px; gap: 7px; }
+	.pa-today-list { flex-direction: column; gap: 5px; }
+	.pa-today-item { padding: 4px 4px; }
+	.pa-today-thumb { width: 30px; height: 40px; }
+	.pa-today-info strong { font-size: 12px; }
+	.pa-today-info small { font-size: 10px; }
+	.pa-toolbar { gap: 8px; }
+	.pa-toolbar-actions { gap: 6px; }
+	.pa-tool-btn { padding: 0 9px; font-size: 11px; }
+	.pa-view-toggle { display: none; }
+	.pa-section { gap: 10px; }
+	.pa-section-title h2 { font-size: 15.5px; }
+	.pa-section-sub { display: none; }
+	.pa-more-link { font-size: 11.5px; }
+	.pa-manga-grid { gap: 14px 12px; }
+	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
+	.pa-continue-grid { grid-template-columns: 1fr; gap: 9px; }
+	.pa-manga-grid.is-list { grid-template-columns: 1fr; }
 	/* 移动端降低重度 backdrop-filter 开销，保持右侧封面清晰、左侧文字自然柔化 */
 	.pa-hero-blur--deep {
 		backdrop-filter: blur(22px) saturate(150%);
@@ -1506,35 +1870,17 @@ onBeforeUnmount(() => {
 		-webkit-backdrop-filter: blur(2px) saturate(138%);
 		--mask: linear-gradient(to left, transparent 0%, transparent 12%, rgba(0, 0, 0, 0.24) 24%, rgba(0, 0, 0, 0.82) 40%, #000 52%, #000 100%);
 	}
-	.pa-stats { gap: 8px; }
-	.pa-stat-card { padding: 10px 11px; gap: 8px; border-radius: 14px; }
-	.pa-stat-icon { width: 32px; height: 32px; border-radius: 10px; }
-	.pa-stat-card strong { font-size: 16px; }
-	.pa-stat-card small { font-size: 10px; }
-	.pa-section { gap: 11px; }
-	.pa-section-title h2 { font-size: 16px; }
-	.pa-section-sub { display: none; }
-	.pa-more-link { font-size: 11.5px; }
-	.pa-manga-grid { gap: 13px 10px; }
-	.pa-continue-grid { grid-template-columns: 1fr; gap: 9px; }
-	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 }
 
 @media (max-width: 767px) and (max-width: 360px) {
-	.pa-hero-content p { -webkit-line-clamp: 1; }
 	.pa-hero-content h1 { font-size: 17px; }
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
 	.pa-hero { height: 196px; }
-	.pa-hero-content { left: 16px; right: 104px; top: 10px; bottom: 20px; width: auto; transform: none; justify-content: center; gap: 4px; }
+	.pa-hero-content { left: 16px; right: 104px; top: 10px; bottom: 28px; width: auto; transform: none; justify-content: center; gap: 4px; }
 	.pa-hero-content h1 { font-size: 19px; }
-	.pa-hero-content p { -webkit-line-clamp: 1; font-size: 10.5px; }
 	.pa-hero-arrow { display: none; }
-	.pa-hero-cover-card { right: 14px; width: 78px; }
-	.pa-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-	.pa-stat-card { padding: 8px 10px; }
-	.pa-stat-icon { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
 	.pa-hero-cover-card { animation: none; }

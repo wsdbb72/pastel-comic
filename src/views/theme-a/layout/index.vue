@@ -1,10 +1,7 @@
 <template>
 	<div class="style-a" :class="{ 'sa-dark': isDark, 'android-top-seat': config.androidTopSeat }">
-		<div class="pa-ambient" aria-hidden="true">
-			<span class="pa-ambient__blob pa-ambient__blob--1"></span>
-			<span class="pa-ambient__blob pa-ambient__blob--2"></span>
-			<span class="pa-ambient__blob pa-ambient__blob--3"></span>
-			<span class="pa-ambient__blob pa-ambient__blob--4"></span>
+		<div class="pa-shell-bg" aria-hidden="true">
+			<span class="pa-shell-bg__veil"></span>
 		</div>
 		<ta-sidebar />
 		<div class="sa-body">
@@ -52,7 +49,7 @@ const { isDarkMode: isDark } = useColorTheme()
 	padding-top: env(safe-area-inset-top, 0px);
 	padding-left: env(safe-area-inset-left, 0px);
 	padding-right: env(safe-area-inset-right, 0px);
-	background: var(--pastel-bg, #F6F5FC);
+	background: transparent;
 	color: var(--pastel-text, #252840);
 	font-size: 1.4rem;
 	font-family: var(--pastel-font);
@@ -63,8 +60,29 @@ const { isDarkMode: isDark } = useColorTheme()
 	--tcm-text: #F0F0FA;
 	--tcm-border: #343754;
 	--tcm-hover: #303450;
-	background: #171827;
+	background: transparent;
 	color: #F0F0FA;
+}
+
+/* 全屏樱花蓝天 / 夜樱星空背景插画层 */
+.pa-shell-bg {
+	position: fixed;
+	inset: 0;
+	z-index: 0;
+	pointer-events: none;
+	background-color: var(--pastel-bg, #F6F5FC);
+	background-image: var(--shell-bg-image);
+	background-size: cover;
+	background-position: center;
+	background-repeat: no-repeat;
+}
+.pa-shell-bg__veil {
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(120deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0) 42%, rgba(255, 255, 255, 0.12) 100%);
+}
+.sa-dark .pa-shell-bg__veil {
+	background: linear-gradient(120deg, rgba(8, 10, 26, 0.18) 0%, rgba(8, 10, 26, 0.02) 46%, rgba(8, 10, 26, 0.20) 100%);
 }
 
 .style-a > :is(ta-sidebar, .sa-sidebar, .sa-body) {
@@ -74,7 +92,6 @@ const { isDarkMode: isDark } = useColorTheme()
 
 .style-a.android-top-seat {
 	padding-top: max(3.2rem, env(safe-area-inset-top, 0px));
-	background-clip: content-box;
 }
 
 .sa-body {

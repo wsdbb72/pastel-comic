@@ -294,11 +294,11 @@ function goMedia(mediaId: number) {
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
-	background: var(--glass-bg);
-	backdrop-filter: var(--glass-blur);
-	-webkit-backdrop-filter: var(--glass-blur);
-	border-right: 1px solid var(--glass-border-color);
-	box-shadow: var(--glass-border), 8px 0 28px rgba(88, 96, 156, 0.07);
+	background: var(--glass-sidebar-bg, rgba(255, 255, 255, 0.42));
+	backdrop-filter: blur(20px) saturate(160%);
+	-webkit-backdrop-filter: blur(20px) saturate(160%);
+	border-right: 1px solid rgba(255, 255, 255, 0.48);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 8px 0 28px rgba(88, 96, 156, 0.06);
 	transition: width 200ms ease, min-width 200ms ease;
 	padding: 16px 12px 12px;
 	padding-left: max(12px, env(safe-area-inset-left, 0px));
@@ -468,18 +468,18 @@ function goMedia(mediaId: number) {
 }
 
 .sa-nav-item:hover {
-	background: var(--glass-bg-subtle);
+	background: rgba(255, 255, 255, 0.34);
 	color: var(--pastel-text, #252840);
 	transform: translateX(1px);
-	box-shadow: var(--glass-border), 0 4px 12px rgba(88, 96, 156, 0.06);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 4px 12px rgba(88, 96, 156, 0.06);
 }
 
 .sa-nav-item.active,
 .sa-nav-item.router-link-active {
-	background: linear-gradient(135deg, rgba(102, 137, 245, 0.22), rgba(167, 139, 250, 0.16), rgba(255, 255, 255, 0.32));
-	color: var(--pastel-primary, #6689F5);
-	border-color: var(--glass-border-color);
-	box-shadow: var(--glass-border), 0 6px 16px rgba(102, 137, 245, 0.16);
+	background: linear-gradient(135deg, #6689F5, #8EA8FF);
+	color: #fff;
+	border-color: rgba(255, 255, 255, 0.36);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 8px 20px rgba(102, 137, 245, 0.32);
 }
 
 .sa-nav-icon {
@@ -509,8 +509,14 @@ function goMedia(mediaId: number) {
 }
 
 .sa-media-item .sa-nav-icon { color: var(--pastel-secondary, #A78BFA); }
-.sa-nav-item:hover .sa-nav-icon,
-.sa-nav-item.active .sa-nav-icon { color: var(--pastel-primary, #6689F5); }
+.sa-nav-item:hover .sa-nav-icon { color: var(--pastel-primary, #6689F5); }
+.sa-nav-item.active .sa-nav-icon,
+.sa-nav-item.router-link-active .sa-nav-icon { color: #fff; }
+.sa-nav-item.active .sa-nav-count,
+.sa-nav-item.router-link-active .sa-nav-count {
+	color: #fff;
+	background: rgba(255, 255, 255, 0.24);
+}
 
 .sa-sidebar.is-collapsed .sa-nav-item {
 	justify-content: center;

@@ -34,6 +34,15 @@
   --pastel-shadow: 0 10px 30px rgba(88, 96, 156, 0.10);
   --pastel-shadow-lg: 0 18px 48px rgba(72, 80, 140, 0.16);
 
+  /* ---- 樱花蓝天 / 夜樱星空 全站背景插画 ---- */
+  --shell-bg-image: url('../assets/pastel-bg-light.jpg');
+  --glass-sidebar-bg: rgba(255, 255, 255, 0.42);
+  --glass-topbar-bg: rgba(255, 255, 255, 0.34);
+  --glass-card-bg: rgba(255, 255, 255, 0.78);
+  --glass-card-border: rgba(255, 255, 255, 0.65);
+  --glass-today-bg: rgba(255, 255, 255, 0.68);
+  --glass-nav-active: linear-gradient(135deg, #6689F5, #8EA8FF);
+
   /* ---- Liquid Glass 液态玻璃 Token（浅色） ---- */
   --glass-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.44));
   --glass-bg-strong: linear-gradient(135deg, rgba(255, 255, 255, 0.88), rgba(244, 243, 255, 0.66));
@@ -120,6 +129,15 @@
   --pastel-shadow-sm: 0 4px 16px rgba(0, 0, 0, 0.24);
   --pastel-shadow: 0 12px 32px rgba(0, 0, 0, 0.30);
   --pastel-shadow-lg: 0 20px 52px rgba(0, 0, 0, 0.42);
+
+  /* ---- 夜樱星空背景插画 + 深色液态玻璃 ---- */
+  --shell-bg-image: url('../assets/pastel-bg-dark.jpg');
+  --glass-sidebar-bg: rgba(18, 22, 42, 0.46);
+  --glass-topbar-bg: rgba(18, 22, 42, 0.42);
+  --glass-card-bg: rgba(30, 34, 58, 0.74);
+  --glass-card-border: rgba(255, 255, 255, 0.14);
+  --glass-today-bg: rgba(24, 28, 50, 0.66);
+  --glass-nav-active: linear-gradient(135deg, #6689F5, #8EA8FF);
 
   /* ---- Liquid Glass 液态玻璃 Token（深色深邃极光） ---- */
   --glass-bg: linear-gradient(135deg, rgba(46, 50, 84, 0.68), rgba(27, 30, 54, 0.52));
@@ -212,7 +230,7 @@
 /* ---- 基础版式 ---- */
 .style-a,
 .style-a-mobile {
-  background: var(--pastel-bg);
+  background: transparent;
   color: var(--pastel-text);
   font-family: var(--pastel-font);
   -webkit-tap-highlight-color: transparent;
@@ -350,10 +368,10 @@
   box-shadow: var(--glass-border), var(--glass-shadow);
 }
 .pa-pill.is-active {
-  background: linear-gradient(135deg, rgba(102, 137, 245, 0.92), rgba(139, 123, 242, 0.88) 58%, rgba(167, 139, 250, 0.86));
+  background: linear-gradient(135deg, #6689F5, #8EA8FF);
   border-color: rgba(255, 255, 255, 0.46);
   color: #fff;
-  box-shadow: var(--glass-border), 0 6px 18px rgba(102, 137, 245, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.48);
+  box-shadow: 0 6px 18px rgba(102, 137, 245, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.48);
 }
 
 /* ---- 卡片 ---- */

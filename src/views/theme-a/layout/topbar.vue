@@ -111,8 +111,7 @@ const session = useSessionStore()
 const isAdmin = computed(() => session.isAdmin)
 const { isDarkMode, toggleDarkMode } = useColorTheme()
 
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
-const shortcutLabel = isMac ? '⌘ K' : 'Ctrl K'
+const shortcutLabel = 'Ctrl+K'
 
 const currentLanguage = computed(() => {
 	return languages.find((language) => language.value === userConfig.language)?.label || languages[0].label
@@ -239,11 +238,11 @@ onBeforeUnmount(() => {
 	box-sizing: border-box;
 	padding: 0 28px;
 	padding-right: max(28px, env(safe-area-inset-right, 0px));
-	background: var(--glass-bg);
-	backdrop-filter: var(--glass-blur);
-	-webkit-backdrop-filter: var(--glass-blur);
-	border-bottom: 1px solid var(--glass-border-color);
-	box-shadow: var(--glass-border), 0 8px 26px rgba(88, 96, 156, 0.07);
+	background: var(--glass-topbar-bg, rgba(255, 255, 255, 0.34));
+	backdrop-filter: blur(18px) saturate(160%);
+	-webkit-backdrop-filter: blur(18px) saturate(160%);
+	border-bottom: 1px solid rgba(255, 255, 255, 0.42);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 8px 26px rgba(88, 96, 156, 0.06);
 }
 
 .sa-search {
@@ -255,19 +254,19 @@ onBeforeUnmount(() => {
 	gap: 9px;
 	height: 40px;
 	box-sizing: border-box;
-	padding: 0 10px 0 14px;
-	background: var(--glass-bg-subtle);
-	border: 1px solid var(--glass-border-color);
+	padding: 0 9px 0 14px;
+	background: rgba(255, 255, 255, 0.58);
+	border: 1px solid rgba(255, 255, 255, 0.72);
 	border-radius: 999px;
-	box-shadow: var(--glass-border), inset 0 1px 2px rgba(88, 96, 156, 0.04);
-	backdrop-filter: var(--glass-blur-soft);
-	-webkit-backdrop-filter: var(--glass-blur-soft);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 4px 14px rgba(88, 96, 156, 0.07);
+	backdrop-filter: blur(14px) saturate(155%);
+	-webkit-backdrop-filter: blur(14px) saturate(155%);
 	transition: border-color var(--pastel-transition), background-color var(--pastel-transition), box-shadow var(--pastel-transition);
 }
 .sa-search:focus-within {
-	background: var(--glass-bg-strong);
-	border-color: color-mix(in srgb, var(--pastel-primary, #6689F5) 55%, var(--glass-border-color));
-	box-shadow: var(--glass-border), 0 0 0 4px color-mix(in srgb, var(--pastel-primary, #6689F5) 14%, transparent), 0 8px 22px rgba(102, 137, 245, 0.14);
+	background: rgba(255, 255, 255, 0.78);
+	border-color: rgba(102, 137, 245, 0.58);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86), 0 0 0 4px rgba(102, 137, 245, 0.14), 0 8px 22px rgba(102, 137, 245, 0.14);
 }
 .sa-search-icon {
 	display: inline-flex;
@@ -299,13 +298,16 @@ onBeforeUnmount(() => {
 }
 .sa-search-kbd {
 	flex-shrink: 0;
-	padding: 3px 8px;
-	font-size: 10.5px;
-	font-weight: 600;
-	color: var(--pastel-text-3, #A0A4B8);
-	background: var(--pastel-card, #fff);
-	border: 1px solid var(--pastel-border, #E5E4F3);
-	border-radius: 7px;
+	padding: 2px 6px;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 0.01em;
+	color: var(--pastel-text-2, #747A98);
+	background: rgba(255, 255, 255, 0.76);
+	border: 1px solid rgba(116, 126, 180, 0.20);
+	border-bottom-width: 2px;
+	border-radius: 6px;
+	box-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
 	white-space: nowrap;
 }
 

@@ -24,9 +24,10 @@
 	--sa-danger: #F284A0;
 }
 
-/* ---- 全局背景 & 文字 ---- */
-.sa-dark {
-	background: var(--sa-bg) !important;
+/* ---- 全局背景 & 文字（透明壳，露出全屏夜樱背景插画） ---- */
+.style-a.sa-dark,
+.style-a-mobile.sa-dark {
+	background: transparent !important;
 	color: var(--sa-text);
 }
 .sa-dark .sa-main,
@@ -37,18 +38,18 @@
 
 /* ---- 顶栏 ---- */
 .sa-dark .sa-topbar {
-	background: linear-gradient(135deg, rgba(40, 44, 76, 0.72), rgba(25, 28, 50, 0.58)) !important;
-	backdrop-filter: blur(20px) saturate(165%) !important;
-	-webkit-backdrop-filter: blur(20px) saturate(165%) !important;
-	border-bottom-color: rgba(255, 255, 255, 0.10) !important;
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 8px 26px rgba(0, 0, 0, 0.24) !important;
+	background: rgba(18, 22, 42, 0.42) !important;
+	backdrop-filter: blur(18px) saturate(160%) !important;
+	-webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+	border-bottom-color: rgba(255, 255, 255, 0.12) !important;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 8px 26px rgba(0, 0, 0, 0.18) !important;
 	color: var(--sa-text);
 }
 
 .sa-dark .sa-search {
-	background: rgba(36, 40, 68, 0.56) !important;
-	border-color: rgba(255, 255, 255, 0.10) !important;
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+	background: rgba(255, 255, 255, 0.08) !important;
+	border-color: rgba(255, 255, 255, 0.14) !important;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.16) !important;
 }
 .sa-dark .sa-search input {
 	color: var(--sa-text) !important;
@@ -57,11 +58,15 @@
 .sa-dark .sa-search input::placeholder {
 	color: var(--sa-text-muted) !important;
 }
-.sa-dark .sa-search-icon,
-.sa-dark .sa-search-kbd {
+.sa-dark .sa-search-icon {
 	color: var(--sa-text-3) !important;
-	background: var(--sa-bg-elev) !important;
-	border-color: var(--sa-border) !important;
+	background: transparent !important;
+}
+.sa-dark .sa-search-kbd {
+	color: #c9cde8 !important;
+	background: rgba(255, 255, 255, 0.09) !important;
+	border-color: rgba(255, 255, 255, 0.16) !important;
+	box-shadow: none !important;
 }
 
 .sa-dark .sa-btn-ghost {
@@ -111,11 +116,11 @@
 
 /* ---- 侧边栏 ---- */
 .sa-dark .sa-sidebar {
-	background: linear-gradient(135deg, rgba(40, 44, 76, 0.70), rgba(24, 27, 48, 0.56)) !important;
-	backdrop-filter: blur(20px) saturate(165%) !important;
-	-webkit-backdrop-filter: blur(20px) saturate(165%) !important;
-	border-right-color: rgba(255, 255, 255, 0.10) !important;
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 8px 0 28px rgba(0, 0, 0, 0.22) !important;
+	background: rgba(18, 22, 42, 0.46) !important;
+	backdrop-filter: blur(20px) saturate(160%) !important;
+	-webkit-backdrop-filter: blur(20px) saturate(160%) !important;
+	border-right: 1px solid rgba(255, 255, 255, 0.48) !important;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 8px 0 28px rgba(0, 0, 0, 0.18) !important;
 	color: var(--sa-text);
 }
 .sa-dark .sa-logo,
@@ -143,13 +148,18 @@
 }
 .sa-dark .sa-nav-item.active,
 .sa-dark .sa-nav-item.router-link-active {
-	background: linear-gradient(135deg, rgba(130, 154, 255, 0.26), rgba(183, 165, 255, 0.18)) !important;
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 16px rgba(0, 0, 0, 0.20) !important;
-	color: #dbeafe !important;
+	background: linear-gradient(135deg, #6689F5, #8EA8FF) !important;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 20px rgba(82, 108, 226, 0.36) !important;
+	color: #fff !important;
 }
 .sa-dark .sa-nav-count {
 	background: var(--sa-bg-hover) !important;
 	color: var(--sa-text-3) !important;
+}
+.sa-dark .sa-nav-item.active .sa-nav-count,
+.sa-dark .sa-nav-item.router-link-active .sa-nav-count {
+	background: rgba(255, 255, 255, 0.24) !important;
+	color: #fff !important;
 }
 .sa-dark .sa-user {
 	background: transparent !important;
@@ -497,17 +507,17 @@
 /* 根容器 */
 .sa-dark.style-a-mobile,
 .sa-dark .style-a-mobile {
-	background: var(--sa-bg) !important;
+	background: transparent !important;
 	color: var(--sa-text) !important;
 }
 
 /* 顶部栏 */
 .sa-dark .sa-mobile-header {
-	background: linear-gradient(135deg, rgba(40, 44, 76, 0.72), rgba(25, 28, 50, 0.58)) !important;
-	backdrop-filter: blur(20px) saturate(165%) !important;
-	-webkit-backdrop-filter: blur(20px) saturate(165%) !important;
-	border-bottom-color: rgba(255, 255, 255, 0.10) !important;
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 6px 20px rgba(0, 0, 0, 0.22) !important;
+	background: rgba(18, 22, 42, 0.42) !important;
+	backdrop-filter: blur(18px) saturate(160%) !important;
+	-webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+	border-bottom-color: rgba(255, 255, 255, 0.12) !important;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 6px 20px rgba(0, 0, 0, 0.18) !important;
 	color: var(--sa-text) !important;
 }
 .sa-dark .sa-header-icon-btn:hover {
@@ -725,4 +735,58 @@
 }
 .sa-dark .list-page-header .ta-filter-dot {
 	box-shadow: 0 0 0 2px var(--sa-bg) !important;
+}
+
+/* 顶栏搜索框保持通透磨砂玻璃（覆盖通用深色 input 实心底色） */
+.style-a.sa-dark .sa-topbar .sa-search input,
+.style-a.sa-dark .sa-topbar .sa-search input:focus {
+	background: transparent !important;
+	border-color: transparent !important;
+	box-shadow: none !important;
+	color: var(--sa-text) !important;
+}
+
+/* 深色漫画卡片：柔和内高光边框层次 + 低调半透明玻璃书签按钮 */
+.sa-dark .pa-manga-card {
+	border-color: rgba(255, 255, 255, 0.14) !important;
+	background: var(--glass-card-bg, rgba(30, 34, 58, 0.74)) !important;
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.12),
+		inset 1px 0 0 rgba(255, 255, 255, 0.05),
+		inset 0 -1px 0 rgba(130, 154, 255, 0.08),
+		0 12px 28px rgba(0, 0, 0, 0.34) !important;
+}
+.sa-dark .pa-manga-card:hover {
+	border-color: rgba(154, 174, 255, 0.34) !important;
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.16),
+		inset 1px 0 0 rgba(255, 255, 255, 0.06),
+		0 18px 38px rgba(0, 0, 0, 0.42),
+		0 0 22px rgba(102, 137, 245, 0.14) !important;
+}
+.sa-dark .pa-manga-name { color: #f0f0fa; }
+.sa-dark .pa-manga-chapter { color: #9ea4c6; }
+.sa-dark .pa-collect-btn {
+	border-color: rgba(255, 255, 255, 0.14) !important;
+	background: rgba(255, 255, 255, 0.08) !important;
+	color: rgba(197, 202, 228, 0.78) !important;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 2px 8px rgba(0, 0, 0, 0.20) !important;
+}
+.sa-dark .pa-collect-btn:hover {
+	color: #c9d3ff !important;
+	border-color: rgba(160, 178, 255, 0.42) !important;
+	background: rgba(130, 154, 255, 0.16) !important;
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.18),
+		0 0 0 3px rgba(130, 154, 255, 0.10),
+		0 4px 14px rgba(102, 137, 245, 0.28) !important;
+}
+.sa-dark .pa-collect-btn.is-collected {
+	color: #fff !important;
+	border-color: rgba(190, 203, 255, 0.44) !important;
+	background: linear-gradient(135deg, rgba(102, 137, 245, 0.90), rgba(167, 139, 250, 0.88)) !important;
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.30),
+		0 0 0 3px rgba(130, 154, 255, 0.10),
+		0 4px 14px rgba(110, 130, 255, 0.36) !important;
 }
