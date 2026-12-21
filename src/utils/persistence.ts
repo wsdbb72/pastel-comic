@@ -64,9 +64,10 @@ export const cookieStorage = {
 
 	set(key: string, value: string, days = 365): string {
 		if (!canUseDocument()) return value
-		const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toUTCString()
+		// days = 0 表示会话级 cookie（不写 expires，浏览器关闭即失效）
+		const expires = days === 0 ? '' : `;expires=${new Date(Date.now() + days * 24 * 60 * 60 * 1000).toUTCString()}`
 		const secure = typeof location !== 'undefined' && location.protocol === 'https:' ? ';Secure' : ''
-		document.cookie = `${key}=${encodeURIComponent(value)};expires=${expires};path=/;SameSite=Lax${secure}`
+		document.cookie = `${key}=${encodeURIComponent(value)}${expires};path=/;SameSite=Lax${secure}`
 		return value
 	},
 
@@ -179,11 +180,11 @@ export function readScopedCookie(key: string, serverKey = getServerKey()): strin
 	return legacy
 }
 
-export function writeScopedCookie(key: string, value: string, serverKey = getServerKey()): string {
+export function writeScopedCookie(key: string, value: string, serverKey = getServerKey(), days = 365): string {
 	const scopedKey = scopedCookieKey(key, serverKey)
 	// 清理旧版无前缀 cookie，防止旧主题读到过期数据。
 	if (scopedKey !== key) cookieStorage.remove(key)
-	return cookieStorage.set(scopedKey, value)
+	return cookieStorage.set(scopedKey, value, days)
 }
 
 export function removeScopedCookie(key: string, serverKey = getServerKey()): void {

@@ -1056,9 +1056,9 @@ onBeforeUnmount(() => {
 	min-width: 0;
 }
 .pa-hero {
-	--hero-cover-w: clamp(116px, 12vw, 144px);
+	--hero-cover-w: 150px;
 	position: relative;
-	height: 256px;
+	height: 280px;
 	border-radius: 20px;
 	overflow: hidden;
 	background: linear-gradient(135deg, #dfe5ff, #ebe0ff 52%, #ffe6f2);
@@ -1141,10 +1141,10 @@ onBeforeUnmount(() => {
 .pa-hero-skeleton-title { left: 64px; top: 34%; width: min(38%, 320px); height: 30px; }
 .pa-hero-skeleton-sub { left: 64px; top: calc(34% + 40px); width: min(30%, 240px); height: 14px; }
 .pa-hero-skeleton-cover {
-	right: 28px;
+	right: calc(14px + 32px + 18px);
 	top: 50%;
 	width: var(--hero-cover-w);
-	aspect-ratio: 2 / 2.9;
+	aspect-ratio: 2 / 3;
 	transform: translateY(-50%);
 	border-radius: 14px;
 }
@@ -1233,9 +1233,9 @@ onBeforeUnmount(() => {
 	position: absolute;
 	z-index: 3;
 	left: 64px;
-	top: 12px;
-	bottom: 38px;
-	width: min(52%, calc(100% - 64px - var(--hero-cover-w) - 112px));
+	top: 14px;
+	bottom: 36px;
+	width: min(54%, calc(100% - 64px - var(--hero-cover-w) - 96px));
 	max-height: none;
 	display: flex;
 	flex-direction: column;
@@ -1365,16 +1365,17 @@ onBeforeUnmount(() => {
 }
 .pa-hero-arrow:hover { transform: translateY(-50%) scale(1.06); background: rgba(255, 255, 255, 0.34); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 10px 20px rgba(40, 60, 160, 0.24); }
 .pa-hero-arrow.is-prev { left: 14px; }
-.pa-hero-arrow.is-next { right: calc(28px + var(--hero-cover-w) + 14px); }
+.pa-hero-arrow.is-next { right: 14px; }
 
 /* 右侧高清封面自然融入横幅，无死板厚白框 */
 .pa-hero-cover-card {
 	position: absolute;
 	z-index: 4;
-	right: 28px;
+	/* 位于右侧翻页键左侧，留出箭头宽度 + 18px 呼吸间距 */
+	right: calc(14px + 32px + 18px);
 	top: 50%;
 	width: var(--hero-cover-w);
-	aspect-ratio: 2 / 2.9;
+	aspect-ratio: 2 / 3;
 	padding: 0;
 	border: 0;
 	background: transparent;
@@ -1847,6 +1848,7 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 1099px) {
 	.pa-hero-row { grid-template-columns: minmax(0, 1fr); }
+	.pa-hero { --hero-cover-w: 128px; height: 240px; }
 	.pa-today-card { min-height: 0; }
 	.pa-today-list { flex-direction: row; gap: 8px; }
 	.pa-today-item { flex: 1; min-width: 0; }
@@ -1854,12 +1856,14 @@ onBeforeUnmount(() => {
 }
 @media (min-width: 1100px) {
 	.pa-hero-row { grid-template-columns: minmax(0, 1fr) 268px; gap: 18px; }
-	.pa-hero { height: 256px; }
-	.pa-today-card { height: 256px; }
+	.pa-hero { --hero-cover-w: 150px; height: 280px; }
+	.pa-today-card { height: 280px; }
 }
 @media (min-width: 1280px) {
 	.pa-manga-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+	.pa-hero { --hero-cover-w: clamp(160px, 11.5vw, 176px); height: clamp(300px, 21.5vw, 330px); }
+	.pa-today-card { height: clamp(300px, 21.5vw, 330px); }
 }
 @media (min-width: 1440px) {
 	.pa-manga-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 14px; }
@@ -1870,16 +1874,9 @@ onBeforeUnmount(() => {
 	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
 
-@media (max-width: 1180px) {
-	.pa-hero-content { left: 58px; width: min(52%, calc(100% - 58px - var(--hero-cover-w) - 108px)); }
-	.pa-hero-cover-card { right: 24px; }
-	.pa-hero-arrow.is-prev { left: 12px; }
-	.pa-hero-arrow.is-next { right: calc(24px + var(--hero-cover-w) + 12px); }
-}
-
 @media (max-width: 767px) {
 	.sa-home { gap: 16px; }
-	.pa-hero { --hero-cover-w: 74px; height: clamp(204px, 55vw, 228px); border-radius: 18px; }
+	.pa-hero { --hero-cover-w: 78px; height: clamp(200px, 54vw, 220px); border-radius: 18px; }
 	.pa-hero-content {
 		left: 14px;
 		right: calc(var(--hero-cover-w) + 24px);
@@ -1957,7 +1954,7 @@ onBeforeUnmount(() => {
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
-	.pa-hero { height: 196px; }
+	.pa-hero { --hero-cover-w: 100px; height: 196px; }
 	.pa-hero-content { left: 16px; right: 104px; top: 10px; bottom: 28px; width: auto; transform: none; justify-content: center; gap: 4px; }
 	.pa-hero-content h1 { font-size: 19px; }
 	.pa-hero-arrow { display: none; }

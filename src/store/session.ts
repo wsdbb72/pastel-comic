@@ -102,9 +102,11 @@ export const useSessionStore = defineStore('session', {
 			syncLegacyUserInfo(profile)
 		},
 
-		start(payload: LoginSessionPayload) {
+		start(payload: LoginSessionPayload, options: { remember?: boolean } = {}) {
 			const serverKey = String(payload.serverKey || this.serverKey || '')
 			if (serverKey) setServerKey(serverKey)
+			// 勾选「记住登录状态」保持 365 天持久化；取消勾选写入会话级 cookie（关闭浏览器失效）
+			const cookieDays = options.remember === false ? 0 : 365
 
 			const profile: SessionProfile = {
 				userId: Number(payload.userId) || 0,
@@ -114,12 +116,12 @@ export const useSessionStore = defineStore('session', {
 			}
 
 			// 兼容旧主题；新版主题只从 session store 读取这些资料。
-			writeScopedCookie(COOKIE_KEYS.userId, String(profile.userId || ''), serverKey)
-			writeScopedCookie(COOKIE_KEYS.userName, profile.userName, serverKey)
-			writeScopedCookie(COOKIE_KEYS.header, profile.header, serverKey)
-			writeScopedCookie(COOKIE_KEYS.avatarPath, profile.avatarPath, serverKey)
-			if (payload.token) Cookies.setToken(payload.token)
-			if (payload.userRole) Cookies.setRole(payload.userRole)
+			writeScopedCookie(COOKIE_KEYS.userId, String(profile.userId || ''), serverKey, cookieDays)
+			writeScopedCookie(COOKIE_KEYS.userName, profile.userName, serverKey, cookieDays)
+			writeScopedCookie(COOKIE_KEYS.header, profile.header, serverKey, cookieDays)
+			writeScopedCookie(COOKIE_KEYS.avatarPath, profile.avatarPath, serverKey, cookieDays)
+			if (payload.token) Cookies.setToken(payload.token, cookieDays)
+			if (payload.userRole) Cookies.setRole(payload.userRole, cookieDays)
 
 			localStorageCache.setJson(profileStorageKey(serverKey), profile)
 			this.$patch({

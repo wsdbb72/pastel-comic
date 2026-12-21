@@ -451,6 +451,8 @@ async function main() {
         const chips = [...(active?.querySelectorAll('.pa-hero-chip') || [])].map(el => el.textContent.trim()).filter(Boolean)
         const coverCard = active?.querySelector('.pa-hero-cover-card')
         const coverRect = coverCard?.getBoundingClientRect()
+        const prevArrowRect = document.querySelector('.pa-hero-arrow.is-prev')?.getBoundingClientRect()
+        const nextArrowRect = document.querySelector('.pa-hero-arrow.is-next')?.getBoundingClientRect()
         const coverInner = coverCard?.querySelector('.t-cover')
         const coverImg = coverCard?.querySelector('img.pa-hero-cover-img')
         const brandSub = document.querySelector('.sa-sidebar .sa-logo-text small')?.textContent.trim()
@@ -471,7 +473,9 @@ async function main() {
         })
         const columns = new Set(cards.filter(c => c.top === cards[0]?.top).map(c => Math.round(c.left))).size
         return {
-          heroHeight: h?.height, radius: style?.borderRadius, title, chips, columns,
+          heroHeight: h?.height, heroLeft: h?.left, heroRight: h?.right, radius: style?.borderRadius, title, chips, columns,
+          prevArrow: prevArrowRect ? { left: prevArrowRect.left, right: prevArrowRect.right, top: prevArrowRect.top, bottom: prevArrowRect.bottom } : null,
+          nextArrow: nextArrowRect ? { left: nextArrowRect.left, right: nextArrowRect.right, top: nextArrowRect.top, bottom: nextArrowRect.bottom } : null,
           cards: document.querySelectorAll('.pa-manga-grid .pa-manga-card').length,
           dots: document.querySelectorAll('.pa-hero-dots button').length,
           dotsBackdrop: document.querySelector('.pa-hero-dots') ? (getComputedStyle(document.querySelector('.pa-hero-dots')).backdropFilter || '') : '',
@@ -481,6 +485,8 @@ async function main() {
           cover: coverRect ? {
             w: coverRect.width,
             h: coverRect.height,
+            left: coverRect.left,
+            right: coverRect.right,
             hasCover: Boolean(coverInner),
             coverImgLoaded: Boolean(coverImg && coverImg.complete && coverImg.naturalWidth > 0),
           } : null,
@@ -518,11 +524,22 @@ async function main() {
       else if (width >= 1280) assert.ok(report.columns >= 4, `${label}: expected 4-5 columns, got ${report.columns}`)
       else if (width >= 768) assert.ok(report.columns >= 3, `${label}: expected 3-4 columns, got ${report.columns}`)
       else assert.equal(report.columns, 2, `${label}: expected two columns on mobile, got ${report.columns}`)
-      if (width >= 768) {
-        assert.ok(report.heroHeight >= 240 && report.heroHeight <= 280, `${label}: desktop hero height ${report.heroHeight}`)
-        assert.ok(report.radius === '20px' || report.radius === '22px', `${label}: desktop hero radius ${report.radius}`)
+      if (width >= 1280) {
+        assert.ok(report.heroHeight >= 295 && report.heroHeight <= 335, `${label}: desktop hero height ${report.heroHeight}`)
+      } else if (width >= 768) {
+        assert.ok(report.heroHeight >= 230 && report.heroHeight <= 290, `${label}: tablet hero height ${report.heroHeight}`)
       } else {
-        assert.ok(report.heroHeight >= 180 && report.heroHeight <= 225, `${label}: mobile hero height ${report.heroHeight}`)
+        assert.ok(report.heroHeight >= 195 && report.heroHeight <= 225, `${label}: mobile hero height ${report.heroHeight}`)
+      }
+      if (width >= 768) {
+        assert.ok(report.radius === '20px' || report.radius === '22px', `${label}: desktop hero radius ${report.radius}`)
+        assert.ok(report.prevArrow && report.nextArrow, `${label}: hero arrows missing`)
+        // 翻页键位于 Banner 左右边缘对称居中，且右箭头在封面右侧、不重叠
+        assert.ok(report.prevArrow.left - report.heroLeft <= 24, `${label}: prev arrow not at hero left edge (${report.prevArrow.left - report.heroLeft})`)
+        assert.ok(report.heroRight - report.nextArrow.right <= 24, `${label}: next arrow not at hero right edge (${report.heroRight - report.nextArrow.right})`)
+        assert.ok(report.nextArrow.left > report.cover.right + 8, `${label}: next arrow should be right of cover (arrow ${report.nextArrow.left} vs cover ${report.cover.right})`)
+        assert.ok(Math.abs((report.prevArrow.top + report.prevArrow.bottom) / 2 - (report.nextArrow.top + report.nextArrow.bottom) / 2) <= 2, `${label}: hero arrows not vertically aligned`)
+      } else {
         assert.ok(report.radius === '16px' || report.radius === '18px' || report.radius === '20px', `${label}: mobile hero radius ${report.radius}`)
       }
       assert.ok(report.cards > 0, `${label}: no manga cards rendered`)
@@ -638,6 +655,17 @@ async function main() {
       })`)
       for (const ratio of coverRatios) assert.ok(ratio >= 0.62 && ratio <= 1.05, `${label}: cover ratio ${ratio}`)
       if (mobile) await mobileNavAudit(label + ' home')
+      // 截图前重置窗口与所有滚动容器，确保首屏包含顶部 Header 与 Hero Banner
+      await evaluate(`(() => {
+        window.scrollTo(0, 0)
+        const scrollers = new Set([document.scrollingElement, document.documentElement, document.body])
+        document.querySelectorAll('*').forEach((el) => {
+          if (el && el.scrollTop > 0) scrollers.add(el)
+        })
+        scrollers.forEach((el) => { if (el) el.scrollTop = 0 })
+        return true
+      })()`)
+      await delay(120)
       if (width === 1440 && height === 900 && themeMode === 'light') await captureScreenshot('desktop-1440-home-light.png')
       if (width === 1440 && height === 900 && themeMode === 'dark') await captureScreenshot('desktop-1440-home-dark.png')
       if (width === 390 && height === 844 && themeMode === 'light') await captureScreenshot('mobile-390-home-light.png')
@@ -706,8 +734,9 @@ async function main() {
         const loginInfo = await evaluate(`(() => {
           const card = document.querySelector('.ta-login-card')
           const cs = getComputedStyle(card)
-          const blobs = [...document.querySelectorAll('.ta-aurora-blob')]
+          const blobs = [...document.querySelectorAll('.ta-aurora-orb')]
           const toggle = document.querySelector('.ta-login-theme')
+          const bgLayer = document.querySelector('.ta-login-bg-image')
           return {
             href: document.querySelector('.ta-apk-box a')?.getAttribute('href'),
             logo: Boolean(document.querySelector('.ta-login-logo img[src*="brand-logo"]')),
@@ -718,6 +747,9 @@ async function main() {
             blobs: blobs.length,
             blobAnimation: blobs[0] ? getComputedStyle(blobs[0]).animationName : '',
             toggleBackdrop: toggle ? (getComputedStyle(toggle).backdropFilter || getComputedStyle(toggle).webkitBackdropFilter || '') : '',
+            bgImage: bgLayer ? getComputedStyle(bgLayer).backgroundImage : '',
+            rememberChecked: Boolean(document.querySelector('.ta-remember input:checked')),
+            eyeToggle: Boolean(document.querySelector('.ta-eye-toggle')),
           }
         })()`)
         assert.equal(loginInfo.href, 'https://github.com/wsdbb72/pastel-comic-client/', `${label}: download link changed`)
@@ -727,26 +759,38 @@ async function main() {
         assert.equal(loginInfo.radius, '24px', `${label}: login card radius ${loginInfo.radius}`)
         assert.ok(loginInfo.backdrop.includes('blur(28px)'), `${label}: login card backdrop-filter ${loginInfo.backdrop}`)
         assert.ok(loginInfo.backdrop.includes('saturate('), `${label}: login card saturation ${loginInfo.backdrop}`)
-        assert.ok(loginInfo.blobs >= 4, `${label}: login aurora blobs missing`)
+        assert.ok(loginInfo.blobs >= 4, `${label}: login aurora orbs missing`)
         assert.ok(loginInfo.blobAnimation.includes('ta-aurora-drift'), `${label}: login aurora animation missing (${loginInfo.blobAnimation})`)
         assert.ok(loginInfo.toggleBackdrop.includes('blur('), `${label}: login theme toggle glass missing`)
+        assert.ok(loginInfo.bgImage.includes('login-bg-light'), `${label}: login light background missing (${loginInfo.bgImage})`)
+        assert.equal(loginInfo.rememberChecked, true, `${label}: remember login not checked by default`)
+        assert.equal(loginInfo.eyeToggle, true, `${label}: password visibility toggle missing`)
         if (width === 1440) await captureScreenshot('desktop-1440-login-light.png')
+        else if (width === 390) await captureScreenshot('mobile-390-login-light.png')
         // 登录页主题切换
         await evaluate(`document.querySelector('.ta-login-theme')?.click()`)
         await eventually(() => evaluate(`document.querySelector('.ta-login')?.classList.contains('sa-dark')`), `${label}: login theme toggle failed`)
         await overflowAudit(label + ' login dark')
-        if (width === 1440) {
-          await captureScreenshot('desktop-1440-login-dark.png')
+        if (width === 1440 || width === 390) {
+          if (width === 1440) await captureScreenshot('desktop-1440-login-dark.png')
+          else await captureScreenshot('mobile-390-login-dark.png')
           const darkLogin = await evaluate(`(() => {
             const root = document.querySelector('.ta-login')
             const card = document.querySelector('.ta-login-card')
+            const bgLayer = document.querySelector('.ta-login-bg-image')
+            const pickBg = (el) => {
+              const cs = getComputedStyle(el)
+              return cs.backgroundImage && cs.backgroundImage !== 'none' ? cs.backgroundImage : cs.backgroundColor
+            }
             return {
-              cardBg: getComputedStyle(card).backgroundImage || getComputedStyle(card).backgroundColor,
-              rootBg: getComputedStyle(root).backgroundImage || getComputedStyle(root).backgroundColor,
+              cardBg: pickBg(card),
+              rootBg: pickBg(root),
+              bgImage: bgLayer ? getComputedStyle(bgLayer).backgroundImage : '',
             }
           })()`)
           assert.ok(darkLogin.cardBg && darkLogin.cardBg !== 'none', `${label}: dark login card background missing`)
           assert.ok(darkLogin.rootBg && darkLogin.rootBg !== 'none', `${label}: dark login background missing`)
+          assert.ok(darkLogin.bgImage.includes('login-bg-dark'), `${label}: login dark background missing (${darkLogin.bgImage})`)
         }
         await evaluate(`document.querySelector('.ta-login-theme')?.click()`)
         await delay(120)

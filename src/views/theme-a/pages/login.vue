@@ -1,101 +1,134 @@
+<!-- 替换 src/assets/login-bg-light.jpg / src/assets/login-bg-dark.jpg 即可更换登录页主视觉插画 -->
 <template>
   <div class="ta-login" :class="{ 'sa-dark': isDark }">
-    <!-- 全屏流动极光环境光 + 柔和景深光斑 -->
+    <!-- 全屏单画布背景：独立插画 + 极光光斑 + 轻微樱花花瓣 + 轻柔对比遮罩 -->
     <div class="ta-login-bg" aria-hidden="true">
+      <div class="ta-login-bg-image"></div>
       <div class="ta-aurora">
-        <span class="ta-aurora-blob ta-aurora-blob--1"></span>
-        <span class="ta-aurora-blob ta-aurora-blob--2"></span>
-        <span class="ta-aurora-blob ta-aurora-blob--3"></span>
-        <span class="ta-aurora-blob ta-aurora-blob--4"></span>
+        <span class="ta-aurora-orb ta-aurora-orb--1"></span>
+        <span class="ta-aurora-orb ta-aurora-orb--2"></span>
+        <span class="ta-aurora-orb ta-aurora-orb--3"></span>
+        <span class="ta-aurora-orb ta-aurora-orb--4"></span>
       </div>
-      <span class="ta-bokeh ta-bokeh--1"></span>
-      <span class="ta-bokeh ta-bokeh--2"></span>
-      <span class="ta-bokeh ta-bokeh--3"></span>
-      <span class="ta-bokeh ta-bokeh--4"></span>
-      <span class="ta-bokeh ta-bokeh--5"></span>
-      <span class="ta-bg-grid"></span>
+      <div class="ta-sakura">
+        <span class="ta-petal"></span>
+        <span class="ta-petal"></span>
+        <span class="ta-petal"></span>
+        <span class="ta-petal"></span>
+        <span class="ta-petal"></span>
+        <span class="ta-petal"></span>
+        <span class="ta-petal"></span>
+        <span class="ta-petal"></span>
+      </div>
+      <div class="ta-login-scrim"></div>
     </div>
 
-    <button
-      type="button"
-      class="ta-login-theme"
-      :title="isDark ? '切换到浅色模式' : '切换到深色模式'"
-      :aria-label="isDark ? '切换到浅色模式' : '切换到深色模式'"
-      @click="toggleLoginTheme"
-    >
-      <PastelIcon :name="isDark ? 'sun' : 'moon'" :size="16" />
-      <span>{{ isDark ? '浅色' : '深色' }}</span>
-    </button>
+    <!-- 右上主题切换（品牌组居中于左侧展示区） -->
+    <header class="ta-login-top">
+      <button
+        type="button"
+        class="ta-login-theme"
+        :title="isDark ? '切换到浅色模式' : '切换到深色模式'"
+        :aria-label="isDark ? '切换到浅色模式' : '切换到深色模式'"
+        @click="toggleLoginTheme"
+      >
+        <PastelIcon :name="isDark ? 'sun' : 'moon'" :size="18" />
+      </button>
+    </header>
 
-    <div class="ta-login-shell">
-      <section class="ta-login-showcase" aria-hidden="true">
-        <div class="ta-showcase-stars" aria-hidden="true">
-          <span></span><span></span><span></span><span></span>
-          <span></span><span></span><span></span><span></span>
-        </div>
-        <div class="ta-showcase-copy">
-          <span class="ta-showcase-eyebrow"><PastelIcon name="sparkles" :size="13" /> Pastel Comic</span>
-          <h1>漫画，让生活更有趣</h1>
-          <p>发现喜欢的故事，收藏每一份精彩。<br />跨端同步你的阅读进度。</p>
-        </div>
-      </section>
-
-      <div class="ta-login-card">
+    <main class="ta-login-stage">
+      <!-- 左侧 60%：品牌组居中通透浮于插画上，无外框卡片 -->
+      <section class="ta-login-left">
         <div class="ta-login-logo">
-          <img src="@/assets/brand-logo.png" alt="宇宙漫画" class="ta-logo-img" />
+          <span class="ta-logo-glass">
+            <img src="@/assets/brand-logo.png" alt="宇宙漫画" class="ta-logo-img" />
+          </span>
           <div class="ta-login-brand">
             <div class="ta-logo-text">宇宙漫画</div>
             <span class="ta-logo-sub">Pastel Comic</span>
           </div>
         </div>
-        <h2>欢迎回来</h2>
-        <p class="ta-login-sub">登录你的账号，继续阅读旅程</p>
-        <form @submit.prevent="doLogin">
-          <div class="ta-form-group">
-            <label for="ta-login-username">用户名</label>
-            <div class="ta-input-wrap">
-              <span class="ta-input-icon" aria-hidden="true"><PastelIcon name="user" :size="16" /></span>
-              <input
-                id="ta-login-username"
-                v-model="username"
-                type="text"
-                placeholder="请输入用户名"
-                autocomplete="username"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                enterkeyhint="next"
-              />
-            </div>
+      </section>
+
+      <!-- 右侧 40%：垂直居中毛玻璃登录卡片 -->
+      <section class="ta-login-right">
+        <div class="ta-login-card">
+          <div class="ta-login-heading">
+            <h2><PastelIcon name="sparkles" :size="18" /> 欢迎回来</h2>
+            <p class="ta-login-sub">登录后即可畅享海量漫画资源</p>
           </div>
-          <div class="ta-form-group">
-            <label for="ta-login-password">密码</label>
-            <div class="ta-input-wrap">
-              <span class="ta-input-icon" aria-hidden="true"><PastelIcon name="shield" :size="16" /></span>
-              <input
-                id="ta-login-password"
-                v-model="password"
-                type="password"
-                placeholder="请输入密码"
-                autocomplete="current-password"
-                enterkeyhint="go"
-              />
+
+          <form @submit.prevent="doLogin">
+            <div class="ta-form-group">
+              <label for="ta-login-username" class="ta-label">用户名</label>
+              <div class="ta-input-wrap">
+                <span class="ta-input-icon" aria-hidden="true"><PastelIcon name="user" :size="17" /></span>
+                <input
+                  id="ta-login-username"
+                  v-model="username"
+                  type="text"
+                  placeholder="请输入用户名"
+                  autocomplete="username"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  spellcheck="false"
+                  enterkeyhint="next"
+                />
+              </div>
             </div>
-          </div>
-          <button class="ta-btn-login" type="submit" :disabled="loading">
-            <span v-if="loading" class="ta-btn-spinner"></span>
-            <span>{{ loading ? '登录中…' : '登录' }}</span>
-          </button>
-        </form>
-        <p v-if="error" class="ta-error" role="alert">{{ error }}</p>
-        <div class="ta-login-divider"><span>客户端</span></div>
-        <p class="ta-apk-box">
-          <a href="https://github.com/wsdbb72/pastel-comic-client/" target="_blank" rel="noopener noreferrer" @click.prevent="openDownloadPage">
-            <PastelIcon name="download" :size="15" />下载应用
-          </a>
-        </p>
-      </div>
-    </div>
+
+            <div class="ta-form-group">
+              <label for="ta-login-password" class="ta-label">密码</label>
+              <div class="ta-input-wrap">
+                <span class="ta-input-icon" aria-hidden="true"><PastelIcon name="lock" :size="17" /></span>
+                <input
+                  id="ta-login-password"
+                  v-model="password"
+                  :type="showPassword ? 'text' : 'password'"
+                  class="ta-input-password"
+                  placeholder="请输入密码"
+                  autocomplete="current-password"
+                  enterkeyhint="go"
+                />
+                <button
+                  type="button"
+                  class="ta-eye-toggle"
+                  :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                  :title="showPassword ? '隐藏密码' : '显示密码'"
+                  :aria-pressed="showPassword"
+                  @click="showPassword = !showPassword"
+                >
+                  <PastelIcon :name="showPassword ? 'eye-off' : 'eye'" :size="18" />
+                </button>
+              </div>
+            </div>
+
+            <label class="ta-remember">
+              <input v-model="remember" type="checkbox" />
+              <span>记住登录状态</span>
+            </label>
+
+            <button class="ta-btn-login" type="submit" :disabled="loading">
+              <span v-if="loading" class="ta-btn-spinner"></span>
+              <span>{{ loading ? '登录中…' : '登录' }}</span>
+              <PastelIcon v-if="!loading" name="chevron-right" :size="18" />
+            </button>
+          </form>
+
+          <p v-if="error" class="ta-error" role="alert">
+            <PastelIcon name="alert-triangle" :size="15" />
+            <span>{{ error }}</span>
+          </p>
+
+          <div class="ta-login-divider"><span>客户端</span></div>
+          <p class="ta-apk-box">
+            <a href="https://github.com/wsdbb72/pastel-comic-client/" target="_blank" rel="noopener noreferrer" @click.prevent="openDownloadPage">
+              <PastelIcon name="download" :size="15" />下载应用
+            </a>
+          </p>
+        </div>
+      </section>
+    </main>
   </div>
 </template>
 
@@ -113,6 +146,8 @@ const DOWNLOAD_URL = 'https://github.com/wsdbb72/pastel-comic-client/'
 const router = useRouter()
 const username = ref('')
 const password = ref('')
+const showPassword = ref(false)
+const remember = ref(true)
 const error = ref('')
 const loading = ref(false)
 const session = useSessionStore()
@@ -156,7 +191,7 @@ async function doLogin() {
   try {
     const res = await loginApi.login({ userName, passWord: password.value })
     if (res?.token && res?.serverKey) {
-      session.start(res)
+      session.start(res, { remember: remember.value })
       await router.push('/')
     } else {
       error.value = res && res.token === undefined ? '用户名或密码错误' : '登录失败，请重试'
@@ -199,332 +234,301 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .ta-login {
+  /* 替换 src/assets/login-bg-light.jpg / src/assets/login-bg-dark.jpg 即可更换登录页主视觉插画 */
+  --login-bg-image: url('../../../assets/login-bg-light.jpg');
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  width: 100%;
   min-height: 100vh;
   min-height: 100dvh;
-  padding: max(20px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
-  box-sizing: border-box;
-  overflow: hidden;
-  background-color: var(--pastel-bg, #F6F5FC);
-  background-image: var(--shell-bg-image);
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
+  overflow-x: hidden;
+  background-color: #f6f5fc;
   font-family: var(--pastel-font);
   color: var(--pastel-text, #252840);
 }
 .ta-login.sa-dark {
+  --login-bg-image: url('../../../assets/login-bg-dark.jpg');
   background-color: #171827;
-  color: #F0F0FA;
+  color: #f0f0fa;
 }
 
-/* ---- 背景：轻柔景深光斑（叠加在樱花/夜樱全屏插画之上） ---- */
-.ta-login-bg { position: absolute; inset: 0; pointer-events: none; overflow: hidden; opacity: 0.24; }
-.ta-login.sa-dark .ta-login-bg { opacity: 0.32; }
+/* ---- 全屏背景层 ---- */
+.ta-login-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ta-login-bg-image {
+  position: absolute;
+  inset: 0;
+  background-image: var(--login-bg-image);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+/* 极光光斑：克制通透，不遮挡插画主体 */
 .ta-aurora { position: absolute; inset: -8%; }
-.ta-aurora-blob {
+.ta-aurora-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(92px);
-  opacity: 0.62;
+  filter: blur(96px);
+  opacity: 0.34;
   will-change: transform;
   transform: translate3d(0, 0, 0);
-  animation: ta-aurora-drift 24s ease-in-out infinite alternate;
+  animation: ta-aurora-drift 26s ease-in-out infinite alternate;
 }
-.ta-aurora-blob--1 {
-  width: 46vmax; height: 46vmax; top: -18vmax; left: -12vmax;
-  background: radial-gradient(circle at 42% 42%, rgba(102, 137, 245, 0.55), transparent 68%);
+.ta-aurora-orb--1 {
+  width: 44vmax; height: 44vmax; top: -18vmax; left: -12vmax;
+  background: radial-gradient(circle at 42% 42%, rgba(102, 137, 245, 0.52), transparent 68%);
 }
-.ta-aurora-blob--2 {
-  width: 42vmax; height: 42vmax; right: -16vmax; bottom: -16vmax;
-  background: radial-gradient(circle at 48% 48%, rgba(167, 139, 250, 0.50), transparent 68%);
-  animation-duration: 30s; animation-delay: -8s;
+.ta-aurora-orb--2 {
+  width: 40vmax; height: 40vmax; right: -15vmax; bottom: -16vmax;
+  background: radial-gradient(circle at 48% 48%, rgba(167, 139, 250, 0.46), transparent 68%);
+  animation-duration: 32s; animation-delay: -8s;
 }
-.ta-aurora-blob--3 {
-  width: 34vmax; height: 34vmax; top: 10%; right: 24%;
-  background: radial-gradient(circle at 50% 50%, rgba(242, 139, 184, 0.42), transparent 68%);
-  animation-duration: 34s; animation-delay: -14s;
+.ta-aurora-orb--3 {
+  width: 32vmax; height: 32vmax; top: 8%; right: 22%;
+  background: radial-gradient(circle at 50% 50%, rgba(242, 139, 184, 0.36), transparent 68%);
+  animation-duration: 36s; animation-delay: -14s;
 }
-.ta-aurora-blob--4 {
-  width: 36vmax; height: 36vmax; left: 16%; bottom: -18%;
-  background: radial-gradient(circle at 50% 50%, rgba(125, 211, 252, 0.42), transparent 68%);
-  animation-duration: 28s; animation-delay: -19s;
+.ta-aurora-orb--4 {
+  width: 34vmax; height: 34vmax; left: 14%; bottom: -18%;
+  background: radial-gradient(circle at 50% 50%, rgba(125, 211, 252, 0.36), transparent 68%);
+  animation-duration: 30s; animation-delay: -19s;
 }
 @keyframes ta-aurora-drift {
   0% { transform: translate3d(0, 0, 0) scale(1); }
   50% { transform: translate3d(5vmax, 3vmax, 0) scale(1.08); }
   100% { transform: translate3d(-4vmax, 5vmax, 0) scale(0.96); }
 }
-.ta-login.sa-dark .ta-aurora-blob { opacity: 0.42; filter: blur(104px); }
-.ta-login.sa-dark .ta-aurora-blob--1 { background: radial-gradient(circle at 42% 42%, rgba(102, 137, 245, 0.62), transparent 68%); }
-.ta-login.sa-dark .ta-aurora-blob--2 { background: radial-gradient(circle at 48% 48%, rgba(167, 139, 250, 0.58), transparent 68%); }
-.ta-login.sa-dark .ta-aurora-blob--3 { background: radial-gradient(circle at 50% 50%, rgba(242, 139, 184, 0.40), transparent 68%); }
-.ta-login.sa-dark .ta-aurora-blob--4 { background: radial-gradient(circle at 50% 50%, rgba(125, 211, 252, 0.42), transparent 68%); }
+.ta-login.sa-dark .ta-aurora-orb { opacity: 0.4; filter: blur(108px); }
 
-.ta-bokeh {
+/* 极轻微樱花花瓣飘落 */
+.ta-sakura { position: absolute; inset: 0; overflow: hidden; }
+.ta-petal {
   position: absolute;
-  border-radius: 50%;
-  filter: blur(2px);
-  opacity: 0.5;
-  background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.12) 62%, transparent 72%);
-  box-shadow: 0 0 28px rgba(255, 255, 255, 0.45);
-  animation: ta-bokeh-float 9s ease-in-out infinite alternate;
+  top: -8vh;
+  width: 10px;
+  height: 10px;
+  border-radius: 12px 0 12px 0;
+  background: linear-gradient(135deg, rgba(255, 214, 230, 0.92), rgba(255, 168, 205, 0.78));
+  box-shadow: 0 0 8px rgba(255, 190, 218, 0.35);
+  opacity: 0;
+  will-change: transform;
+  animation: ta-petal-fall 17s linear infinite;
 }
-.ta-bokeh--1 { width: 84px; height: 84px; top: 12%; left: 16%; animation-delay: -1s; }
-.ta-bokeh--2 { width: 46px; height: 46px; top: 28%; right: 18%; animation-delay: -3s; }
-.ta-bokeh--3 { width: 112px; height: 112px; bottom: 10%; left: 28%; opacity: 0.34; animation-delay: -5s; }
-.ta-bokeh--4 { width: 60px; height: 60px; bottom: 22%; right: 12%; opacity: 0.42; animation-delay: -2s; }
-.ta-bokeh--5 { width: 34px; height: 34px; top: 46%; left: 48%; opacity: 0.38; animation-delay: -6s; }
-.ta-login.sa-dark .ta-bokeh { opacity: 0.18; box-shadow: 0 0 28px rgba(140, 160, 255, 0.28); }
-@keyframes ta-bokeh-float {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(14px, -18px, 0) scale(1.08); }
+.ta-petal:nth-child(1) { left: 8%; animation-delay: -1s; animation-duration: 15s; }
+.ta-petal:nth-child(2) { left: 19%; width: 8px; height: 8px; animation-delay: -6s; animation-duration: 19s; }
+.ta-petal:nth-child(3) { left: 31%; animation-delay: -11s; animation-duration: 17s; }
+.ta-petal:nth-child(4) { left: 44%; width: 7px; height: 7px; animation-delay: -3s; animation-duration: 21s; }
+.ta-petal:nth-child(5) { left: 57%; animation-delay: -9s; animation-duration: 16s; }
+.ta-petal:nth-child(6) { left: 69%; width: 9px; height: 9px; animation-delay: -13s; animation-duration: 20s; }
+.ta-petal:nth-child(7) { left: 81%; animation-delay: -5s; animation-duration: 18s; }
+.ta-petal:nth-child(8) { left: 93%; width: 8px; height: 8px; animation-delay: -15s; animation-duration: 22s; }
+@keyframes ta-petal-fall {
+  0% { transform: translate3d(0, -8vh, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: 0.5; }
+  85% { opacity: 0.32; }
+  100% { transform: translate3d(8vw, 110vh, 0) rotate(240deg); opacity: 0; }
 }
-.ta-bg-grid {
-  position: absolute; inset: 0;
-  background-image: radial-gradient(color-mix(in srgb, var(--pastel-text-3, #A0A4B8) 22%, transparent) 1px, transparent 1px);
-  background-size: 28px 28px;
-  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.5), transparent 76%);
-  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.5), transparent 76%);
-  opacity: 0.55;
+.ta-login.sa-dark .ta-petal {
+  background: linear-gradient(135deg, rgba(226, 214, 255, 0.78), rgba(190, 170, 248, 0.62));
+  box-shadow: 0 0 8px rgba(176, 160, 255, 0.32);
 }
 
-/* ---- 主题切换玻璃胶囊 ---- */
-.ta-login-theme {
+/* 非常轻柔的左/右对比度渐隐遮罩 */
+.ta-login-scrim {
   position: absolute;
-  top: max(18px, env(safe-area-inset-top, 0px));
-  right: max(18px, env(safe-area-inset-right, 0px));
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(244, 247, 255, 0.20) 0%, rgba(244, 247, 255, 0.05) 26%, transparent 48%, transparent 56%, rgba(244, 247, 255, 0.10) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, transparent 20%, transparent 68%, rgba(44, 48, 118, 0.18) 100%);
+}
+.ta-login.sa-dark .ta-login-scrim {
+  background:
+    linear-gradient(90deg, rgba(12, 14, 36, 0.24) 0%, rgba(12, 14, 36, 0.06) 28%, transparent 48%, transparent 56%, rgba(12, 14, 36, 0.14) 100%),
+    linear-gradient(180deg, rgba(10, 12, 32, 0.20) 0%, transparent 22%, transparent 66%, rgba(8, 10, 28, 0.32) 100%);
+}
+
+/* ---- 右上主题切换 + 居中品牌组 ---- */
+.ta-login-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   z-index: 5;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 13px;
+  justify-content: flex-end;
+  padding: calc(env(safe-area-inset-top, 0px) + 24px) max(28px, env(safe-area-inset-right, 0px)) 0 max(32px, env(safe-area-inset-left, 0px));
+  pointer-events: none;
+}
+.ta-login-top > * { pointer-events: auto; }
+.ta-login-logo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  text-align: center;
+  min-width: 0;
+}
+.ta-logo-glass {
+  width: 92px;
+  height: 92px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 26px;
   border: 1px solid rgba(255, 255, 255, 0.62);
-  border-radius: 999px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.68), rgba(255, 255, 255, 0.38));
+  background: rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 16px 40px rgba(62, 72, 164, 0.26),
+    0 4px 12px rgba(62, 72, 164, 0.16);
+}
+.ta-login.sa-dark .ta-logo-glass {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 16px 40px rgba(0, 0, 0, 0.36);
+}
+.ta-logo-img {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  display: block;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.ta-login-brand { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+.ta-logo-text {
+  font-size: clamp(38px, 3.6vw, 54px);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  color: #ffffff;
+  /* 亮云天空下以柔和深蓝紫投影保证清晰锐利 */
+  text-shadow:
+    0 3px 24px rgba(44, 42, 118, 0.58),
+    0 1px 6px rgba(40, 38, 104, 0.50),
+    0 0 2px rgba(32, 32, 90, 0.40);
+}
+.ta-logo-sub {
+  font-size: clamp(15px, 1.3vw, 19px);
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: rgba(255, 255, 255, 0.96);
+  text-shadow: 0 2px 14px rgba(44, 42, 118, 0.52), 0 1px 4px rgba(38, 36, 100, 0.42);
+}
+.ta-login.sa-dark .ta-logo-text {
+  color: #ffffff;
+  text-shadow:
+    0 0 20px rgba(186, 196, 255, 0.55),
+    0 2px 20px rgba(124, 106, 255, 0.36),
+    0 1px 3px rgba(0, 0, 0, 0.42);
+}
+.ta-login.sa-dark .ta-logo-sub {
+  color: #e8ebff;
+  text-shadow: 0 0 14px rgba(170, 184, 255, 0.42), 0 1px 4px rgba(0, 0, 0, 0.38);
+}
+
+.ta-login-theme {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  background: rgba(255, 255, 255, 0.42);
   backdrop-filter: blur(18px) saturate(165%);
   -webkit-backdrop-filter: blur(18px) saturate(165%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 8px 22px rgba(88, 96, 156, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 8px 22px rgba(60, 70, 160, 0.18);
   color: #3a4166;
-  font-size: 12px;
-  font-weight: 700;
   cursor: pointer;
   transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease;
 }
 .ta-login-theme:hover {
   transform: translateY(-1px);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.52));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86), 0 12px 26px rgba(102, 137, 245, 0.20);
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86), 0 12px 26px rgba(102, 137, 245, 0.22);
 }
 .ta-login-theme:active { transform: scale(0.96); }
 .ta-login.sa-dark .ta-login-theme {
-  border-color: rgba(255, 255, 255, 0.14);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.05));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 22px rgba(0, 0, 0, 0.28);
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 8px 22px rgba(0, 0, 0, 0.30);
   color: #e3e6ff;
 }
 
-.ta-login-shell {
+/* ---- 桌面端 60% / 40% 无边框分栏 ---- */
+.ta-login-stage {
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(330px, 408px);
-  width: min(1060px, 100%);
-  gap: 26px;
+  grid-template-columns: 60% 40%;
   align-items: stretch;
+  min-height: 100vh;
+  min-height: 100dvh;
+  box-sizing: border-box;
 }
-
-/* ---- 左侧品牌展示 ---- */
-.ta-login-showcase {
-  position: relative;
-  overflow: hidden;
-  min-height: 540px;
-  border-radius: 26px;
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.66),
-    inset 1px 0 0 rgba(255, 255, 255, 0.34),
-    0 24px 60px rgba(76, 84, 170, 0.20);
-  /* 纯净液态玻璃渐变卡片：不再重复铺底图，让全屏樱花蓝天五重塔成为唯一主背景 */
-  background-color: transparent;
-  background-image:
-    radial-gradient(circle at 82% 14%, rgba(167, 139, 250, 0.20), transparent 42%),
-    radial-gradient(circle at 16% 86%, rgba(102, 137, 245, 0.16), transparent 44%),
-    linear-gradient(138deg, rgba(255, 255, 255, 0.50) 0%, rgba(255, 255, 255, 0.22) 38%, rgba(233, 238, 255, 0.20) 68%, rgba(255, 236, 246, 0.18) 100%);
-  backdrop-filter: blur(26px) saturate(170%);
-  -webkit-backdrop-filter: blur(26px) saturate(170%);
-}
-.ta-login-showcase::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(118deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.12) 20%, transparent 42%),
-    radial-gradient(circle at 76% 90%, rgba(242, 139, 184, 0.14), transparent 38%),
-    linear-gradient(180deg, transparent 58%, rgba(102, 137, 245, 0.12) 100%);
-}
-.ta-showcase-stars {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  overflow: hidden;
-}
-.ta-showcase-stars::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image:
-    radial-gradient(circle, rgba(255, 255, 255, 0.80) 1px, transparent 1.7px),
-    radial-gradient(circle, rgba(255, 255, 255, 0.56) 1px, transparent 1.9px);
-  background-size: 96px 88px, 148px 132px;
-  background-position: 14px 22px, 52px 68px;
-  opacity: 0.55;
-}
-.ta-showcase-stars span {
-  position: absolute;
-  width: 9px;
-  height: 9px;
-  background: rgba(255, 255, 255, 0.92);
-  clip-path: polygon(50% 0%, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0% 50%, 39% 39%);
-  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.78));
-  opacity: 0.42;
-  animation: ta-star-twinkle 4.8s ease-in-out infinite alternate;
-}
-.ta-showcase-stars span:nth-child(1) { top: 12%; right: 16%; width: 11px; height: 11px; animation-delay: -0.6s; }
-.ta-showcase-stars span:nth-child(2) { top: 24%; right: 34%; width: 6px; height: 6px; animation-delay: -2.1s; }
-.ta-showcase-stars span:nth-child(3) { top: 46%; right: 12%; width: 8px; height: 8px; animation-delay: -3.4s; }
-.ta-showcase-stars span:nth-child(4) { top: 62%; right: 28%; width: 5px; height: 5px; animation-delay: -1.2s; }
-.ta-showcase-stars span:nth-child(5) { bottom: 12%; right: 10%; width: 12px; height: 12px; animation-delay: -2.8s; }
-.ta-showcase-stars span:nth-child(6) { bottom: 20%; left: 14%; width: 6px; height: 6px; animation-delay: -4.0s; }
-.ta-showcase-stars span:nth-child(7) { bottom: 34%; right: 40%; width: 7px; height: 7px; animation-delay: -1.7s; }
-.ta-showcase-stars span:nth-child(8) { top: 34%; left: 22%; width: 5px; height: 5px; animation-delay: -3.0s; }
-@keyframes ta-star-twinkle {
-  from { opacity: 0.24; transform: scale(0.86) rotate(0deg); }
-  to { opacity: 0.72; transform: scale(1.08) rotate(12deg); }
-}
-.ta-showcase-copy {
-  position: absolute;
-  z-index: 2;
-  left: 30px;
-  top: 30px;
-  max-width: 68%;
-  padding: 20px 22px;
-  border-radius: 22px;
-  border: 1px solid rgba(255, 255, 255, 0.62);
-  background: rgba(255, 255, 255, 0.42);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 14px 36px rgba(76, 84, 170, 0.16);
+.ta-login-left {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-.ta-showcase-eyebrow {
-  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  align-self: flex-start;
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.76), rgba(255, 255, 255, 0.44));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 4px 12px rgba(102, 137, 245, 0.12);
-  backdrop-filter: blur(12px) saturate(150%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
-  color: #5775ea;
-  font-size: 11px;
-  font-weight: 800;
-}
-.ta-showcase-copy h1 {
-  margin: 0;
-  font-size: clamp(25px, 3vw, 38px);
-  line-height: 1.2;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: #1d2242;
-}
-.ta-showcase-copy p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.65;
-  color: #414869;
+  justify-content: center;
+  text-align: center;
+  min-width: 0;
+  padding: 0 clamp(24px, 4vw, 64px);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  pointer-events: none;
 }
 
-/* 深色模式左侧插画板：深邃极光紫蓝底 + 高对比文案与层次 */
-.ta-login.sa-dark .ta-login-showcase {
-  border-color: rgba(255, 255, 255, 0.14);
-  background-color: transparent;
-  background-image:
-    radial-gradient(circle at 82% 14%, rgba(167, 139, 250, 0.20), transparent 44%),
-    radial-gradient(circle at 14% 86%, rgba(102, 137, 245, 0.16), transparent 46%),
-    linear-gradient(138deg, rgba(46, 50, 84, 0.48) 0%, rgba(25, 28, 52, 0.32) 44%, rgba(58, 40, 84, 0.32) 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 1px 0 0 rgba(255, 255, 255, 0.05),
-    0 24px 60px rgba(0, 0, 0, 0.40);
-}
-.ta-login.sa-dark .ta-login-showcase::after {
-  background:
-    radial-gradient(circle at 78% 16%, rgba(167, 139, 250, 0.16), transparent 46%),
-    linear-gradient(180deg, transparent 52%, rgba(12, 14, 34, 0.34) 100%);
-}
-.ta-login.sa-dark .ta-showcase-stars::before { opacity: 0.36; }
-.ta-login.sa-dark .ta-showcase-stars span {
-  background: rgba(226, 232, 255, 0.92);
-  filter: drop-shadow(0 0 8px rgba(183, 165, 255, 0.78));
-}
-.ta-login.sa-dark .ta-showcase-copy {
-  border-color: rgba(255, 255, 255, 0.14);
-  background: rgba(18, 22, 42, 0.46);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 14px 36px rgba(0, 0, 0, 0.28);
-}
-.ta-login.sa-dark .ta-showcase-eyebrow {
-  border-color: rgba(255, 255, 255, 0.20);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.06));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 12px rgba(0, 0, 0, 0.26);
-  color: #dbe3ff;
-}
-.ta-login.sa-dark .ta-showcase-copy h1 {
-  color: #f7f8ff;
-  text-shadow: 0 2px 18px rgba(10, 12, 30, 0.62);
-}
-.ta-login.sa-dark .ta-showcase-copy p {
-  color: #d3d9f4;
-  text-shadow: 0 1px 8px rgba(10, 12, 30, 0.45);
+.ta-login-right {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: calc(env(safe-area-inset-top, 0px) + 96px) clamp(24px, 4vw, 64px) max(40px, calc(env(safe-area-inset-bottom, 0px) + 24px)) 8px;
+  box-sizing: border-box;
 }
 
-/* ---- 登录卡片：核心 Liquid Glass ---- */
+/* ---- 毛玻璃登录卡片 ---- */
 .ta-login-card {
   position: relative;
-  z-index: 1;
   width: 100%;
+  max-width: 390px;
   box-sizing: border-box;
-  padding: 34px 32px 28px;
+  padding: 32px 30px 26px;
   border-radius: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  background: rgba(255, 255, 255, 0.68);
-  backdrop-filter: blur(28px) saturate(170%);
-  -webkit-backdrop-filter: blur(28px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.82), inset 1px 0 0 rgba(255, 255, 255, 0.48), inset 0 -1px 0 rgba(167, 139, 250, 0.12),
-    0 26px 64px rgba(84, 92, 170, 0.20),
-    0 8px 20px rgba(102, 137, 245, 0.10);
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 1px 0 0 rgba(255, 255, 255, 0.4),
+    0 26px 64px rgba(84, 88, 150, 0.22),
+    0 8px 22px rgba(102, 137, 245, 0.12);
   display: flex;
   flex-direction: column;
-  justify-content: center;
   animation: ta-login-rise 540ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
 }
 .ta-login.sa-dark .ta-login-card {
   border-color: rgba(255, 255, 255, 0.14);
-  background: rgba(24, 28, 50, 0.68);
+  background: rgba(27, 30, 54, 0.62);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 1px 0 0 rgba(255, 255, 255, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
     0 26px 64px rgba(0, 0, 0, 0.42),
     0 8px 20px rgba(0, 0, 0, 0.22);
 }
@@ -535,9 +539,12 @@ onBeforeUnmount(() => {
   border-radius: inherit;
   pointer-events: none;
   background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.10) 20%, transparent 38%),
-    radial-gradient(circle at 88% 6%, rgba(167, 139, 250, 0.16), transparent 34%);
+    linear-gradient(135deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0.08) 20%, transparent 38%),
+    radial-gradient(circle at 88% 6%, rgba(167, 139, 250, 0.14), transparent 34%);
   opacity: 0.8;
+}
+.ta-login.sa-dark .ta-login-card::before {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, transparent 34%);
 }
 .ta-login-card > * { position: relative; z-index: 1; }
 @keyframes ta-login-rise {
@@ -545,59 +552,36 @@ onBeforeUnmount(() => {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.ta-login-logo {
+.ta-login-heading { margin-bottom: 20px; }
+.ta-login-heading h2 {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-.ta-logo-img {
-  width: 46px;
-  height: 46px;
-  object-fit: contain;
-  background: transparent;
-  box-shadow: none;
-  border: none;
-  border-radius: 0;
-  display: block;
-  flex-shrink: 0;
-}
-.ta-login-brand { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ta-logo-text {
-  font-size: 19px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-  color: var(--pastel-text, #252840);
-  line-height: 1.15;
-}
-.ta-logo-sub {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  color: color-mix(in srgb, var(--pastel-primary, #6689F5) 78%, var(--pastel-text-3, #A0A4B8));
-}
-
-.ta-login-card h2 {
-  font-size: 23px;
-  font-weight: 800;
-  color: var(--pastel-text, #252840);
+  gap: 7px;
   margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 800;
   letter-spacing: -0.01em;
+  color: var(--pastel-text, #252840);
 }
+.ta-login-heading h2 .pastel-icon { color: #7d7bf2; }
+.ta-login.sa-dark .ta-login-heading h2 .pastel-icon { color: #b7b0ff; }
 .ta-login-sub {
+  margin: 0;
   font-size: 12.5px;
-  color: var(--pastel-text-3, #A0A4B8);
-  margin: 0 0 22px;
+  color: var(--pastel-text-3, #8b90a8);
 }
+.ta-login.sa-dark .ta-login-heading h2 { color: #f3f4ff; }
+.ta-login.sa-dark .ta-login-sub { color: #a5a9c2; }
 
 .ta-form-group { margin-bottom: 14px; }
-.ta-form-group label {
+.ta-label {
   display: block;
+  margin-bottom: 6px;
   font-size: 12px;
   font-weight: 700;
-  color: var(--pastel-text-2, #747A98);
-  margin-bottom: 6px;
+  color: var(--pastel-text-2, #747a98);
 }
+.ta-login.sa-dark .ta-label { color: #a5a9c2; }
 .ta-input-wrap {
   position: relative;
   display: flex;
@@ -605,42 +589,95 @@ onBeforeUnmount(() => {
 }
 .ta-input-icon {
   position: absolute;
-  left: 13px;
+  left: 14px;
   z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--pastel-primary, #6689F5);
-  opacity: 0.82;
+  color: var(--pastel-primary, #6689f5);
+  opacity: 0.85;
   pointer-events: none;
   transition: opacity 180ms ease, transform 180ms ease;
 }
+.ta-login.sa-dark .ta-input-icon { color: #a9bbff; }
 .ta-input-wrap input {
   width: 100%;
   height: 46px;
-  padding: 0 14px 0 40px;
+  padding: 0 16px 0 42px;
   font-size: 14px;
   color: var(--pastel-text, #252840);
-  background: var(--glass-bg-subtle, rgba(255, 255, 255, 0.48));
-  border: 1px solid var(--glass-border-color, rgba(255, 255, 255, 0.62));
-  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 999px;
   outline: none;
   box-sizing: border-box;
-  box-shadow: var(--glass-border, inset 0 1px 0 rgba(255, 255, 255, 0.68)), inset 0 1px 2px rgba(88, 96, 156, 0.05);
-  backdrop-filter: blur(14px) saturate(150%);
-  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 1px 2px rgba(88, 96, 156, 0.05);
   transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
 }
-.ta-input-wrap input::placeholder { color: var(--pastel-text-3, #A0A4B8); }
+.ta-input-wrap input.ta-input-password { padding-right: 48px; }
+.ta-input-wrap input::placeholder { color: var(--pastel-text-3, #9aa0b8); }
 .ta-input-wrap:focus-within .ta-input-icon { opacity: 1; transform: scale(1.05); }
 .ta-input-wrap input:focus {
-  border-color: color-mix(in srgb, var(--pastel-primary, #6689F5) 62%, rgba(255, 255, 255, 0.5));
-  background: var(--glass-bg, rgba(255, 255, 255, 0.72));
+  border-color: color-mix(in srgb, var(--pastel-primary, #6689f5) 62%, rgba(255, 255, 255, 0.5));
+  background: rgba(255, 255, 255, 0.78);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    0 0 0 4px color-mix(in srgb, var(--pastel-primary, #6689F5) 16%, transparent),
-    0 0 22px color-mix(in srgb, var(--pastel-secondary, #A78BFA) 22%, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 0 0 4px color-mix(in srgb, var(--pastel-primary, #6689f5) 16%, transparent),
+    0 0 22px color-mix(in srgb, var(--pastel-secondary, #a78bfa) 20%, transparent);
 }
+.ta-login.sa-dark .ta-input-wrap input {
+  color: #f0f2ff;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.ta-login.sa-dark .ta-input-wrap input::placeholder { color: #8d93b4; }
+.ta-login.sa-dark .ta-input-wrap input:focus {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(169, 187, 255, 0.6);
+}
+.ta-eye-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  width: 38px;
+  height: 38px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pastel-text-3, #8b90a8);
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+.ta-eye-toggle:hover { background: rgba(255, 255, 255, 0.5); color: var(--pastel-primary, #6689f5); }
+.ta-login.sa-dark .ta-eye-toggle { color: #9aa1c6; }
+.ta-login.sa-dark .ta-eye-toggle:hover { background: rgba(255, 255, 255, 0.1); color: #dbe3ff; }
+
+.ta-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin: 2px 0 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--pastel-text-2, #747a98);
+  cursor: pointer;
+  user-select: none;
+}
+.ta-remember input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #7b86f5;
+  cursor: pointer;
+}
+.ta-login.sa-dark .ta-remember { color: #a5a9c2; }
 
 .ta-btn-login {
   position: relative;
@@ -651,38 +688,25 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin-top: 8px;
-  font-size: 14px;
+  margin-top: 6px;
+  font-size: 14.5px;
   font-weight: 800;
   letter-spacing: 0.02em;
   color: #fff;
-  background: linear-gradient(135deg, #6689F5 0%, #7d7bf2 54%, #A78BFA 100%);
-  border: 1px solid rgba(255, 255, 255, 0.34);
-  border-radius: 14px;
+  background: linear-gradient(135deg, #6f8eff 0%, #8a86f5 50%, #a78bfa 100%);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  border-radius: 999px;
   cursor: pointer;
-  box-shadow: 0 10px 24px rgba(102, 137, 245, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.44);
+  box-shadow: 0 10px 24px rgba(111, 142, 255, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.44);
   transition: transform 180ms ease, box-shadow 180ms ease, filter 180ms ease;
 }
-.ta-btn-login::after {
-  content: "";
-  position: absolute;
-  top: -30%;
-  bottom: -30%;
-  left: -60%;
-  width: 40%;
-  pointer-events: none;
-  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.42) 48%, rgba(255, 255, 255, 0.68) 54%, transparent 100%);
-  transform: translateX(0) rotate(8deg);
-  transition: transform 720ms cubic-bezier(0.2, 0.7, 0.3, 1);
-}
-.ta-btn-login:hover {
+.ta-btn-login:hover:not(:disabled) {
   transform: translateY(-1px);
   filter: brightness(1.03);
-  box-shadow: 0 14px 30px rgba(102, 137, 245, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  box-shadow: 0 14px 30px rgba(111, 142, 255, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
-.ta-btn-login:hover::after { transform: translateX(520%) rotate(8deg); }
-.ta-btn-login:active { transform: scale(0.98); }
-.ta-btn-login:disabled { opacity: 0.62; cursor: not-allowed; transform: none; }
+.ta-btn-login:active:not(:disabled) { transform: scale(0.98); }
+.ta-btn-login:disabled { opacity: 0.62; cursor: not-allowed; }
 .ta-btn-spinner {
   width: 15px;
   height: 15px;
@@ -694,18 +718,27 @@ onBeforeUnmount(() => {
 @keyframes ta-spin { to { transform: rotate(360deg); } }
 
 .ta-error {
-  margin-top: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0 0;
   padding: 10px 13px;
   border-radius: 13px;
-  border: 1px solid color-mix(in srgb, var(--pastel-danger, #E56B8C) 32%, rgba(255, 255, 255, 0.4));
+  border: 1px solid color-mix(in srgb, var(--pastel-danger, #e56b8c) 32%, rgba(255, 255, 255, 0.4));
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--pastel-danger, #E56B8C);
-  background: color-mix(in srgb, var(--pastel-danger, #E56B8C) 10%, rgba(255, 255, 255, 0.35));
+  line-height: 1.4;
+  color: var(--pastel-danger, #e56b8c);
+  background: color-mix(in srgb, var(--pastel-danger, #e56b8c) 10%, rgba(255, 255, 255, 0.35));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  text-align: center;
+}
+.ta-error .pastel-icon { flex-shrink: 0; margin-top: 1px; }
+.ta-login.sa-dark .ta-error {
+  color: #ff9ab2;
+  background: rgba(229, 107, 140, 0.14);
+  border-color: rgba(255, 154, 178, 0.3);
 }
 
 .ta-login-divider {
@@ -715,15 +748,20 @@ onBeforeUnmount(() => {
   margin: 20px 0 12px;
   font-size: 10.5px;
   font-weight: 700;
-  color: var(--pastel-text-3, #A0A4B8);
   letter-spacing: 0.08em;
+  color: var(--pastel-text-3, #9aa0b8);
 }
 .ta-login-divider::before,
 .ta-login-divider::after {
   content: '';
   flex: 1;
   height: 1px;
-  background: linear-gradient(90deg, transparent, var(--pastel-border, #E5E4F3), transparent);
+  background: linear-gradient(90deg, transparent, rgba(160, 164, 190, 0.42), transparent);
+}
+.ta-login.sa-dark .ta-login-divider { color: #8d93b4; }
+.ta-login.sa-dark .ta-login-divider::before,
+.ta-login.sa-dark .ta-login-divider::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent);
 }
 
 .ta-apk-box { margin: 0; text-align: center; }
@@ -732,58 +770,91 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 38px;
-  padding: 0 17px;
+  min-height: 40px;
+  padding: 0 18px;
   border-radius: 999px;
-  border: 1px solid var(--glass-border-color, rgba(255, 255, 255, 0.62));
-  background: var(--glass-bg-subtle, rgba(255, 255, 255, 0.46));
-  box-shadow: var(--glass-border, inset 0 1px 0 rgba(255, 255, 255, 0.66));
-  backdrop-filter: blur(12px) saturate(150%);
-  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.46);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.68);
   font-size: 12.5px;
   font-weight: 700;
-  color: var(--pastel-text-2, #747A98);
+  color: var(--pastel-text-2, #747a98);
   text-decoration: none;
   transition: color 160ms ease, border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
 }
 .ta-apk-box a:hover {
-  color: var(--pastel-primary, #6689F5);
-  border-color: color-mix(in srgb, var(--pastel-primary, #6689F5) 45%, var(--glass-border-color, rgba(255, 255, 255, 0.62)));
+  color: var(--pastel-primary, #6f8eff);
+  border-color: color-mix(in srgb, var(--pastel-primary, #6f8eff) 45%, rgba(255, 255, 255, 0.72));
   transform: translateY(-1px);
-  box-shadow: var(--glass-border, none), 0 8px 20px rgba(102, 137, 245, 0.16);
+  box-shadow: 0 8px 20px rgba(102, 137, 245, 0.16);
 }
+.ta-login.sa-dark .ta-apk-box a {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #c3c8e4;
+}
+.ta-login.sa-dark .ta-apk-box a:hover { color: #e3e6ff; }
 
-@media (max-width: 900px) {
+/* ---- 移动端：上插画 + 下毛玻璃卡片 ---- */
+@media (max-width: 768px) {
   .ta-login {
-    align-items: center;
-    justify-content: flex-start;
-    overflow-x: hidden;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
   }
-  .ta-login-shell { grid-template-columns: 1fr; width: min(440px, 100%); margin-block: auto; }
-  .ta-login-showcase { display: none; }
-}
-@media (max-width: 480px) {
-  .ta-login {
-    padding: max(56px, calc(env(safe-area-inset-top, 0px) + 46px)) max(14px, env(safe-area-inset-right, 0px)) max(18px, env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+  .ta-login-top {
+    padding: calc(env(safe-area-inset-top, 0px) + 14px) calc(env(safe-area-inset-right, 0px) + 16px) 0 calc(env(safe-area-inset-left, 0px) + 16px);
   }
-  .ta-login-card { padding: 24px 18px 20px; border-radius: 24px; }
-  .ta-login-theme { top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); height: 34px; padding: 0 11px; }
+  .ta-login-logo { gap: 10px; }
+  .ta-logo-glass { width: 68px; height: 68px; border-radius: 20px; }
+  .ta-logo-img { width: 48px; height: 48px; }
+  .ta-logo-text { font-size: 30px; }
+  .ta-logo-sub { font-size: 13px; letter-spacing: 0.2em; }
+  .ta-login-theme { width: 44px; height: 44px; }
+
+  .ta-login-stage {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding-top: 0;
+  }
+  .ta-login-left {
+    height: clamp(220px, 30vh, 260px);
+    flex: none;
+    justify-content: center;
+    padding: 0 calc(env(safe-area-inset-right, 0px) + 20px) 0 calc(env(safe-area-inset-left, 0px) + 20px);
+  }
+
+  .ta-login-right {
+    flex: 1;
+    display: block;
+    padding: 0 calc(env(safe-area-inset-right, 0px) + 16px) calc(env(safe-area-inset-bottom, 0px) + 28px) calc(env(safe-area-inset-left, 0px) + 16px);
+  }
+  .ta-login-card {
+    max-width: 440px;
+    margin: 0 auto;
+    padding: 24px 20px 20px;
+  }
+  .ta-login-heading { margin-bottom: 16px; }
+  .ta-login-heading h2 { font-size: 20px; }
   /* 16px 防止 iOS 聚焦输入框时自动放大页面 */
-  .ta-input-wrap input { height: 48px; font-size: 16px; scroll-margin-top: 80px; }
-  .ta-btn-login { height: 48px; font-size: 15px; }
-  .ta-apk-box a { min-height: 42px; }
+  .ta-input-wrap input { height: 50px; font-size: 16px; }
+  .ta-input-wrap input.ta-input-password { padding-right: 52px; }
+  .ta-eye-toggle { width: 44px; height: 44px; right: 3px; }
+  .ta-remember { min-height: 44px; font-size: 13px; }
+  .ta-btn-login { height: 50px; font-size: 15.5px; }
+  .ta-apk-box a { min-height: 44px; padding: 0 20px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ta-aurora-blob,
-  .ta-bokeh,
-  .ta-showcase-stars span,
+  .ta-aurora-orb,
+  .ta-petal,
   .ta-login-card,
   .ta-btn-spinner {
     animation: none !important;
   }
-  .ta-btn-login::after { transition: none; }
+  .ta-petal { display: none; }
 }
 </style>
