@@ -21,7 +21,7 @@
         <h3>操作</h3>
         <div class="setting-row">
           <span class="setting-label">下载应用</span>
-          <a class="setting-btn-ghost" href="https://github.com/wsdbb72/smanga-macos/" target="_blank" rel="noopener noreferrer">下载</a>
+          <a class="setting-btn-ghost" href="https://github.com/wsdbb72/pastel-comic-client/" target="_blank" rel="noopener noreferrer">下载</a>
         </div>
       </div>
     </div>

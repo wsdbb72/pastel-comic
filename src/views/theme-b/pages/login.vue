@@ -44,7 +44,7 @@
       </form>
       <p v-if="error" class="tb-error">{{ error }}</p>
       <p class="tb-apk-box">
-        <a href="https://github.com/wsdbb72/smanga-macos/" target="_blank" rel="noopener noreferrer"><PastelIcon name="download" :size="15" />下载应用</a>
+        <a href="https://github.com/wsdbb72/pastel-comic-client/" target="_blank" rel="noopener noreferrer"><PastelIcon name="download" :size="15" />下载应用</a>
       </p>
     </div>
   </div>

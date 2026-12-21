@@ -72,7 +72,7 @@
         <p v-if="error" class="ta-error" role="alert">{{ error }}</p>
         <div class="ta-login-divider"><span>客户端</span></div>
         <p class="ta-apk-box">
-          <a href="https://github.com/wsdbb72/smanga-macos/" target="_blank" rel="noopener noreferrer" @click.prevent="openDownloadPage">
+          <a href="https://github.com/wsdbb72/pastel-comic-client/" target="_blank" rel="noopener noreferrer" @click.prevent="openDownloadPage">
             <PastelIcon name="download" :size="15" />下载应用
           </a>
         </p>
@@ -92,7 +92,7 @@ import { useColorTheme } from '@/views/composables/use-color-theme'
 import { openExternalUrl } from '@/utils/native-bridge'
 import '@/style/pastel-tokens.css'
 
-const DOWNLOAD_URL = 'https://github.com/wsdbb72/smanga-macos/'
+const DOWNLOAD_URL = 'https://github.com/wsdbb72/pastel-comic-client/'
 const router = useRouter()
 const username = ref('')
 const password = ref('')
