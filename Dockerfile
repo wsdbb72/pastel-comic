@@ -45,9 +45,9 @@ FROM base
 
 ARG SMANGA_ADONIS_COMMIT
 
-LABEL org.opencontainers.image.title="julao-smanga" \
-      org.opencontainers.image.description="sManga Docker deployment fork with pinned backend security patches" \
-      org.opencontainers.image.source="https://github.com/wsdbb72/julao-smanga" \
+LABEL org.opencontainers.image.title="pastel-comic" \
+      org.opencontainers.image.description="Pastel Comic Docker deployment with pinned backend security patches" \
+      org.opencontainers.image.source="https://github.com/wsdbb72/pastel-comic" \
       org.opencontainers.image.version="fork-20261215" \
       org.opencontainers.image.licenses="GPL-2.0-only AND LicenseRef-smanga-adonis-UNLICENSED" \
       com.wsdbb72.smanga.backend.commit="${SMANGA_ADONIS_COMMIT}"

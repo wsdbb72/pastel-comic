@@ -21,7 +21,7 @@ services:
       - smanga-network
 
   smanga-nodejs:
-    image: ${SMANGA_IMAGE:-wsdbb72/julao-smanga:latest}
+    image: ${SMANGA_IMAGE:-ghcr.io/wsdbb72/pastel-comic:latest}
     container_name: smanga
     ports:
       - "9797:9797"

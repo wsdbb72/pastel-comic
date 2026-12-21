@@ -34,7 +34,7 @@ docker compose up -d
 ./scripts/upgrade-docker-fork.sh -f docker-compose.yml -s smanga-nodejs
 # 自定义 compose 文件与服务名（例如 speedtest）
 ./scripts/upgrade-docker-fork.sh -f /opt/smanga/docker-compose.yml -s speedtest \
-  --image=wsdbb72/julao-smanga:latest --health-url=http://127.0.0.1:9797/api/deploy/status
+  --image=ghcr.io/wsdbb72/pastel-comic:latest --health-url=http://127.0.0.1:9797/api/deploy/status
 ```
 
 镜像内置 `HEALTHCHECK`（探测 `/api/deploy/status`，默认 `WEB_PORT=9797`）。如果升级后容器显示 `unhealthy`，用 `docker logs --tail=100 <容器>` 查看 `[init-config] timing` 与 `[startup] stage=` 日志；OPDS/数据库延迟与告警可配合仓库的 `scripts/smanga-health-check.mjs`（cron + webhook，默认阈值 500ms）。

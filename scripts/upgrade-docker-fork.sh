@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 升级 julao-smanga Docker Compose 服务，并规避 Recreate 时偶发 Dead 容器（Issue #20）。
+# 升级 Pastel Comic Docker Compose 服务，并规避 Recreate 时偶发 Dead 容器（Issue #20）。
 #
 # 行为：
 #   1. 检查目标 service 的容器，若状态为 dead / removing，先 docker rm -f；
@@ -10,7 +10,7 @@
 #
 # 用法：
 #   ./scripts/upgrade-docker-fork.sh --compose-file=docker-compose.yml --service=smanga-nodejs
-#   ./scripts/upgrade-docker-fork.sh -f /opt/smanga/docker-compose.yml -s speedtest --image=wsdbb72/julao-smanga:latest
+#   ./scripts/upgrade-docker-fork.sh -f /opt/smanga/docker-compose.yml -s speedtest --image=ghcr.io/wsdbb72/pastel-comic:latest
 set -euo pipefail
 
 COMPOSE_FILE="${SMANGA_COMPOSE_FILE:-}"

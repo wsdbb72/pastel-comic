@@ -1,10 +1,10 @@
-name: Build julao-smanga Docker image
+name: Build Pastel Comic Docker image
 
 on:
   workflow_dispatch:
     inputs:
       push_dockerhub:
-        description: 'Push built image to Docker Hub (wsdbb72/julao-smanga; requires DOCKERHUB_TOKEN secret)'
+        description: 'Push built image to Docker Hub (wsdbb72/pastel-comic; requires DOCKERHUB_TOKEN secret)'
         required: false
         default: false
         type: boolean
@@ -15,7 +15,7 @@ on:
         type: string
   push:
     branches:
-      - electron
+      - main
     paths:
       - 'Dockerfile'
       - '.dockerignore'
@@ -58,6 +58,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   docker-build:
@@ -545,6 +546,39 @@ jobs:
             "$TAG" /app/adonis/ci-verify-mysql-issue28.mjs
           echo 'MySQL utf8mb4_unicode_ci oname collision recovery OK'
 
+      - name: Login to GitHub Container Registry
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image to GitHub Container Registry
+        id: push_ghcr
+        if: ${{ github.event_name != 'pull_request' }}
+        env:
+          GHCR_REPOSITORY: ghcr.io/wsdbb72/pastel-comic
+        run: |
+          set -euo pipefail
+          TAG="smanga-nodejs:ci-${GITHUB_SHA::12}"
+          SHORT_SHA="${GITHUB_SHA::12}"
+          IMAGE="${GHCR_REPOSITORY}"
+          echo "Pushing ${IMAGE}:latest and ${IMAGE}:sha-${SHORT_SHA}"
+          docker tag "$TAG" "${IMAGE}:latest"
+          docker tag "$TAG" "${IMAGE}:sha-${SHORT_SHA}"
+          docker push "${IMAGE}:latest"
+          docker push "${IMAGE}:sha-${SHORT_SHA}"
+          docker buildx imagetools inspect "${IMAGE}:latest" --format '{{json .Manifest}}' > /tmp/pastel-comic-ghcr-manifest.json
+          DIGEST=$(python3 -c 'import json; print(json.load(open("/tmp/pastel-comic-ghcr-manifest.json"))["digest"])')
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### GitHub Container Registry"
+            echo "- Image: \`${IMAGE}:latest\`"
+            echo "- Commit tag: \`${IMAGE}:sha-${SHORT_SHA}\`"
+            echo "- Digest: \`${DIGEST}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify Docker Hub token
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.push_dockerhub }}
         env:
@@ -564,10 +598,10 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Push image to Docker Hub
-        id: push
+        id: push_dockerhub
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.push_dockerhub }}
         env:
-          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY || 'wsdbb72/julao-smanga' }}
+          DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY || 'wsdbb72/pastel-comic' }}
           DOCKERHUB_TAG: ${{ inputs.dockerhub_tag || 'latest' }}
         run: |
           set -euo pipefail
@@ -579,8 +613,8 @@ jobs:
           docker tag "$TAG" "${IMAGE}:sha-${SHORT_SHA}"
           docker push "${IMAGE}:${DOCKERHUB_TAG}"
           docker push "${IMAGE}:sha-${SHORT_SHA}"
-          docker buildx imagetools inspect "${IMAGE}:${DOCKERHUB_TAG}" --format '{{json .Manifest}}' > /tmp/julao-smanga-manifest.json
-          DIGEST=$(python3 -c 'import json; print(json.load(open("/tmp/julao-smanga-manifest.json"))["digest"])')
+          docker buildx imagetools inspect "${IMAGE}:${DOCKERHUB_TAG}" --format '{{json .Manifest}}' > /tmp/pastel-comic-dockerhub-manifest.json
+          DIGEST=$(python3 -c 'import json; print(json.load(open("/tmp/pastel-comic-dockerhub-manifest.json"))["digest"])')
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           {
             echo "### Docker Hub"

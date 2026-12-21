@@ -124,7 +124,7 @@ esac
       scriptPath,
       `--compose-file=${composeFile}`,
       '--service=speedtest',
-      '--image=wsdbb72/julao-smanga:test',
+      '--image=ghcr.io/wsdbb72/pastel-comic:test',
       '--wait-seconds=10',
     ],
     { env: envBase, encoding: 'utf8', timeout: 20_000 }
@@ -136,7 +136,7 @@ esac
   assert(log1.includes('up -d speedtest'), 'compose up not invoked')
   assert(first.stdout.includes('OK: service=speedtest'), 'missing success summary')
   const override = await readFile(path.join(stateDir, 'override.yml'), 'utf8')
-  assert(override.includes('image: "wsdbb72/julao-smanga:test"'), 'image override not applied')
+  assert(override.includes('image: "ghcr.io/wsdbb72/pastel-comic:test"'), 'image override not applied')
   assert(!override.includes('TODO'), 'unexpected override content')
 
   // 第二次：模拟第一次 compose up 失败，脚本应重试并成功。

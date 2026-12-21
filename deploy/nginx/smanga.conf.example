@@ -1,4 +1,4 @@
-# julao-smanga Nginx 反向代理示例（Issue #12）
+# Pastel Comic Nginx 反向代理示例（Issue #12）
 #
 # 用法：
 #   1. 复制为 /etc/nginx/conf.d/smanga.conf

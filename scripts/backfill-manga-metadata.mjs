@@ -27,7 +27,7 @@ import { pathToFileURL } from 'node:url'
 export const BANGUMI_SEARCH_URL = 'https://api.bgm.tv/v0/search/subjects'
 export const ANILIST_GRAPHQL_URL = 'https://graphql.anilist.co'
 export const USER_AGENT =
-  'julao-smanga-metadata-backfill/1.0 (https://github.com/wsdbb72/julao-smanga)'
+  'pastel-comic-metadata-backfill/1.0 (https://github.com/wsdbb72/pastel-comic)'
 export const FIELD_NAMES = ['tag', 'describe', 'author']
 export const SOURCE_NAMES = ['bangumi', 'anilist']
 
