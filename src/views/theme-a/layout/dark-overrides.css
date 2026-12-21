@@ -166,6 +166,11 @@
 	border-top-color: rgba(255, 255, 255, 0.10) !important;
 }
 
+/* macOS 客户端标题栏安全区：只作用于侧边栏品牌区，禁止挂到 html 根节点 */
+html.is-macos-client .sa-logo-wrap {
+	padding-top: var(--mac-titlebar-safe-top, 38px);
+}
+
 /* ---- 侧边栏 / 移动端抽屉:管理模式切换按钮 ---- */
 .sa-dark .sa-manage-toggle {
 	background: var(--sa-bg-elev) !important;

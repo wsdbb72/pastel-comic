@@ -15,6 +15,7 @@ const SCREENSHOT_DIR = process.env.SCREENSHOT_DIR ? resolve(process.env.SCREENSH
 const VIEWPORTS = [
   [1920, 1080, 'light'],
   [1440, 900, 'light'],
+  [1280, 720, 'light'],
   [1280, 800, 'light'],
   [768, 1024, 'light'],
   [390, 844, 'light'],
@@ -422,15 +423,19 @@ async function main() {
         if (!sidebar || !topbar || !main) return { missing: true }
         const s = sidebar.getBoundingClientRect()
         const t = topbar.getBoundingClientRect()
+        const user = sidebar.querySelector('.sa-user')
+        const u = user ? user.getBoundingClientRect() : null
         const mediaItems = document.querySelectorAll('.sa-sidebar .sa-media-item').length
         const subtitle = document.querySelector('.sa-sidebar .sa-logo-text small')?.textContent.trim() || ''
-        return { missing: false, sidebarWidth: s.width, topbarHeight: t.height, mediaItems, subtitle }
+        return { missing: false, sidebarWidth: s.width, topbarHeight: t.height, mediaItems, subtitle, innerHeight, sidebarTop: s.top, sidebarBottom: s.bottom, userBottom: u ? u.bottom : null }
       })()`)
       assert.equal(report.missing, false, `${label}: desktop layout regions missing`)
       assert.ok(Math.abs(report.sidebarWidth - 200) <= 1, `${label}: sidebar width ${report.sidebarWidth}`)
       assert.ok(Math.abs(report.topbarHeight - 64) <= 1, `${label}: topbar height ${report.topbarHeight}`)
       assert.ok(report.mediaItems >= 3, `${label}: sidebar dynamic media list empty (${report.mediaItems})`)
       assert.equal(report.subtitle, 'Pastel Comic', `${label}: sidebar brand subtitle changed (${report.subtitle})`)
+      assert.ok(report.sidebarTop >= -1 && report.sidebarBottom <= report.innerHeight + 1, `${label}: sidebar overflows viewport (${report.sidebarTop}..${report.sidebarBottom} vs ${report.innerHeight})`)
+      assert.ok(report.userBottom !== null && report.userBottom <= report.innerHeight - 8, `${label}: sidebar user card clipped (${report.userBottom} vs ${report.innerHeight})`)
     }
 
     const homeAudit = async (label, width) => {
@@ -648,7 +653,28 @@ async function main() {
         assert.ok(lightInfo.bgImg.includes('url(') || lightInfo.bg === 'rgb(246, 245, 252)', `${label}: light page bg missing (${lightInfo.bg} / ${lightInfo.bgImg})`)
       }
 
-      if (!mobile) await desktopLayoutAudit(label + ' home', 200)
+      if (!mobile) {
+        await desktopLayoutAudit(label + ' home', 200)
+        const macReport = await evaluate(`(() => {
+          const root = document.documentElement
+          root.classList.add('is-macos-client')
+          root.style.setProperty('--mac-titlebar-safe-top', '38px')
+          const sidebar = document.querySelector('.sa-sidebar')
+          const user = sidebar?.querySelector('.sa-user')
+          const s = sidebar?.getBoundingClientRect()
+          const u = user?.getBoundingClientRect()
+          const htmlPad = parseFloat(getComputedStyle(root).paddingTop) || 0
+          const logoPad = parseFloat(getComputedStyle(sidebar.querySelector('.sa-logo-wrap')).paddingTop) || 0
+          root.classList.remove('is-macos-client')
+          root.style.removeProperty('--mac-titlebar-safe-top')
+          return s && u ? { innerHeight, htmlPad, logoPad, sidebarTop: s.top, sidebarBottom: s.bottom, userBottom: u.bottom } : null
+        })()`)
+        assert.ok(macReport, `${label}: macOS client sidebar measurement missing`)
+        assert.ok(macReport.htmlPad <= 1, `${label}: macOS class leaks padding onto html (${macReport.htmlPad}px)`)
+        assert.ok(macReport.logoPad >= 37, `${label}: macOS logo safe top not applied (${macReport.logoPad}px)`)
+        assert.ok(macReport.sidebarTop >= -1 && macReport.sidebarBottom <= macReport.innerHeight + 1, `${label}: macOS sidebar overflows viewport (${macReport.sidebarBottom} > ${macReport.innerHeight})`)
+        assert.ok(macReport.userBottom <= macReport.innerHeight - 8, `${label}: macOS sidebar user card clipped (${macReport.userBottom} vs ${macReport.innerHeight})`)
+      }
       await homeAudit(label + ' home', width)
       await glassAudit(label + ' home', mobile)
       await overflowAudit(label + ' home')

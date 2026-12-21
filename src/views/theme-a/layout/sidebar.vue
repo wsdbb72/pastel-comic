@@ -302,7 +302,7 @@ function goMedia(mediaId: number) {
 	border-right: 1px solid rgba(255, 255, 255, 0.48);
 	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 8px 0 28px rgba(88, 96, 156, 0.06);
 	transition: width 200ms ease, min-width 200ms ease;
-	padding: 16px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+	padding: 16px 12px max(12px, env(safe-area-inset-bottom, 0px));
 	padding-left: max(12px, env(safe-area-inset-left, 0px));
 	overflow: hidden;
 }
@@ -323,10 +323,6 @@ function goMedia(mediaId: number) {
 	flex-shrink: 0;
 	box-sizing: border-box;
 }
-:global(html.is-macos-client) .sa-logo-wrap {
-	padding-top: var(--mac-titlebar-safe-top, 38px);
-}
-
 .sa-logo {
 	display: flex;
 	align-items: center;
@@ -561,7 +557,7 @@ function goMedia(mediaId: number) {
 	flex-shrink: 0;
 	margin-top: 10px;
 	padding-top: 10px;
-	padding-bottom: env(safe-area-inset-bottom, 0px);
+	padding-bottom: 0;
 	box-sizing: border-box;
 	border-top: 1px solid color-mix(in srgb, var(--pastel-border, #E5E4F3) 80%, transparent);
 }

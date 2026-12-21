@@ -42,8 +42,13 @@ const { isDarkMode: isDark } = useColorTheme()
 	--tcm-border: var(--pastel-border, #E5E4F3);
 	--tcm-hover: var(--pastel-bg-soft, #F0EFF8);
 	display: flex;
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
 	height: 100vh;
 	height: 100dvh;
+	max-height: 100dvh;
 	box-sizing: border-box;
 	overflow: hidden;
 	padding-top: env(safe-area-inset-top, 0px);
