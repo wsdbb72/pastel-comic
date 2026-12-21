@@ -28,7 +28,7 @@
 				<img src="@/assets/brand-logo.png" alt="宇宙漫画" class="sa-mobile-brand-logo" />
 				<span class="sa-mobile-brand-text">
 					<span class="sa-mobile-brand-name">宇宙漫画</span>
-					<small class="sa-mobile-brand-sub">pastel comic</small>
+					<small class="sa-mobile-brand-sub">Pastel Comic</small>
 				</span>
 			</div>
 			<div v-if="route.meta.mobileHeaderActions !== 'full'" class="sa-mobile-page-title">
@@ -82,7 +82,7 @@
 				<div class="sa-sidebar-header">
 					<div class="sa-logo" @click="navigateTo('/')">
 						<img src="@/assets/brand-logo.png" alt="宇宙漫画" class="sa-logo-img" />
-						<div class="sa-logo-text">宇宙漫画<small>pastel comic</small></div>
+						<div class="sa-logo-text">宇宙漫画<small>Pastel Comic</small></div>
 					</div>
 					<button type="button" class="sa-close-sidebar" aria-label="关闭导航" @click="showSidebar = false">
 						<PastelIcon name="x" :size="20" />

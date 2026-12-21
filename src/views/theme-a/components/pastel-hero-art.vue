@@ -1,5 +1,5 @@
 <template>
-  <!-- 高质量 pastel comic 横向插画；传入 image 时可直接替换为自定义图片 -->
+  <!-- 高质量 Pastel Comic 横向插画；传入 image 时可直接替换为自定义图片 -->
   <div class="pastel-hero-art" :class="`pastel-hero-art--${variant}`">
     <img v-if="image" :src="image" class="pastel-hero-art__image" alt="" draggable="false" />
     <svg v-else viewBox="0 0 1200 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true">

@@ -430,7 +430,7 @@ async function main() {
       assert.ok(Math.abs(report.sidebarWidth - 200) <= 1, `${label}: sidebar width ${report.sidebarWidth}`)
       assert.ok(Math.abs(report.topbarHeight - 64) <= 1, `${label}: topbar height ${report.topbarHeight}`)
       assert.ok(report.mediaItems >= 3, `${label}: sidebar dynamic media list empty (${report.mediaItems})`)
-      assert.equal(report.subtitle, 'pastel comic', `${label}: sidebar brand subtitle changed (${report.subtitle})`)
+      assert.equal(report.subtitle, 'Pastel Comic', `${label}: sidebar brand subtitle changed (${report.subtitle})`)
     }
 
     const homeAudit = async (label, width) => {
@@ -502,7 +502,7 @@ async function main() {
       assert.ok(report.cover && report.cover.hasCover, `${label}: hero cover card missing`)
       assert.ok(report.cover.coverImgLoaded, `${label}: hero right cover image not loaded`)
       assert.ok(Math.abs(report.cover.w / report.cover.h - 2 / 3) < 0.03, `${label}: hero cover ratio ${report.cover.w / report.cover.h}`)
-      assert.equal(report.brandSub, 'pastel comic', `${label}: brand English subtitle changed (${report.brandSub})`)
+      assert.equal(report.brandSub, 'Pastel Comic', `${label}: brand English subtitle changed (${report.brandSub})`)
       assert.ok(report.mediaPills >= 4, `${label}: dynamic media category pills missing (${report.mediaPills})`)
       assert.ok(report.bgImg && report.bgImgLoaded, `${label}: hero background cover image not loaded`)
       assert.equal(report.bgFit, 'cover', `${label}: hero background object-fit ${report.bgFit}`)
@@ -715,7 +715,7 @@ async function main() {
         assert.equal(loginInfo.href, 'https://github.com/wsdbb72/smanga-macos/', `${label}: download link changed`)
         assert.equal(loginInfo.logo, true, `${label}: brand logo missing`)
         assert.equal(loginInfo.title, '宇宙漫画', `${label}: brand title changed`)
-        assert.equal(loginInfo.subtitle, 'pastel comic', `${label}: login subtitle changed`) 
+        assert.equal(loginInfo.subtitle, 'Pastel Comic', `${label}: login subtitle changed`) 
         assert.equal(loginInfo.radius, '24px', `${label}: login card radius ${loginInfo.radius}`)
         assert.ok(loginInfo.backdrop.includes('blur(28px)'), `${label}: login card backdrop-filter ${loginInfo.backdrop}`)
         assert.ok(loginInfo.backdrop.includes('saturate(1.8)') || loginInfo.backdrop.includes('saturate(180%)'), `${label}: login card saturation ${loginInfo.backdrop}`)

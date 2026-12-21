@@ -24,7 +24,7 @@
         <img src="@/assets/brand-logo.png" alt="宇宙漫画" class="td-login-logo" />
         <div>
           <h1 class="td-login-title">宇宙漫画</h1>
-          <span class="td-login-tagline">pastel comic</span>
+          <span class="td-login-tagline">Pastel Comic</span>
         </div>
       </div>
       <p class="td-login-sub">登录以继续</p>

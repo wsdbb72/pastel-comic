@@ -5,7 +5,7 @@
 				<img src="@/assets/brand-logo.png" alt="宇宙漫画" class="sa-logo-img" />
 				<div v-if="!collapsed" class="sa-logo-text">
 					<strong>宇宙漫画</strong>
-					<small>pastel comic</small>
+					<small>Pastel Comic</small>
 				</div>
 			</div>
 			<button class="sa-collapse-btn" type="button" :title="collapsed ? '展开侧边栏' : '折叠侧边栏'" :aria-label="collapsed ? '展开侧边栏' : '折叠侧边栏'" @click="toggleCollapse">

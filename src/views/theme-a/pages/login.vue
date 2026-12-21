@@ -33,7 +33,7 @@
           <PastelHeroArt variant="sakura" />
         </div>
         <div class="ta-showcase-copy">
-          <span class="ta-showcase-eyebrow"><PastelIcon name="sparkles" :size="13" /> pastel comic</span>
+          <span class="ta-showcase-eyebrow"><PastelIcon name="sparkles" :size="13" /> Pastel Comic</span>
           <h1>漫画，让生活更有趣</h1>
           <p>发现喜欢的故事，收藏每一份精彩。<br />跨端同步你的阅读进度。</p>
         </div>
@@ -44,7 +44,7 @@
           <img src="@/assets/brand-logo.png" alt="宇宙漫画" class="ta-logo-img" />
           <div class="ta-login-brand">
             <div class="ta-logo-text">宇宙漫画</div>
-            <span class="ta-logo-sub">pastel comic</span>
+            <span class="ta-logo-sub">Pastel Comic</span>
           </div>
         </div>
         <h2>欢迎回来</h2>

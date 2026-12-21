@@ -296,7 +296,7 @@ const fallbackSlides: HeroSlide[] = [
 		cover: '',
 		coverVersion: '',
 		chapterId: 0,
-		eyebrow: 'pastel comic',
+		eyebrow: 'Pastel Comic',
 		variant: 'sakura',
 		fallback: true,
 	},
@@ -514,7 +514,7 @@ function buildHeroSlide(
 	)
 	const eyebrow = cont
 		? '继续阅读 · 随机漫游'
-		: index === 0 ? '每日精选 · 随机漫游' : 'pastel comic · 随机推荐'
+		: index === 0 ? '每日精选 · 随机漫游' : 'Pastel Comic · 随机推荐'
 	return {
 		id: `manga-${mangaId}`,
 		mangaId,
