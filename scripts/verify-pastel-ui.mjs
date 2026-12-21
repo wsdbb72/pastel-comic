@@ -448,7 +448,6 @@ async function main() {
         const style = hero ? getComputedStyle(hero) : null
         const active = document.querySelector('.pa-hero-slide.is-active')
         const title = active?.querySelector('.pa-hero-content h1')?.textContent.trim()
-        const desc = active?.querySelector('.pa-hero-content p')?.textContent.trim()
         const chips = [...(active?.querySelectorAll('.pa-hero-chip') || [])].map(el => el.textContent.trim()).filter(Boolean)
         const coverCard = active?.querySelector('.pa-hero-cover-card')
         const coverRect = coverCard?.getBoundingClientRect()
@@ -472,7 +471,7 @@ async function main() {
         })
         const columns = new Set(cards.filter(c => c.top === cards[0]?.top).map(c => Math.round(c.left))).size
         return {
-          heroHeight: h?.height, radius: style?.borderRadius, title, desc, chips, columns,
+          heroHeight: h?.height, radius: style?.borderRadius, title, chips, columns,
           cards: document.querySelectorAll('.pa-manga-grid .pa-manga-card').length,
           dots: document.querySelectorAll('.pa-hero-dots button').length,
           dotsBackdrop: document.querySelector('.pa-hero-dots') ? (getComputedStyle(document.querySelector('.pa-hero-dots')).backdropFilter || '') : '',
