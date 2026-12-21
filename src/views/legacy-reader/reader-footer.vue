@@ -67,7 +67,7 @@ const rangeFillStyle = computed(() => {
   const max = browse.pageCount
   const pct = max > 1 ? ((localPage.value - 1) / (max - 1)) * 100 : 0
   return {
-    background: `linear-gradient(to right, var(--theme-reader-topbar-accent, #60a5fa) ${pct}%, rgba(255, 255, 255, 0.16) ${pct}%)`,
+    background: `linear-gradient(to right, var(--reader-glass-accent, var(--theme-reader-topbar-accent, #6689F5)) ${pct}%, var(--reader-glass-track, rgba(102, 137, 245, 0.16)) ${pct}%)`,
   }
 })
 
@@ -91,18 +91,21 @@ function triggerChapter(action: 'beforeChapter' | 'nextChapter') {
 <style scoped lang="less">
 .lrf-bar {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: max(1.2rem, env(safe-area-inset-left, 0px));
+  right: max(1.2rem, env(safe-area-inset-right, 0px));
+  bottom: calc(0.8rem + env(safe-area-inset-bottom, 0px));
   z-index: 20;
   display: flex;
   align-items: center;
   gap: 1.2rem;
-  padding: 0.8rem max(1.4rem, env(safe-area-inset-right, 0px)) calc(0.8rem + env(safe-area-inset-bottom, 0px)) max(1.4rem, env(safe-area-inset-left, 0px));
-  background: var(--theme-reader-topbar-bg, rgba(17, 24, 39, 0.86));
-  color: var(--theme-reader-topbar-text, #f8fafc);
-  backdrop-filter: blur(10px);
-  box-shadow: 0 -0.3rem 1.2rem rgba(0, 0, 0, 0.25);
+  padding: 0.8rem 1.2rem;
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
+  border-radius: 22px;
+  background: var(--reader-glass-bg-strong, rgba(255, 255, 255, 0.84));
+  color: var(--reader-glass-text, #252840);
+  backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
+  -webkit-backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
+  box-shadow: var(--reader-glass-shadow, 0 18px 44px rgba(72, 80, 140, 0.20));
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -121,25 +124,27 @@ function triggerChapter(action: 'beforeChapter' | 'nextChapter') {
   flex-shrink: 0;
   height: 3.2rem;
   padding: 0 1.4rem;
-  border: 0;
+  border: 1px solid var(--reader-glass-border-soft, rgba(102, 137, 245, 0.18));
   border-radius: 999px;
   font-size: 1.25rem;
+  font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
   white-space: nowrap;
 }
+.lrf-btn:hover { transform: translateY(-1px); }
 
 .lrf-btn-warn {
-  background: rgba(251, 191, 36, 0.18);
-  color: #fbbf24;
+  background: var(--reader-glass-warn-bg, rgba(233, 180, 92, 0.18));
+  color: var(--reader-glass-warn, #A8751F);
 }
-.lrf-btn-warn:hover { background: rgba(251, 191, 36, 0.32); }
+.lrf-btn-warn:hover { background: var(--reader-glass-warn-bg, rgba(233, 180, 92, 0.28)); }
 
 .lrf-btn-ok {
-  background: rgba(52, 211, 153, 0.18);
-  color: #34d399;
+  background: var(--reader-glass-ok-bg, rgba(91, 196, 155, 0.16));
+  color: var(--reader-glass-ok, #2E9A73);
 }
-.lrf-btn-ok:hover { background: rgba(52, 211, 153, 0.32); }
+.lrf-btn-ok:hover { background: var(--reader-glass-ok-bg, rgba(91, 196, 155, 0.26)); }
 
 /* 滑块区 */
 .lrf-slider {
@@ -157,7 +162,7 @@ function triggerChapter(action: 'beforeChapter' | 'nextChapter') {
   min-width: 0;
   height: 0.6rem;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--reader-glass-track, rgba(102, 137, 245, 0.16));
   outline: none;
   cursor: pointer;
 }
@@ -168,9 +173,9 @@ function triggerChapter(action: 'beforeChapter' | 'nextChapter') {
   width: 1.8rem;
   height: 1.8rem;
   border-radius: 50%;
-  border: 0.3rem solid var(--theme-reader-topbar-accent, #60a5fa);
+  border: 0.3rem solid var(--reader-glass-accent, #6689F5);
   background: #fff;
-  box-shadow: 0 0.2rem 0.6rem rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0.2rem 0.8rem rgba(102, 137, 245, 0.36);
   transition: transform 0.15s ease;
 }
 
@@ -182,16 +187,16 @@ function triggerChapter(action: 'beforeChapter' | 'nextChapter') {
   width: 1.8rem;
   height: 1.8rem;
   border-radius: 50%;
-  border: 0.3rem solid var(--theme-reader-topbar-accent, #60a5fa);
+  border: 0.3rem solid var(--reader-glass-accent, #6689F5);
   background: #fff;
-  box-shadow: 0 0.2rem 0.6rem rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0.2rem 0.8rem rgba(102, 137, 245, 0.36);
 }
 
 .lrf-page {
   flex-shrink: 0;
   font-size: 1.2rem;
   font-variant-numeric: tabular-nums;
-  opacity: 0.9;
+  color: var(--reader-glass-text-2, #747A98);
 }
 
 /* 传统页码器 */
@@ -206,18 +211,19 @@ function triggerChapter(action: 'beforeChapter' | 'nextChapter') {
 .lrf-step {
   width: 3.2rem;
   height: 3.2rem;
-  border: 0;
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--theme-reader-topbar-text, #f8fafc);
+  background: var(--reader-glass-surface, rgba(255, 255, 255, 0.56));
+  color: var(--reader-glass-text, #252840);
   font-size: 1.8rem;
   line-height: 1;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .lrf-step:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--reader-glass-surface-hover, rgba(102, 137, 245, 0.14));
+  color: var(--reader-glass-accent, #6689F5);
 }
 
 .lrf-step:disabled {

@@ -119,7 +119,7 @@ function confirmWidth() {
 function rangeFillStyle(value: number, min: number, max: number) {
   const pct = max > min ? ((value - min) / (max - min)) * 100 : 0
   return {
-    background: `linear-gradient(to right, var(--theme-reader-topbar-accent, #60a5fa) ${pct}%, rgba(255, 255, 255, 0.16) ${pct}%)`,
+    background: `linear-gradient(to right, var(--reader-glass-accent, var(--theme-reader-topbar-accent, #6689F5)) ${pct}%, var(--reader-glass-track, rgba(102, 137, 245, 0.16)) ${pct}%)`,
   }
 }
 </script>
@@ -129,7 +129,9 @@ function rangeFillStyle(value: number, min: number, max: number) {
   position: fixed;
   inset: 0;
   z-index: 3000;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--reader-glass-mask, rgba(37, 40, 64, 0.34));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -139,11 +141,13 @@ function rangeFillStyle(value: number, min: number, max: number) {
 .lrd-card {
   width: min(40rem, 92vw);
   padding: 2rem 2rem 1.6rem;
-  border-radius: 1.6rem;
-  background: var(--theme-reader-topbar-bg, rgba(17, 24, 39, 0.94));
-  color: var(--theme-reader-topbar-text, #f8fafc);
-  box-shadow: 0 0.6rem 2.4rem rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(14px);
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
+  border-radius: 24px;
+  background: var(--reader-glass-bg-strong, rgba(255, 255, 255, 0.84));
+  color: var(--reader-glass-text, #252840);
+  box-shadow: var(--reader-glass-shadow, 0 18px 44px rgba(72, 80, 140, 0.20));
+  backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
+  -webkit-backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -151,11 +155,10 @@ function rangeFillStyle(value: number, min: number, max: number) {
 
 .lrd-title {
   font-size: 1.5rem;
-  font-weight: 600;
+  font-weight: 700;
   margin-bottom: 1.8rem;
 }
 
-/* 数值展示 + 步进 */
 .lrd-value {
   display: flex;
   align-items: center;
@@ -166,33 +169,29 @@ function rangeFillStyle(value: number, min: number, max: number) {
 
 .lrd-value-text {
   font-size: 1.4rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  opacity: 0.9;
+  color: var(--reader-glass-accent, #6689F5);
 }
 
 .lrd-step {
-  width: 3.2rem;
-  height: 3.2rem;
-  border: 0;
+  width: 3.4rem;
+  height: 3.4rem;
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--theme-reader-topbar-text, #f8fafc);
+  background: var(--reader-glass-surface, rgba(255, 255, 255, 0.56));
+  color: var(--reader-glass-text, #252840);
   font-size: 1.8rem;
   line-height: 1;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
-
 .lrd-step:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--reader-glass-surface-hover, rgba(102, 137, 245, 0.14));
+  color: var(--reader-glass-accent, #6689F5);
 }
+.lrd-step:disabled { opacity: 0.35; cursor: not-allowed; }
 
-.lrd-step:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-/* 行: 文案 + 控件 */
 .lrd-row {
   display: flex;
   align-items: center;
@@ -202,27 +201,24 @@ function rangeFillStyle(value: number, min: number, max: number) {
   font-size: 1.3rem;
 }
 
-.lrd-label {
-  opacity: 0.85;
-}
+.lrd-label { color: var(--reader-glass-text-2, #747A98); }
 
-/* 开关 */
 .lrd-switch {
   position: relative;
   width: 4.4rem;
   height: 2.4rem;
-  border: 0;
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--reader-glass-track, rgba(102, 137, 245, 0.16));
   cursor: pointer;
-  transition: background 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease;
   flex-shrink: 0;
 }
-
 .lrd-switch.is-on {
-  background: var(--theme-reader-topbar-accent, #60a5fa);
+  background: var(--reader-glass-accent-gradient, linear-gradient(135deg, #6689F5, #829AFF));
+  border-color: transparent;
+  box-shadow: 0 4px 12px rgba(102, 137, 245, 0.30);
 }
-
 .lrd-switch-dot {
   position: absolute;
   top: 0.3rem;
@@ -231,14 +227,11 @@ function rangeFillStyle(value: number, min: number, max: number) {
   height: 1.8rem;
   border-radius: 50%;
   background: #fff;
+  box-shadow: 0 1px 4px rgba(37, 40, 64, 0.22);
   transition: transform 0.2s ease;
 }
+.lrd-switch.is-on .lrd-switch-dot { transform: translateX(2rem); }
 
-.lrd-switch.is-on .lrd-switch-dot {
-  transform: translateX(2rem);
-}
-
-/* 滑块 */
 .lrd-range {
   -webkit-appearance: none;
   appearance: none;
@@ -247,71 +240,62 @@ function rangeFillStyle(value: number, min: number, max: number) {
   height: 0.6rem;
   margin: 0.6rem 0 0.4rem;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--reader-glass-track, rgba(102, 137, 245, 0.16));
   outline: none;
   cursor: pointer;
 }
-
 .lrd-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 2rem;
   height: 2rem;
   border-radius: 50%;
-  border: 0.3rem solid var(--theme-reader-topbar-accent, #60a5fa);
+  border: 0.3rem solid var(--reader-glass-accent, #6689F5);
   background: #fff;
-  box-shadow: 0 0.2rem 0.6rem rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0.2rem 0.8rem rgba(102, 137, 245, 0.36);
   transition: transform 0.15s ease;
 }
-
-.lrd-range::-webkit-slider-thumb:hover {
-  transform: scale(1.15);
-}
-
+.lrd-range::-webkit-slider-thumb:hover { transform: scale(1.15); }
 .lrd-range::-moz-range-thumb {
   width: 2rem;
   height: 2rem;
   border-radius: 50%;
-  border: 0.3rem solid var(--theme-reader-topbar-accent, #60a5fa);
+  border: 0.3rem solid var(--reader-glass-accent, #6689F5);
   background: #fff;
-  box-shadow: 0 0.2rem 0.6rem rgba(0, 0, 0, 0.3);
+  box-shadow: 0 0.2rem 0.8rem rgba(102, 137, 245, 0.36);
 }
 
-/* 底部操作 */
 .lrd-actions {
   display: flex;
   justify-content: flex-end;
   gap: 0.8rem;
   margin-top: 1.8rem;
 }
-
 .lrd-btn {
-  height: 3.4rem;
+  height: 3.6rem;
   padding: 0 1.8rem;
-  border: 0;
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--theme-reader-topbar-text, #f8fafc);
+  background: var(--reader-glass-surface, rgba(255, 255, 255, 0.56));
+  color: var(--reader-glass-text-2, #747A98);
   font-size: 1.3rem;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.lrd-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.lrd-btn.is-primary {
-  background: var(--theme-reader-topbar-accent, #60a5fa);
-  color: #0b1120;
   font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
-
-.lrd-btn.is-primary:hover {
-  filter: brightness(1.1);
+.lrd-btn:hover {
+  background: var(--reader-glass-surface-hover, rgba(102, 137, 245, 0.14));
+  color: var(--reader-glass-accent, #6689F5);
+  transform: translateY(-1px);
 }
+.lrd-btn.is-primary {
+  background: var(--reader-glass-accent-gradient, linear-gradient(135deg, #6689F5, #829AFF));
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(102, 137, 245, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+.lrd-btn.is-primary:hover { filter: brightness(1.06); color: #fff; }
 
-/* 过渡 */
 .lrd-fade-enter-active,
 .lrd-fade-leave-active { transition: opacity 0.2s ease; }
 .lrd-fade-enter-from,

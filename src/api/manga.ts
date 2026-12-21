@@ -26,6 +26,23 @@ const mangaApi = {
 	},
 
 	/**
+	 * @description: 获取全站最近更新漫画（不传 mediaId，后端按更新时间倒序分页）
+	 * @param {number} page
+	 * @param {number} pageSize
+	 * @param {string} order
+	 * @return {*}
+	 */
+	async get_latest(
+		page: number = 1,
+		pageSize: number = 36,
+		order: string = 'chapterUpdateDesc'
+	) {
+		const res = ajax.get('manga', { params: { page, pageSize, order } });
+
+		return (await res).data;
+	},
+
+	/**
 	 * @description: 根据标签获取漫画
 	 * @return {*}
 	 */

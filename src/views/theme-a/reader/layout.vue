@@ -165,23 +165,30 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  background: #111;
-  color: #fff;
+  background: var(--pastel-bg, #111);
+  color: var(--pastel-text, #fff);
 }
 
 .ta-reader-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1rem 1.6rem;
-  background: rgba(0,0,0,0.8);
-  backdrop-filter: blur(0.8rem);
+  gap: 1rem;
+  margin: 0.8rem 1rem 0;
+  padding: 0.8rem 1.2rem;
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
+  border-radius: 22px;
+  background: var(--reader-glass-bg-strong, rgba(255, 255, 255, 0.84));
+  color: var(--reader-glass-text, #252840);
+  box-shadow: var(--reader-glass-shadow, 0 18px 44px rgba(72, 80, 140, 0.20));
+  backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
+  -webkit-backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
   z-index: 10;
 }
 
 .ta-reader-title {
   font-size: 1.4rem;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -198,21 +205,33 @@ onMounted(() => {
 .ta-reader-modes {
   display: flex;
   gap: 0.4rem;
+  padding: 0.25rem;
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
+  border-radius: 999px;
+  background: var(--reader-glass-surface, rgba(255, 255, 255, 0.56));
 }
 
 .ta-reader-mode {
-  padding: 0.6rem 1rem;
+  padding: 0.55rem 1.1rem;
   font-size: 1.2rem;
-  color: rgba(255, 255, 255, 0.75);
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 99.9rem;
+  font-weight: 600;
+  color: var(--reader-glass-text-2, #747A98);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ta-reader-mode:hover {
+  color: var(--reader-glass-accent, #6689F5);
+  background: var(--reader-glass-surface-hover, rgba(102, 137, 245, 0.14));
 }
 
 .ta-reader-mode.active {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--reader-glass-accent-gradient, linear-gradient(135deg, #6689F5, #829AFF));
   color: #fff;
+  box-shadow: 0 4px 12px rgba(102, 137, 245, 0.30);
 }
 
 .ta-reader-body {
@@ -228,20 +247,33 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 1.2rem;
-  padding: 1rem 1.6rem;
-  background: rgba(0,0,0,0.8);
-  backdrop-filter: blur(0.8rem);
+  margin: 0 1rem 0.8rem;
+  padding: 0.8rem 1.2rem;
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
+  border-radius: 22px;
+  background: var(--reader-glass-bg-strong, rgba(255, 255, 255, 0.84));
+  color: var(--reader-glass-text, #252840);
+  box-shadow: var(--reader-glass-shadow, 0 18px 44px rgba(72, 80, 140, 0.20));
+  backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
+  -webkit-backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
   z-index: 10;
 }
 
 .ta-reader-btn {
   padding: 0.6rem 1.4rem;
   font-size: 1.3rem;
-  color: #fff;
-  background: rgba(255,255,255,0.1);
-  border: 1px solid rgba(255,255,255,0.2);
-  border-radius: 0.6rem;
+  font-weight: 600;
+  color: var(--reader-glass-text-2, #747A98);
+  background: var(--reader-glass-surface, rgba(255, 255, 255, 0.56));
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
+  border-radius: 999px;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ta-reader-btn:hover:not(:disabled) {
+  background: var(--reader-glass-surface-hover, rgba(102, 137, 245, 0.14));
+  color: var(--reader-glass-accent, #6689F5);
 }
 
 .ta-reader-btn:disabled {
@@ -251,31 +283,34 @@ onMounted(() => {
 
 .ta-reader-page {
   font-size: 1.3rem;
-  color: #9ca3af;
+  font-weight: 600;
+  color: var(--reader-glass-text-2, #747A98);
   min-width: 8.4rem;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .ta-reader-progress {
   flex: 1;
-  height: 0.4rem;
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 99.9rem;
+  height: 0.6rem;
+  background: var(--reader-glass-track, rgba(102, 137, 245, 0.16));
+  border-radius: 999px;
   overflow: hidden;
 }
 
 .ta-reader-progress-bar {
   height: 100%;
-  background: #2563eb;
-  border-radius: 99.9rem;
+  background: var(--reader-glass-accent-gradient, linear-gradient(135deg, #6689F5, #829AFF));
+  border-radius: 999px;
   transition: width 0.2s;
 }
 
 .ta-chapter-drawer {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(0.6rem);
+  background: var(--reader-glass-mask, rgba(37, 40, 64, 0.34));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   justify-content: flex-end;
   z-index: 100;
@@ -284,8 +319,12 @@ onMounted(() => {
 .ta-chapter-panel {
   width: min(42rem, 90vw);
   height: 100%;
-  background: rgba(0, 0, 0, 0.78);
-  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
+  background: var(--reader-glass-bg-strong, rgba(255, 255, 255, 0.84));
+  color: var(--reader-glass-text, #252840);
+  box-shadow: var(--reader-glass-shadow, 0 18px 44px rgba(72, 80, 140, 0.20));
+  backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
+  -webkit-backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
   display: flex;
   flex-direction: column;
 }
@@ -296,13 +335,13 @@ onMounted(() => {
   justify-content: space-between;
   gap: 1.2rem;
   padding: 1.2rem 1.2rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
 }
 
 .ta-chapter-head-title {
-  font-size: 1.3rem;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--reader-glass-text, #252840);
 }
 
 .ta-chapter-list {
@@ -317,32 +356,44 @@ onMounted(() => {
   width: 100%;
   text-align: left;
   padding: 1rem 1rem;
-  border-radius: 1rem;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
+  border-radius: 14px;
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
+  background: var(--reader-glass-surface, rgba(255, 255, 255, 0.56));
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ta-chapter-item:hover {
+  border-color: var(--reader-glass-accent, #6689F5);
+  background: var(--reader-glass-surface-hover, rgba(102, 137, 245, 0.14));
 }
 
 .ta-chapter-item.active {
-  border-color: rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.1);
+  border-color: transparent;
+  background: var(--reader-glass-accent-gradient, linear-gradient(135deg, #6689F5, #829AFF));
+  box-shadow: 0 8px 20px rgba(102, 137, 245, 0.30);
 }
 
 .ta-chapter-name {
   font-size: 1.3rem;
-  color: rgba(255, 255, 255, 0.9);
+  font-weight: 600;
+  color: var(--reader-glass-text, #252840);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.ta-chapter-item.active .ta-chapter-name { color: #fff; }
+
 .ta-chapter-meta {
   font-size: 1.2rem;
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--reader-glass-text-3, #A0A4B8);
   flex-shrink: 0;
 }
+
+.ta-chapter-item.active .ta-chapter-meta { color: rgba(255, 255, 255, 0.86); }
 </style>

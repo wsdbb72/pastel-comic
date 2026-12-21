@@ -63,6 +63,54 @@
   --glass-highlight: rgba(255, 255, 255, 0.72);
   --glass-sheen: rgba(255, 255, 255, 0.48);
   --glass-primary-glow: 0 6px 18px rgba(102, 137, 245, 0.28);
+
+  /* ---- 内页 / 详情 / 阅读器面板液态玻璃 Token（浅色） ---- */
+  --pastel-panel-bg: rgba(255, 255, 255, 0.68);
+  --pastel-panel-bg-strong: rgba(255, 255, 255, 0.84);
+  --pastel-panel-bg-subtle: rgba(255, 255, 255, 0.48);
+  --pastel-panel-border: rgba(255, 255, 255, 0.62);
+  --pastel-panel-border-soft: rgba(102, 137, 245, 0.18);
+  --pastel-panel-blur: blur(22px) saturate(155%);
+  --pastel-panel-shadow: 0 14px 36px rgba(88, 96, 156, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --pastel-panel-shadow-hover: 0 18px 44px rgba(88, 96, 156, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --pastel-panel-text: #252840;
+  --pastel-panel-text-2: #747A98;
+  --pastel-panel-text-3: #A0A4B8;
+  --pastel-panel-accent: #6689F5;
+  --pastel-panel-accent-2: #829AFF;
+  --pastel-panel-accent-soft: rgba(102, 137, 245, 0.12);
+  --pastel-panel-accent-gradient: linear-gradient(135deg, #6689F5, #829AFF);
+  --pastel-panel-control-bg: rgba(255, 255, 255, 0.56);
+  --pastel-panel-track: rgba(102, 137, 245, 0.16);
+  --pastel-panel-mask: rgba(37, 40, 64, 0.32);
+  --pastel-panel-success: #2E9A73;
+  --pastel-panel-success-bg: rgba(91, 196, 155, 0.16);
+  --pastel-panel-warn: #A8751F;
+  --pastel-panel-warn-bg: rgba(233, 180, 92, 0.18);
+
+  /* 阅读器玻璃变量别名（跟随浅/深色面板 token） */
+  --reader-glass-bg: var(--pastel-panel-bg);
+  --reader-glass-bg-strong: var(--pastel-panel-bg-strong);
+  --reader-glass-surface: var(--pastel-panel-control-bg);
+  --reader-glass-surface-hover: var(--pastel-panel-accent-soft);
+  --reader-glass-border: var(--pastel-panel-border);
+  --reader-glass-border-soft: var(--pastel-panel-border-soft);
+  --reader-glass-text: var(--pastel-panel-text);
+  --reader-glass-text-2: var(--pastel-panel-text-2);
+  --reader-glass-text-3: var(--pastel-panel-text-3);
+  --reader-glass-accent: var(--pastel-panel-accent);
+  --reader-glass-accent-strong: var(--pastel-panel-accent-2);
+  --reader-glass-accent-gradient: var(--pastel-panel-accent-gradient);
+  --reader-glass-shadow: var(--pastel-panel-shadow-hover);
+  --reader-glass-shadow-sm: var(--pastel-panel-shadow);
+  --reader-glass-blur: var(--pastel-panel-blur);
+  --reader-glass-mask: var(--pastel-panel-mask);
+  --reader-glass-track: var(--pastel-panel-track);
+  --reader-glass-warn-bg: var(--pastel-panel-warn-bg);
+  --reader-glass-warn: var(--pastel-panel-warn);
+  --reader-glass-ok-bg: var(--pastel-panel-success-bg);
+  --reader-glass-ok: var(--pastel-panel-success);
+
   --ambient-opacity: 0.62;
   --ambient-blob-1: #6689F5;
   --ambient-blob-2: #A78BFA;
@@ -159,6 +207,31 @@
   --glass-highlight: rgba(255, 255, 255, 0.18);
   --glass-sheen: rgba(255, 255, 255, 0.12);
   --glass-primary-glow: 0 6px 22px rgba(130, 154, 255, 0.30);
+
+  /* ---- 内页 / 详情 / 阅读器面板液态玻璃 Token（深色） ---- */
+  --pastel-panel-bg: rgba(27, 30, 54, 0.58);
+  --pastel-panel-bg-strong: rgba(31, 34, 60, 0.78);
+  --pastel-panel-bg-subtle: rgba(27, 30, 54, 0.42);
+  --pastel-panel-border: rgba(255, 255, 255, 0.12);
+  --pastel-panel-border-soft: rgba(130, 154, 255, 0.20);
+  --pastel-panel-blur: blur(22px) saturate(155%);
+  --pastel-panel-shadow: 0 16px 40px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --pastel-panel-shadow-hover: 0 20px 48px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --pastel-panel-text: #F0F0FA;
+  --pastel-panel-text-2: #C9CCE0;
+  --pastel-panel-text-3: #A5A9C2;
+  --pastel-panel-accent: #829AFF;
+  --pastel-panel-accent-2: #A5B4FC;
+  --pastel-panel-accent-soft: rgba(130, 154, 255, 0.16);
+  --pastel-panel-accent-gradient: linear-gradient(135deg, #6689F5, #829AFF);
+  --pastel-panel-control-bg: rgba(255, 255, 255, 0.08);
+  --pastel-panel-track: rgba(255, 255, 255, 0.16);
+  --pastel-panel-mask: rgba(8, 10, 26, 0.56);
+  --pastel-panel-success: #6FD3AC;
+  --pastel-panel-success-bg: rgba(111, 211, 172, 0.16);
+  --pastel-panel-warn: #EFC274;
+  --pastel-panel-warn-bg: rgba(239, 194, 116, 0.16);
+
   --ambient-opacity: 0.38;
   --ambient-blob-1: #5B7DEB;
   --ambient-blob-2: #8E74E8;
@@ -562,13 +635,39 @@
   --el-skeleton-to-color: #363A59;
 }
 
-/* 滚动条 */
-.style-a ::-webkit-scrollbar,
-.style-a-mobile ::-webkit-scrollbar { width: 8px; height: 8px; }
-.style-a ::-webkit-scrollbar-thumb,
-.style-a-mobile ::-webkit-scrollbar-thumb {
+/* 滚动条：全站纤细胶囊，轨道透明 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(124, 147, 248, 0.28) transparent;
+}
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: color-mix(in srgb, var(--pastel-text-3) 35%, transparent);
+  background: rgba(124, 147, 248, 0.28);
+}
+*::-webkit-scrollbar-thumb:hover { background: rgba(124, 147, 248, 0.48); }
+*::-webkit-scrollbar-corner { background: transparent; }
+
+:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) {
+  scrollbar-color: rgba(167, 139, 250, 0.28) transparent;
+}
+:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-track {
+  background: transparent;
+}
+:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(167, 139, 250, 0.28);
+}
+:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-thumb:hover {
+  background: rgba(167, 139, 250, 0.50);
+}
+:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -942,12 +1041,13 @@
 
 /* 漫画详情页：信息面板与移动端固定阅读操作栏（Theme-A 液态玻璃） */
 .style-a .theme-legacy-manga-info :is(.meta-info, .action-panel, .technical-info, .chapter-card, .character-item) {
-  background: var(--glass-bg, rgba(255, 255, 255, 0.56)) !important;
-  border-color: var(--glass-border-color, rgba(255, 255, 255, 0.62)) !important;
+  background: var(--pastel-panel-bg, rgba(255, 255, 255, 0.68)) !important;
+  border: 1px solid var(--pastel-panel-border, rgba(255, 255, 255, 0.62)) !important;
   border-radius: 20px !important;
-  box-shadow: var(--glass-border, inset 0 1px 0 rgba(255, 255, 255, 0.66)), var(--glass-shadow, 0 10px 28px rgba(88, 96, 156, 0.12)) !important;
-  backdrop-filter: var(--glass-blur-soft, blur(14px) saturate(150%)) !important;
-  -webkit-backdrop-filter: var(--glass-blur-soft, blur(14px) saturate(150%)) !important;
+  box-shadow: var(--pastel-panel-shadow, 0 14px 36px rgba(88, 96, 156, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.72)) !important;
+  backdrop-filter: var(--pastel-panel-blur, blur(22px) saturate(155%)) !important;
+  -webkit-backdrop-filter: var(--pastel-panel-blur, blur(22px) saturate(155%)) !important;
+  color: var(--pastel-panel-text, #252840);
 }
 .style-a .tmi-mobile-readbar {
   left: max(1.2rem, env(safe-area-inset-left, 0px)) !important;
@@ -974,8 +1074,12 @@
 }
 .sa-dark .style-a .theme-legacy-manga-info :is(.meta-info, .action-panel, .technical-info, .chapter-card, .character-item),
 .sa-dark .theme-legacy-manga-info :is(.meta-info, .action-panel, .technical-info, .chapter-card, .character-item) {
-  background: linear-gradient(135deg, rgba(46, 50, 84, 0.68), rgba(27, 30, 54, 0.52)) !important;
-  border-color: rgba(255, 255, 255, 0.10) !important;
+  background: var(--pastel-panel-bg, rgba(27, 30, 54, 0.58)) !important;
+  border: 1px solid var(--pastel-panel-border, rgba(255, 255, 255, 0.12)) !important;
+  box-shadow: var(--pastel-panel-shadow, 0 16px 40px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.10)) !important;
+  backdrop-filter: var(--pastel-panel-blur, blur(22px) saturate(155%)) !important;
+  -webkit-backdrop-filter: var(--pastel-panel-blur, blur(22px) saturate(155%)) !important;
+  color: var(--pastel-panel-text, #F0F0FA);
 }
 
 /* 覆盖 dark-shared.css 对登录卡片的纯色背景，保持深色液态玻璃层次 */
@@ -988,4 +1092,234 @@
     0 8px 20px rgba(130, 154, 255, 0.12) !important;
   backdrop-filter: var(--glass-blur-strong, blur(28px) saturate(180%)) !important;
   -webkit-backdrop-filter: var(--glass-blur-strong, blur(28px) saturate(180%)) !important;
+}
+
+/* ==========================================================================
+ * 内页（详情 / 章节列表 / 媒体库 / 漫画列表 / 书签 / 历史 / 搜索 / 收藏）
+ * 透明外框 + 液态玻璃面板（浅色 rgba(255,255,255,.68) / 深色 rgba(27,30,54,.58)）
+ * ========================================================================== */
+:is(.style-a, .style-a-mobile) :is(
+  .ta-chapter-list, .ta-media, .ta-manga-list, .ta-media-list,
+  .bookmark-page, .history-page, .search-page, .collect-page,
+  .list-page-controls, .list-page-header,
+  .theme-legacy-manga-info, .legacy-manga-info-loading
+) {
+  background: transparent !important;
+}
+
+:is(.style-a, .style-a-mobile) :is(
+  .theme-legacy-manga-info,
+  .theme-legacy-manga-info-a,
+  .theme-legacy-manga-info-b,
+  .theme-legacy-manga-info-d
+) {
+  --tmi-bg: transparent !important;
+  background: transparent !important;
+}
+
+:is(.style-a, .style-a-mobile) .legacy-manga-info-loading {
+  color: var(--pastel-panel-text-2) !important;
+}
+
+/* 内部面板 / 卡片统一液态玻璃 */
+:is(.style-a, .style-a-mobile) :is(
+  .t-chapter-item--A,
+  .t-history-item--A,
+  .t-bookmark-item--A,
+  .ta-chapter-list .t-chapter-item,
+  .theme-legacy-manga-info .meta-info,
+  .theme-legacy-manga-info .action-panel,
+  .theme-legacy-manga-info .overview-cover,
+  .theme-legacy-manga-info .chapter-toolbar,
+  .theme-legacy-manga-info .character-item,
+  .theme-legacy-manga-info .chapter-list .chapter,
+  .ta-media .ta-media-card,
+  .pa-media-page .ta-media-card,
+  .pa-media-page .ta-modal-card,
+  .pa-media-page .pa-media-sheet,
+  .bookmark-page .t-bookmark-item,
+  .history-page .t-history-item,
+  .search-page .t-manga-card,
+  .search-page .t-chapter-item,
+  .list-page-panel
+) {
+  background: var(--pastel-panel-bg) !important;
+  border: 1px solid var(--pastel-panel-border) !important;
+  color: var(--pastel-panel-text) !important;
+  border-radius: 20px;
+  box-shadow: var(--pastel-panel-shadow) !important;
+  backdrop-filter: var(--pastel-panel-blur) !important;
+  -webkit-backdrop-filter: var(--pastel-panel-blur) !important;
+}
+
+/* 卡片悬停 */
+:is(.style-a, .style-a-mobile) :is(
+  .t-chapter-item--A:hover,
+  .t-history-item--A:hover,
+  .t-bookmark-item--A:hover,
+  .theme-legacy-manga-info .chapter-list .chapter:hover,
+  .ta-media .ta-media-card:hover,
+  .pa-media-page .ta-media-card:hover,
+  .search-page .t-manga-card:hover
+) {
+  background: var(--pastel-panel-bg-strong) !important;
+  border-color: color-mix(in srgb, var(--pastel-panel-accent) 42%, var(--pastel-panel-border)) !important;
+  box-shadow: var(--pastel-panel-shadow-hover) !important;
+  transform: translateY(-2px);
+}
+
+/* 详情页操作面板内部两栏保持透明，由外层玻璃面板承载 */
+:is(.style-a, .style-a-mobile) .theme-legacy-manga-info :is(.action-reading, .action-management) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 详情页操作按钮 / 目录项 */
+:is(.style-a, .style-a-mobile) .theme-legacy-manga-info :is(.action-button--primary) {
+  background: var(--pastel-panel-accent-gradient) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  box-shadow: 0 8px 22px rgba(102, 137, 245, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42) !important;
+}
+:is(.style-a, .style-a-mobile) .theme-legacy-manga-info :is(.action-button--outline, .action-button--quiet) {
+  background: var(--pastel-panel-control-bg) !important;
+  border-color: var(--pastel-panel-border) !important;
+  color: var(--pastel-panel-text-2) !important;
+  border-radius: 999px !important;
+}
+:is(.style-a, .style-a-mobile) .theme-legacy-manga-info :is(.action-button--outline:hover, .action-button--quiet:hover, .action-button--quiet.is-selected) {
+  border-color: var(--pastel-panel-accent) !important;
+  background: var(--pastel-panel-accent-soft) !important;
+  color: var(--pastel-panel-accent) !important;
+}
+:is(.style-a, .style-a-mobile) .theme-legacy-manga-info :is(.action-tool) {
+  background: var(--pastel-panel-control-bg) !important;
+  border-color: var(--pastel-panel-border) !important;
+  color: var(--pastel-panel-text-2) !important;
+}
+:is(.style-a, .style-a-mobile) .theme-legacy-manga-info :is(.action-tool:hover) {
+  border-color: var(--pastel-panel-accent) !important;
+  background: var(--pastel-panel-accent-soft) !important;
+  color: var(--pastel-panel-accent) !important;
+}
+
+/* 列表页控件 / 输入框 / 按钮 */
+:is(.style-a, .style-a-mobile) :is(
+  .list-page-controls, .list-page-header, .theme-legacy-manga-info .chapter-toolbar
+) {
+  --list-control-bg: var(--pastel-panel-bg) !important;
+  --list-control-text: var(--pastel-panel-text) !important;
+  --list-control-border: var(--pastel-panel-border) !important;
+  --list-control-accent: var(--pastel-panel-accent) !important;
+}
+
+:is(.style-a, .style-a-mobile) :is(
+  .ta-chapter-list .ta-btn-back,
+  .ta-chapter-list .ta-select,
+  .ta-media .ta-input,
+  .ta-media .ta-select,
+  .ta-media .ta-btn-ghost,
+  .ta-media .ta-pagination button,
+  .ta-manga-list .ta-search,
+  .ta-manga-list .ta-sort-chip,
+  .theme-legacy-manga-info .chapter-search-input,
+  .theme-legacy-manga-info .view-switch,
+  .list-page-search,
+  .list-page-panel .list-page-action,
+  .list-page-header .list-page-filter-button,
+  .pa-media-page .pa-media-search,
+  .pa-media-page .pa-media-sort,
+  .pa-media-page .pa-view-toggle,
+  .pa-media-page .ta-btn-ghost,
+  .sort-selector
+) {
+  background: var(--pastel-panel-control-bg) !important;
+  border: 1px solid var(--pastel-panel-border) !important;
+  color: var(--pastel-panel-text-2) !important;
+  box-shadow: var(--glass-border), 0 4px 12px rgba(88, 96, 156, 0.08) !important;
+  backdrop-filter: var(--glass-blur-soft) !important;
+  -webkit-backdrop-filter: var(--glass-blur-soft) !important;
+}
+:is(.style-a, .style-a-mobile) :is(
+  .ta-chapter-list .ta-btn-back:hover,
+  .ta-chapter-list .ta-select:focus,
+  .ta-media .ta-input:focus,
+  .ta-media .ta-select:focus,
+  .theme-legacy-manga-info .chapter-search-input:focus
+) {
+  border-color: var(--pastel-panel-accent) !important;
+  color: var(--pastel-panel-text) !important;
+  outline: none !important;
+}
+:is(.style-a, .style-a-mobile) .ta-manga-list .ta-sort-chip.active {
+  background: var(--pastel-panel-accent-gradient) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  box-shadow: 0 6px 18px rgba(102, 137, 245, 0.28) !important;
+}
+:is(.style-a, .style-a-mobile) .ta-manga-list .ta-search-input {
+  color: var(--pastel-panel-text) !important;
+}
+:is(.style-a, .style-a-mobile) .ta-manga-list .ta-search-input::placeholder {
+  color: var(--pastel-panel-text-3) !important;
+}
+:is(.style-a, .style-a-mobile) .ta-manga-list .ta-search-submit {
+  background: var(--pastel-panel-accent-gradient) !important;
+  color: #fff !important;
+  box-shadow: 0 4px 12px rgba(102, 137, 245, 0.28) !important;
+}
+:is(.style-a, .style-a-mobile) :is(.ta-media .ta-btn-primary, .pa-media-page .ta-btn-primary) {
+  background: var(--pastel-panel-accent-gradient) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  box-shadow: 0 6px 18px rgba(102, 137, 245, 0.28) !important;
+}
+
+/* 列表页筛选/多选底部面板 */
+:is(.style-a, .style-a-mobile) .list-page-panel {
+  border-radius: 20px;
+  box-shadow: var(--pastel-panel-shadow-hover) !important;
+}
+:is(.style-a, .style-a-mobile) .list-page-panel--mobile {
+  border-radius: 20px 20px 0 0;
+}
+
+/* 文本对比度 */
+:is(.style-a, .style-a-mobile) :is(
+  .ta-chapter-list .ta-page-head h1,
+  .ta-media .ta-media-name,
+  .theme-legacy-manga-info .chapter-title-line h2,
+  .theme-legacy-manga-info .action-heading h3
+) {
+  color: var(--pastel-panel-text) !important;
+}
+:is(.style-a, .style-a-mobile) :is(
+  .ta-chapter-list .ta-empty,
+  .ta-media .ta-empty,
+  .ta-media .ta-media-meta,
+  .ta-media .ta-media-path,
+  .ta-manga-list .ta-empty,
+  .theme-legacy-manga-info .chapter-empty
+) {
+  color: var(--pastel-panel-text-3) !important;
+}
+
+/* 详情页移动端底部阅读条统一面板 token */
+:is(.style-a, .style-a-mobile) .tmi-mobile-readbar {
+  background: var(--pastel-panel-bg-strong) !important;
+  border-color: var(--pastel-panel-border) !important;
+  box-shadow: var(--pastel-panel-shadow-hover) !important;
+  backdrop-filter: var(--pastel-panel-blur) !important;
+  -webkit-backdrop-filter: var(--pastel-panel-blur) !important;
+}
+:is(.style-a, .style-a-mobile) .tmi-mobile-collect {
+  background: var(--pastel-panel-control-bg) !important;
+  border-color: var(--pastel-panel-border) !important;
+  color: var(--pastel-panel-text-2) !important;
+}
+:is(.style-a, .style-a-mobile) .tmi-mobile-read {
+  background: var(--pastel-panel-accent-gradient) !important;
 }

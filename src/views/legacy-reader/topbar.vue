@@ -90,7 +90,7 @@ function openChapterDrawer() {
   pointer-events: none;
 }
 
-/* 漫画与章节标题条: 顶部双行, 半透明 */
+/* 漫画与章节标题条: 顶部双行液态玻璃 */
 .chapter-name {
   pointer-events: auto;
   display: flex;
@@ -99,8 +99,12 @@ function openChapterDrawer() {
   gap: 0.2rem;
   height: 5.6rem;
   padding: 0 calc(29rem + env(safe-area-inset-right, 0px)) 0 max(1.6rem, env(safe-area-inset-left, 0px));
-  color: var(--theme-reader-topbar-text, #f8fafc);
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0));
+  color: var(--reader-glass-text, var(--theme-reader-topbar-text, #252840));
+  background: var(--reader-glass-bg, rgba(255, 255, 255, 0.68));
+  border-bottom: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
+  box-shadow: var(--reader-glass-shadow-sm, 0 8px 22px rgba(72, 80, 140, 0.16));
+  backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
+  -webkit-backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
   font-size: 1.2rem;
   overflow: hidden;
 }
@@ -134,13 +138,15 @@ function openChapterDrawer() {
 
 .chapter-progress {
   flex-shrink: 0;
-  padding: 0 0.7rem;
+  padding: 0 0.8rem;
+  border: 1px solid var(--reader-glass-border-soft, rgba(102, 137, 245, 0.18));
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--reader-glass-surface, rgba(255, 255, 255, 0.56));
+  color: var(--reader-glass-accent, #6689F5);
   font-size: 1.1rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 2rem;
-  opacity: 0.9;
 }
 
 /* 功能长条: 右上角横向长条, 左段选章节, 右段开功能菜单 */
@@ -152,13 +158,16 @@ function openChapterDrawer() {
   display: inline-flex;
   align-items: stretch;
   height: 3.6rem;
+  border: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
   border-radius: 999px;
   overflow: hidden;
-  background: var(--theme-reader-topbar-bg, rgba(17, 24, 39, 0.72));
-  backdrop-filter: blur(10px);
-  box-shadow: 0 0.4rem 1.4rem rgba(0, 0, 0, 0.22);
-  opacity: 0.7;
-  transition: opacity 0.18s ease;
+  background: var(--reader-glass-bg-strong, rgba(255, 255, 255, 0.84));
+  color: var(--reader-glass-text, #252840);
+  backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
+  -webkit-backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
+  box-shadow: var(--reader-glass-shadow-sm, 0 8px 22px rgba(72, 80, 140, 0.16));
+  opacity: 0.88;
+  transition: opacity 0.18s ease, box-shadow 0.18s ease;
 }
 
 .quick-bar:hover,
@@ -184,7 +193,7 @@ function openChapterDrawer() {
   padding: 0 1.6rem;
   border: 0;
   background: transparent;
-  color: var(--theme-reader-topbar-text, #f8fafc);
+  color: var(--reader-glass-text, #252840);
   font-size: 1.3rem;
   cursor: pointer;
   white-space: nowrap;
@@ -192,7 +201,8 @@ function openChapterDrawer() {
 }
 
 .qb-seg:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--reader-glass-surface-hover, rgba(102, 137, 245, 0.14));
+  color: var(--reader-glass-accent, #6689F5);
 }
 
 .qb-seg .iconfont,
@@ -206,7 +216,7 @@ function openChapterDrawer() {
   width: 1px;
   align-self: center;
   height: 55%;
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--reader-glass-border, rgba(255, 255, 255, 0.62));
   pointer-events: none;
 }
 

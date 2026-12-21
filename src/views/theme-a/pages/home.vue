@@ -755,6 +755,12 @@ async function loadContinue() {
 }
 
 let latestRequestSeq = 0
+const LATEST_PAGE_SIZE = 36
+const LATEST_LIBRARY_PAGE_SIZE = 18
+const LATEST_LIBRARY_CONCURRENCY = 4
+const LATEST_ORDER = 'chapterUpdateDesc'
+const categoryLatestCache = ref<Record<number, any[]>>({})
+
 function wait(ms: number) {
 	return new Promise<void>((resolve) => window.setTimeout(resolve, ms))
 }
@@ -765,31 +771,153 @@ function canRetryLatest(error: any) {
 	// 网络断开、超时、5xx 或限流：短暂退避后自动补一次请求。
 	return status === 0 || status === 408 || status === 429 || status >= 500
 }
-async function loadLatest() {
+function isAllSiteLatestUnsupported(error: any) {
+	const status = Number(error?.response?.status || 0)
+	return status === 400 || status === 404 || status === 405 || status === 422
+}
+function extractLatestList(payload: any): any[] {
+	if (!payload) return []
+	if (Array.isArray(payload)) return payload
+	if (Array.isArray(payload.list)) return payload.list
+	if (Array.isArray(payload.records)) return payload.records
+	if (Array.isArray(payload.rows)) return payload.rows
+	if (Array.isArray(payload.data)) return payload.data
+	if (Array.isArray(payload.data?.list)) return payload.data.list
+	if (Array.isArray(payload.data?.records)) return payload.data.records
+	if (Array.isArray(payload.data?.rows)) return payload.data.rows
+	return []
+}
+function latestTimestamp(item: any): number {
+	return timeValue(item?.chapterUpdate || item?.updateTime || item?.createTime)
+}
+function sortLatestItems(items: any[]): any[] {
+	const seen = new Set<number>()
+	const deduped: any[] = []
+	for (const item of items) {
+		if (!item || typeof item !== 'object') continue
+		const id = Number(item?.mangaId ?? item?.id)
+		if (Number.isFinite(id) && id > 0) {
+			if (seen.has(id)) continue
+			seen.add(id)
+		}
+		deduped.push(item)
+	}
+	return deduped.sort((a, b) => {
+		const diff = latestTimestamp(b) - latestTimestamp(a)
+		return diff !== 0 ? diff : Number(b?.mangaId || 0) - Number(a?.mangaId || 0)
+	})
+}
+function normalizeLibraries(list: any): any[] {
+	return (Array.isArray(list) ? list : [])
+		.map((media: any) => ({ ...media, mediaId: Number(media?.mediaId ?? media?.id) }))
+		.filter((media: any) => Number.isFinite(media.mediaId) && media.mediaId > 0)
+}
+async function mapWithConcurrency<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+	const results = new Array<R>(items.length)
+	let cursor = 0
+	const runners = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+		while (cursor < items.length) {
+			const index = cursor++
+			results[index] = await worker(items[index])
+		}
+	})
+	await Promise.all(runners)
+	return results
+}
+async function fetchAllSiteLatest(): Promise<any[]> {
+	const res: any = await mangaApi.get_latest(1, LATEST_PAGE_SIZE, LATEST_ORDER)
+	return sortLatestItems(extractLatestList(res)).slice(0, LATEST_PAGE_SIZE)
+}
+async function fetchMediaLatest(mediaId: number): Promise<any[]> {
+	const res: any = await mangaApi.get(mediaId, 1, LATEST_PAGE_SIZE, LATEST_ORDER)
+	const list = extractLatestList(res).map((item: any) => ({
+		...item,
+		mediaId: Number(item?.mediaId ?? mediaId),
+	}))
+	return sortLatestItems(list).slice(0, LATEST_PAGE_SIZE)
+}
+async function fetchLatestByLibraries(seq: number): Promise<any[]> {
+	let libraries = normalizeLibraries(mediaList.value)
+	if (!libraries.length) {
+		try {
+			libraries = normalizeLibraries(await mediaStatsApi.getMediaWithCounts())
+		} catch {
+			libraries = []
+		}
+	}
+	if (!active || seq !== latestRequestSeq) return []
+	if (!libraries.length) return []
+	const results = await mapWithConcurrency(libraries, LATEST_LIBRARY_CONCURRENCY, async (media: any) => {
+		try {
+			const res: any = await mangaApi.get(media.mediaId, 1, LATEST_LIBRARY_PAGE_SIZE, LATEST_ORDER)
+			return {
+				ok: true as const,
+				list: extractLatestList(res).map((item: any) => ({
+					...item,
+					mediaId: Number(item?.mediaId ?? media.mediaId),
+				})),
+			}
+		} catch (error) {
+			return { ok: false as const, error }
+		}
+	})
+	const merged: any[] = []
+	let successCount = 0
+	let firstError: unknown
+	for (const result of results) {
+		if (result.ok) {
+			successCount += 1
+			merged.push(...result.list)
+		} else if (firstError === undefined) {
+			firstError = result.error
+		}
+	}
+	if (!successCount && results.length && firstError !== undefined) throw firstError
+	return sortLatestItems(merged).slice(0, LATEST_PAGE_SIZE)
+}
+async function requestLatestWithRetry<T>(seq: number, request: () => Promise<T>): Promise<T> {
+	try {
+		return await request()
+	} catch (error) {
+		if (!active || seq !== latestRequestSeq) throw error
+		if (!canRetryLatest(error)) throw error
+		await wait(420)
+		if (!active || seq !== latestRequestSeq) throw error
+		return await request()
+	}
+}
+async function loadLatest(target: 'all' | number = 'all') {
 	const seq = ++latestRequestSeq
 	loadingLatest.value = true
 	latestError.value = false
 	latestErrorText.value = '网络开小差了，请稍后重试'
 	try {
-		let res: any
+		let list: any[]
 		try {
-			res = await latestApi.get(1, 36)
+			if (target === 'all') {
+				list = await requestLatestWithRetry(seq, fetchAllSiteLatest)
+				if (!active || seq !== latestRequestSeq) return
+				if (!list.length) list = await fetchLatestByLibraries(seq)
+			} else {
+				list = await requestLatestWithRetry(seq, () => fetchMediaLatest(Number(target)))
+			}
 		} catch (error) {
-			if (!active || seq !== latestRequestSeq) return
-			if (!canRetryLatest(error)) throw error
-			await wait(420)
-			if (!active || seq !== latestRequestSeq) return
-			res = await latestApi.get(1, 36)
+			if (target !== 'all' || !isAllSiteLatestUnsupported(error)) throw error
+			// 兼容要求必须传 mediaId 的旧后端：并发逐库拉取最近更新。
+			list = await fetchLatestByLibraries(seq)
 		}
 		if (!active || seq !== latestRequestSeq) return
-		const list = Array.isArray(res) ? res : (res?.list || res?.data?.list || [])
-		latestList.value = Array.isArray(list) ? list : []
+		if (target === 'all') {
+			latestList.value = Array.isArray(list) ? list : []
+		} else {
+			categoryLatestCache.value = { ...categoryLatestCache.value, [Number(target)]: Array.isArray(list) ? list : [] }
+		}
 		latestError.value = false
 	} catch {
 		if (!active || seq !== latestRequestSeq) return
 		latestError.value = true
 		latestErrorText.value = '网络连接不稳定，已自动重试仍未成功，请稍后再试'
-		latestList.value = []
+		if (target === 'all') latestList.value = []
 	} finally {
 		if (active && seq === latestRequestSeq) loadingLatest.value = false
 	}
@@ -859,7 +987,7 @@ async function loadHot() {
 }
 
 async function retryLatest() {
-	await loadLatest()
+	await loadLatest(selectedCategory.value)
 	void loadHot()
 }
 function retryHot() { void loadHot() }
@@ -879,6 +1007,9 @@ const currentCategoryLabel = computed(() => {
 const filteredLatest = computed(() => {
 	if (selectedCategory.value === 'all') return latestList.value
 	const id = Number(selectedCategory.value)
+	if (Object.prototype.hasOwnProperty.call(categoryLatestCache.value, id)) {
+		return categoryLatestCache.value[id] || []
+	}
 	return latestList.value.filter((item: any) => Number(item?.mediaId) === id)
 })
 
@@ -899,10 +1030,7 @@ const sortedLatest = computed(() => {
 	if (sortMode.value === 'name') {
 		return list.sort((a, b) => asText(a?.mangaName || a?.title).localeCompare(asText(b?.mangaName || b?.title), 'zh-Hans-CN'))
 	}
-	return list.sort((a, b) => {
-		const diff = timeValue(b?.updateTime || b?.chapterUpdateTime || b?.createTime) - timeValue(a?.updateTime || a?.chapterUpdateTime || a?.createTime)
-		return diff !== 0 ? diff : Number(b?.mangaId || 0) - Number(a?.mangaId || 0)
-	})
+	return sortLatestItems(list)
 })
 
 function selectSort(mode: 'update' | 'name') {
@@ -952,7 +1080,7 @@ function todayMeta(item: any): string {
 	const parts: string[] = []
 	const count = Number(item?.chapterCount ?? item?.chapterNum ?? item?.latest?.chapterCount ?? 0)
 	if (Number.isFinite(count) && count > 0) parts.push(`共 ${count} 话`)
-	const rel = relativeUpdate(item?.updateTime || item?.chapterUpdateTime)
+	const rel = relativeUpdate(item?.chapterUpdate || item?.updateTime || item?.createTime)
 	if (rel) parts.push(rel)
 	if (!parts.length) {
 		const chapter = asText(item?.latest?.chapterName || item?.latestChapterName || item?.chapterName)
@@ -966,17 +1094,15 @@ function todayMeta(item: any): string {
 }
 
 function selectCategory(id: 'all' | number) {
-	if (id === 'all') {
-		selectedCategory.value = 'all'
-		return
-	}
-	const hasMediaIds = latestList.value.some((item: any) => item?.mediaId !== undefined && item?.mediaId !== null)
-	if (latestList.value.length && !hasMediaIds) {
-		listState.remove(themeListKeys.manga(id))
-		void router.push(`/media/${id}`)
-		return
-	}
+	const previous = selectedCategory.value
+	if (previous === id) return
 	selectedCategory.value = id
+	if (id === 'all') {
+		if (!latestList.value.length) void loadLatest('all')
+		return
+	}
+	if (Object.prototype.hasOwnProperty.call(categoryLatestCache.value, id)) return
+	void loadLatest(id)
 }
 
 const progressMap = computed(() => {
@@ -1848,22 +1974,26 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 1099px) {
 	.pa-hero-row { grid-template-columns: minmax(0, 1fr); }
-	.pa-hero { --hero-cover-w: 128px; height: 240px; }
+	.pa-hero { --hero-cover-w: 128px; height: 260px; }
 	.pa-today-card { min-height: 0; }
 	.pa-today-list { flex-direction: row; gap: 8px; }
 	.pa-today-item { flex: 1; min-width: 0; }
 	.pa-today-item:hover { transform: none; }
 }
+@media (min-width: 768px) and (max-width: 1099px) {
+	.pa-today-card { height: 260px; }
+}
 @media (min-width: 1100px) {
 	.pa-hero-row { grid-template-columns: minmax(0, 1fr) 268px; gap: 18px; }
-	.pa-hero { --hero-cover-w: 150px; height: 280px; }
-	.pa-today-card { height: 280px; }
+	.pa-hero { --hero-cover-w: 150px; height: 310px; }
+	.pa-today-card { height: 310px; }
+	.pa-today-item { flex: 1 1 0; min-height: 0; }
 }
 @media (min-width: 1280px) {
 	.pa-manga-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-	.pa-hero { --hero-cover-w: clamp(160px, 11.5vw, 176px); height: clamp(300px, 21.5vw, 330px); }
-	.pa-today-card { height: clamp(300px, 21.5vw, 330px); }
+	.pa-hero { --hero-cover-w: clamp(182px, 12.8vw, 206px); height: clamp(340px, 24vw, 390px); }
+	.pa-today-card { height: clamp(340px, 24vw, 390px); }
 }
 @media (min-width: 1440px) {
 	.pa-manga-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px 14px; }
@@ -1876,7 +2006,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 767px) {
 	.sa-home { gap: 16px; }
-	.pa-hero { --hero-cover-w: 78px; height: clamp(200px, 54vw, 220px); border-radius: 18px; }
+	.pa-hero { --hero-cover-w: 78px; height: clamp(215px, 56vw, 240px); border-radius: 18px; }
 	.pa-hero-content {
 		left: 14px;
 		right: calc(var(--hero-cover-w) + 24px);

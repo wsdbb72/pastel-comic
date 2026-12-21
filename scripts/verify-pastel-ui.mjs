@@ -525,11 +525,13 @@ async function main() {
       else if (width >= 768) assert.ok(report.columns >= 3, `${label}: expected 3-4 columns, got ${report.columns}`)
       else assert.equal(report.columns, 2, `${label}: expected two columns on mobile, got ${report.columns}`)
       if (width >= 1280) {
-        assert.ok(report.heroHeight >= 295 && report.heroHeight <= 335, `${label}: desktop hero height ${report.heroHeight}`)
+        assert.ok(report.heroHeight >= 340 && report.heroHeight <= 390, `${label}: desktop hero height ${report.heroHeight}`)
+      } else if (width >= 1100) {
+        assert.ok(report.heroHeight >= 300 && report.heroHeight <= 320, `${label}: small desktop hero height ${report.heroHeight}`)
       } else if (width >= 768) {
-        assert.ok(report.heroHeight >= 230 && report.heroHeight <= 290, `${label}: tablet hero height ${report.heroHeight}`)
+        assert.ok(report.heroHeight >= 250 && report.heroHeight <= 270, `${label}: tablet hero height ${report.heroHeight}`)
       } else {
-        assert.ok(report.heroHeight >= 195 && report.heroHeight <= 225, `${label}: mobile hero height ${report.heroHeight}`)
+        assert.ok(report.heroHeight >= 215 && report.heroHeight <= 240, `${label}: mobile hero height ${report.heroHeight}`)
       }
       if (width >= 768) {
         assert.ok(report.radius === '20px' || report.radius === '22px', `${label}: desktop hero radius ${report.radius}`)

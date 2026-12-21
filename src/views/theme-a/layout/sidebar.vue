@@ -319,6 +319,9 @@ function goMedia(mediaId: number) {
 	padding: 2px 2px 16px;
 	flex-shrink: 0;
 }
+:global(html.is-macos-client) .sa-logo-wrap {
+	padding-top: var(--mac-titlebar-safe-top, 38px);
+}
 
 .sa-logo {
 	display: flex;
@@ -344,6 +347,8 @@ function goMedia(mediaId: number) {
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
 	line-height: 1.2;
 }
 
@@ -352,6 +357,9 @@ function goMedia(mediaId: number) {
 	font-weight: 800;
 	color: var(--pastel-text, #252840);
 	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 100%;
 	letter-spacing: 0.01em;
 }
 
@@ -362,6 +370,9 @@ function goMedia(mediaId: number) {
 	text-transform: none;
 	color: var(--pastel-primary, #6689F5);
 	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 100%;
 }
 
 .sa-collapse-btn {
@@ -444,7 +455,7 @@ function goMedia(mediaId: number) {
 	flex-direction: column;
 	gap: 3px;
 }
-.sa-media-nav { max-height: 220px; overflow-y: auto; scrollbar-width: thin; }
+.sa-media-nav { max-height: 220px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
 
 .sa-nav-item {
 	display: flex;
@@ -493,6 +504,7 @@ function goMedia(mediaId: number) {
 
 .sa-nav-label {
 	flex: 1;
+	min-width: 0;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;

@@ -289,15 +289,22 @@
 }
 
 /* ---- 滚动条 ---- */
+.sa-dark ::-webkit-scrollbar {
+	width: 6px;
+	height: 6px;
+}
 .sa-dark ::-webkit-scrollbar-track {
-	background: var(--sa-bg-soft);
+	background: transparent;
 }
 .sa-dark ::-webkit-scrollbar-thumb {
-	background: var(--sa-border);
-	border-radius: 0.4rem;
+	background: rgba(167, 139, 250, 0.28);
+	border-radius: 999px;
 }
 .sa-dark ::-webkit-scrollbar-thumb:hover {
-	background: var(--sa-text-muted);
+	background: rgba(167, 139, 250, 0.50);
+}
+.sa-dark ::-webkit-scrollbar-corner {
+	background: transparent;
 }
 
 /* ==========================================================================
@@ -789,4 +796,155 @@
 		inset 0 1px 0 rgba(255, 255, 255, 0.30),
 		0 0 0 3px rgba(130, 154, 255, 0.10),
 		0 4px 14px rgba(110, 130, 255, 0.36) !important;
+}
+
+/* ==========================================================================
+ * 内页液态玻璃深色统一（详情 / 章节列表 / 媒体库 / 书签 / 历史 / 搜索 / 收藏）
+ * 使用深色面板 token: rgba(27, 30, 54, 0.58) + blur(22px) saturate(155%)
+ * ========================================================================== */
+.style-a.sa-dark :is(
+  .ta-chapter-list, .ta-media, .ta-manga-list, .ta-media-list,
+  .bookmark-page, .history-page, .search-page, .collect-page,
+  .list-page-controls, .list-page-header,
+  .theme-legacy-manga-info, .legacy-manga-info-loading
+),
+.style-a-mobile.sa-dark :is(
+  .ta-chapter-list, .ta-media, .ta-manga-list, .ta-media-list,
+  .bookmark-page, .history-page, .search-page, .collect-page,
+  .list-page-controls, .list-page-header,
+  .theme-legacy-manga-info, .legacy-manga-info-loading
+) {
+  background: transparent !important;
+}
+
+.style-a.sa-dark :is(.theme-legacy-manga-info, .theme-legacy-manga-info-a, .theme-legacy-manga-info-b, .theme-legacy-manga-info-d),
+.style-a-mobile.sa-dark :is(.theme-legacy-manga-info, .theme-legacy-manga-info-a, .theme-legacy-manga-info-b, .theme-legacy-manga-info-d) {
+  --tmi-bg: transparent !important;
+  background: transparent !important;
+}
+
+.style-a.sa-dark :is(
+  .t-chapter-item--A, .t-history-item--A, .t-bookmark-item--A,
+  .ta-chapter-list .t-chapter-item,
+  .theme-legacy-manga-info .meta-info,
+  .theme-legacy-manga-info .action-panel,
+  .theme-legacy-manga-info .overview-cover,
+  .theme-legacy-manga-info .chapter-toolbar,
+  .theme-legacy-manga-info .character-item,
+  .theme-legacy-manga-info .chapter-list .chapter,
+  .ta-media .ta-media-card,
+  .pa-media-page .ta-media-card,
+  .pa-media-page .ta-modal-card,
+  .pa-media-page .pa-media-sheet,
+  .bookmark-page .t-bookmark-item,
+  .history-page .t-history-item,
+  .search-page .t-manga-card,
+  .search-page .t-chapter-item,
+  .list-page-panel
+) {
+  background: var(--pastel-panel-bg) !important;
+  border: 1px solid var(--pastel-panel-border) !important;
+  color: var(--pastel-panel-text) !important;
+  border-radius: 20px;
+  box-shadow: var(--pastel-panel-shadow) !important;
+  backdrop-filter: var(--pastel-panel-blur) !important;
+  -webkit-backdrop-filter: var(--pastel-panel-blur) !important;
+}
+
+.style-a.sa-dark :is(
+  .t-chapter-item--A:hover, .t-history-item--A:hover, .t-bookmark-item--A:hover,
+  .theme-legacy-manga-info .chapter-list .chapter:hover,
+  .ta-media .ta-media-card:hover,
+  .pa-media-page .ta-media-card:hover,
+  .search-page .t-manga-card:hover
+) {
+  background: var(--pastel-panel-bg-strong) !important;
+  border-color: rgba(130, 154, 255, 0.42) !important;
+  box-shadow: var(--pastel-panel-shadow-hover) !important;
+}
+
+.style-a.sa-dark .theme-legacy-manga-info :is(.action-reading, .action-management) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.style-a.sa-dark .style-a .theme-legacy-manga-info :is(.meta-info, .action-panel, .overview-cover, .chapter-toolbar, .character-item),
+.style-a.sa-dark .theme-legacy-manga-info :is(.meta-info, .action-panel, .overview-cover, .chapter-toolbar, .character-item) {
+  background: var(--pastel-panel-bg) !important;
+  border-color: var(--pastel-panel-border) !important;
+  backdrop-filter: var(--pastel-panel-blur) !important;
+  -webkit-backdrop-filter: var(--pastel-panel-blur) !important;
+}
+
+.style-a.sa-dark .theme-legacy-manga-info .action-panel {
+  background: var(--pastel-panel-bg) !important;
+}
+.style-a.sa-dark .theme-legacy-manga-info .action-button--primary {
+  background: var(--pastel-panel-accent-gradient) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+}
+.style-a.sa-dark .theme-legacy-manga-info :is(.action-button--outline, .action-button--quiet, .action-tool) {
+  background: var(--pastel-panel-control-bg) !important;
+  border-color: var(--pastel-panel-border) !important;
+  color: var(--pastel-panel-text-2) !important;
+}
+.style-a.sa-dark .theme-legacy-manga-info :is(.action-button--outline:hover, .action-button--quiet:hover, .action-button--quiet.is-selected, .action-tool:hover) {
+  background: var(--pastel-panel-accent-soft) !important;
+  border-color: var(--pastel-panel-accent) !important;
+  color: var(--pastel-panel-accent) !important;
+}
+
+.style-a.sa-dark :is(.list-page-controls, .list-page-header, .theme-legacy-manga-info .chapter-toolbar),
+.style-a-mobile.sa-dark :is(.list-page-controls, .list-page-header, .theme-legacy-manga-info .chapter-toolbar) {
+  --list-control-bg: var(--pastel-panel-bg) !important;
+  --list-control-text: var(--pastel-panel-text) !important;
+  --list-control-border: var(--pastel-panel-border) !important;
+  --list-control-accent: var(--pastel-panel-accent) !important;
+}
+
+.style-a.sa-dark :is(
+  .ta-chapter-list .ta-btn-back, .ta-chapter-list .ta-select,
+  .ta-media .ta-input, .ta-media .ta-select, .ta-media .ta-btn-ghost, .ta-media .ta-pagination button,
+  .ta-manga-list .ta-search, .ta-manga-list .ta-sort-chip,
+  .theme-legacy-manga-info .chapter-search-input, .theme-legacy-manga-info .view-switch,
+  .list-page-search, .list-page-panel .list-page-action, .list-page-header .list-page-filter-button,
+  .pa-media-page .pa-media-search, .pa-media-page .pa-media-sort, .pa-media-page .pa-view-toggle,
+  .pa-media-page .ta-btn-ghost, .sort-selector
+) {
+  background: var(--pastel-panel-control-bg) !important;
+  border: 1px solid var(--pastel-panel-border) !important;
+  color: var(--pastel-panel-text-2) !important;
+  box-shadow: var(--glass-border), 0 4px 12px rgba(0, 0, 0, 0.18) !important;
+  backdrop-filter: var(--glass-blur-soft) !important;
+  -webkit-backdrop-filter: var(--glass-blur-soft) !important;
+}
+
+.style-a.sa-dark .tmi-mobile-readbar {
+  background: var(--pastel-panel-bg-strong) !important;
+  border-color: var(--pastel-panel-border) !important;
+  box-shadow: var(--pastel-panel-shadow-hover) !important;
+  backdrop-filter: var(--pastel-panel-blur) !important;
+  -webkit-backdrop-filter: var(--pastel-panel-blur) !important;
+}
+.style-a.sa-dark .tmi-mobile-collect {
+  background: var(--pastel-panel-control-bg) !important;
+  border-color: var(--pastel-panel-border) !important;
+  color: var(--pastel-panel-text-2) !important;
+}
+.style-a.sa-dark .tmi-mobile-read {
+  background: var(--pastel-panel-accent-gradient) !important;
+}
+
+.style-a.sa-dark .theme-legacy-manga-info .chapter-title-line h2,
+.style-a.sa-dark .theme-legacy-manga-info .action-heading h3,
+.style-a.sa-dark .ta-chapter-list .ta-page-head h1,
+.style-a.sa-dark .ta-media .ta-media-name {
+  color: var(--pastel-panel-text) !important;
+}
+.style-a.sa-dark :is(.ta-chapter-list .ta-empty, .ta-media .ta-empty, .ta-media .ta-media-meta, .ta-media .ta-media-path, .ta-manga-list .ta-empty, .theme-legacy-manga-info .chapter-empty) {
+  color: var(--pastel-panel-text-3) !important;
 }

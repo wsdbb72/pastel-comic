@@ -101,8 +101,12 @@ function triggerAction(action: 'beforeChapter' | 'nextChapter') {
   width: 60rem;
   max-width: 78vw;
   height: 100%;
-  background: var(--theme-reader-topbar-bg, rgba(17, 24, 39, 0.96));
-  color: var(--theme-reader-topbar-text, #f8fafc);
+  border-right: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
+  background: var(--reader-glass-bg-strong, rgba(255, 255, 255, 0.84));
+  color: var(--reader-glass-text, #252840);
+  box-shadow: var(--reader-glass-shadow, 0 18px 44px rgba(72, 80, 140, 0.20));
+  backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
+  -webkit-backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
 }
 
 .tcd-header {
@@ -111,7 +115,7 @@ function triggerAction(action: 'beforeChapter' | 'nextChapter') {
   gap: 0.8rem;
   padding: 1.6rem 1.8rem 1rem;
   font-size: 1.5rem;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .tcd-title {
@@ -123,11 +127,12 @@ function triggerAction(action: 'beforeChapter' | 'nextChapter') {
 .tcd-count {
   flex-shrink: 0;
   padding: 0.1rem 0.8rem;
+  border: 1px solid var(--reader-glass-border-soft, rgba(102, 137, 245, 0.18));
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--reader-glass-surface, rgba(255, 255, 255, 0.56));
+  color: var(--reader-glass-accent, #6689F5);
   font-size: 1.15rem;
-  font-weight: 400;
-  opacity: 0.85;
+  font-weight: 600;
 }
 
 .tcd-list {
@@ -145,24 +150,28 @@ function triggerAction(action: 'beforeChapter' | 'nextChapter') {
   gap: 1rem;
   width: 100%;
   padding: 1.1rem 1.2rem;
-  border: 0;
-  border-radius: 0.8rem;
+  border: 1px solid transparent;
+  border-radius: 14px;
   background: transparent;
-  color: var(--theme-reader-topbar-text, #f8fafc);
+  color: var(--reader-glass-text, #252840);
   font-size: 1.3rem;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .tcd-item:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--reader-glass-surface-hover, rgba(102, 137, 245, 0.14));
+  border-color: var(--reader-glass-border-soft, rgba(102, 137, 245, 0.18));
+  color: var(--reader-glass-accent, #6689F5);
 }
 
 .tcd-item.is-active {
-  background: var(--theme-reader-topbar-accent, #60a5fa);
-  color: #0b1120;
+  background: var(--reader-glass-accent-gradient, linear-gradient(135deg, #6689F5, #829AFF));
+  border-color: transparent;
+  color: #fff;
   font-weight: 600;
+  box-shadow: 0 8px 20px rgba(102, 137, 245, 0.30);
 }
 
 .tcd-name {
@@ -174,42 +183,42 @@ function triggerAction(action: 'beforeChapter' | 'nextChapter') {
 
 .tcd-read {
   flex-shrink: 0;
-  color: #34d399;
+  color: var(--reader-glass-ok, #2E9A73);
   font-size: 1.5rem;
 }
 
-.tcd-item.is-active .tcd-read {
-  color: #0b1120;
-}
+.tcd-item.is-active .tcd-read { color: #fff; }
 
 .tcd-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.8rem;
   padding: 1rem 1.4rem calc(1.4rem + env(safe-area-inset-bottom));
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--reader-glass-border, rgba(255, 255, 255, 0.62));
 }
 
 .tcd-btn {
   height: 3.8rem;
-  border: 0;
-  border-radius: 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
   font-size: 1.3rem;
+  font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, transform 0.15s ease;
 }
+.tcd-btn:hover { transform: translateY(-1px); }
 
 .tcd-btn-warn {
-  background: rgba(251, 191, 36, 0.18);
-  color: #fbbf24;
+  background: var(--reader-glass-warn-bg, rgba(233, 180, 92, 0.18));
+  color: var(--reader-glass-warn, #A8751F);
 }
-.tcd-btn-warn:hover { background: rgba(251, 191, 36, 0.32); }
+.tcd-btn-warn:hover { background: var(--reader-glass-warn-bg, rgba(233, 180, 92, 0.30)); }
 
 .tcd-btn-ok {
-  background: rgba(52, 211, 153, 0.18);
-  color: #34d399;
+  background: var(--reader-glass-ok-bg, rgba(91, 196, 155, 0.16));
+  color: var(--reader-glass-ok, #2E9A73);
 }
-.tcd-btn-ok:hover { background: rgba(52, 211, 153, 0.32); }
+.tcd-btn-ok:hover { background: var(--reader-glass-ok-bg, rgba(91, 196, 155, 0.28)); }
 </style>
 
 <!-- append-to-body 后 el-drawer 挂到 body, 保证覆盖 imagesLoader 的 z-index:2000 遮罩 -->
