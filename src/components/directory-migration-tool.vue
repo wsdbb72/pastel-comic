@@ -11,7 +11,7 @@
 
     <section class="dmt-card">
       <div class="dmt-note">
-        这里填写的是 Smanga 服务端或 Docker 容器内可见的目录，不是当前浏览器所在电脑的目录。
+        这里填写的是宇宙漫画服务端或 Docker 容器内可见的目录，不是当前浏览器所在电脑的目录。
       </div>
 
       <section class="dmt-recent" aria-label="最近使用的迁移路径">

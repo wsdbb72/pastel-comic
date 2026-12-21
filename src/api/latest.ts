@@ -3,7 +3,7 @@
  * @Date: 2024-04-05 03:53:27
  * @LastEditors: lkw199711 lkw199711@163.com
  * @LastEditTime: 2025-03-14 21:07:21
- * @FilePath: \smanga\src\api\latest.ts
+ * @FilePath: \pastel-comic\src\api\latest.ts
  */
 import { ajax } from './index';
 import type { latestType } from '@/type/latest';

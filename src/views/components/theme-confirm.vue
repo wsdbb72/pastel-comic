@@ -1,7 +1,7 @@
 <template>
   <teleport to="body">
     <transition name="thd-fade">
-      <div v-if="themeConfirmState.visible" class="thd-mask smanga-backable" @click.self="cancel" @contextmenu.stop.prevent>
+      <div v-if="themeConfirmState.visible" class="thd-mask pastel-backable" @click.self="cancel" @contextmenu.stop.prevent>
         <div class="thd-card" role="alertdialog" aria-modal="true">
           <div class="thd-title">
             <span v-if="typeIcon" class="thc-icon" :class="`thc-icon--${options.type}`" aria-hidden="true">{{ typeIcon }}</span>

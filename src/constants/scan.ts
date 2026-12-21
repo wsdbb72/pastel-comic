@@ -12,8 +12,8 @@ export const fallbackScanTemplates: ScanTemplateInfo[] = [
 ];
 
 export const fallbackMetadataProfiles: MetadataProfileInfo[] = [
-  {key: 'auto', label: '自动识别', description: '.smanga 优先，其次 series.json 和 ComicInfo.xml'},
-  {key: 'smanga', label: 'SMANGA 元数据', description: '只扫描 .smanga 或 *-smanga-info'},
+  {key: 'auto', label: '自动识别', description: '内置元数据优先，其次 series.json 和 ComicInfo.xml'},
+  {key: 'smanga', label: 'Pastel Comic 元数据', description: '只扫描内置元数据标识文件'},
   {key: 'series-json', label: 'series.json', description: '只扫描漫画目录中的 series.json'},
   {key: 'comicinfo', label: 'ComicInfo.xml', description: '只扫描压缩章节内的 ComicInfo.xml'},
   {key: 'none', label: '不扫描元数据', description: '只建立漫画和章节'},

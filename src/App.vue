@@ -46,12 +46,12 @@ watchEffect(() => {
 });
 onBeforeUnmount(registerBackHandler(() => {
 	// 1. 关闭最上层弹窗 / 抽屉
-	const overlays = Array.from(document.querySelectorAll<HTMLElement>('.smanga-backable'))
+	const overlays = Array.from(document.querySelectorAll<HTMLElement>('.pastel-backable'))
 		.filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
 		.filter((el) => !el.matches('.sa-mobile-sidebar-backdrop, .sa-search-overlay, .sa-mine-backdrop'));
 	if (overlays.length) {
 		const overlay = overlays[overlays.length - 1];
-		const closer = overlay.querySelector<HTMLElement>('.smanga-back-close');
+		const closer = overlay.querySelector<HTMLElement>('.pastel-back-close');
 		(closer && closer.getClientRects().length > 0 ? closer : overlay).click();
 		return true;
 	}

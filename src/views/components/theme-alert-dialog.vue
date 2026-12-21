@@ -8,7 +8,7 @@
         role="presentation"
       >
         <section
-          class="theme-alert-dialog smanga-backable"
+          class="theme-alert-dialog pastel-backable"
           :role="currentAlert.kind === 'confirm' ? 'dialog' : 'alertdialog'"
           aria-modal="true"
           aria-labelledby="theme-alert-title"
@@ -29,7 +29,7 @@
             <button
               v-if="currentAlert.kind === 'confirm'"
               type="button"
-              class="theme-alert-cancel smanga-back-close"
+              class="theme-alert-cancel pastel-back-close"
               @click="dismiss(false)"
             >
               取消
@@ -38,7 +38,7 @@
               ref="confirmButton"
               type="button"
               class="theme-alert-confirm"
-              :class="{ 'smanga-back-close': currentAlert.kind === 'alert' }"
+              :class="{ 'pastel-back-close': currentAlert.kind === 'alert' }"
               @click="dismiss(true)"
             >
               确定

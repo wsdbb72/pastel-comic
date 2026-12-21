@@ -94,7 +94,7 @@
             <div class="ta-modal-title">新建媒体库</div>
             <p class="pa-modal-sub">设置媒体库名称和本地存储路径</p>
           </div>
-          <button type="button" class="pa-icon-btn smanga-back-close" aria-label="关闭" @click="closeAdd"><PastelIcon name="x" :size="18" /></button>
+          <button type="button" class="pa-icon-btn pastel-back-close" aria-label="关闭" @click="closeAdd"><PastelIcon name="x" :size="18" /></button>
         </div>
         <div class="ta-form">
           <label class="ta-label" for="pa-media-name">名称</label>
@@ -112,7 +112,7 @@
 
     <!-- 移动端底部操作抽屉 -->
     <Teleport to="body">
-      <div v-if="sheetMedia" class="pa-media-sheet-backdrop smanga-backable" @click.self="closeSheet">
+      <div v-if="sheetMedia" class="pa-media-sheet-backdrop pastel-backable" @click.self="closeSheet">
         <section class="pa-media-sheet" role="dialog" aria-modal="true" :aria-label="`${sheetMedia.mediaName || '媒体库'}操作`">
           <div class="pa-sheet-handle" />
           <div class="pa-sheet-title">{{ sheetMedia.mediaName || '未命名媒体库' }}</div>
@@ -122,7 +122,7 @@
           <button type="button" class="pa-sheet-action is-danger" @click="sheetDelete">
             <PastelIcon name="trash" :size="17" /><span>删除媒体库</span>
           </button>
-          <button type="button" class="pa-sheet-cancel smanga-back-close" @click="closeSheet">取消</button>
+          <button type="button" class="pa-sheet-cancel pastel-back-close" @click="closeSheet">取消</button>
         </section>
       </div>
     </Teleport>

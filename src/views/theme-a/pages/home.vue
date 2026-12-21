@@ -12,7 +12,15 @@
 							:class="{ 'is-active': index === currentSlide }"
 							:aria-hidden="index !== currentSlide"
 						>
-							<img v-if="heroBackground(slide)" class="pa-hero-bg" :src="heroBackground(slide)" alt="" draggable="false" @error="handleHeroImageError(slide)" />
+							<img
+								v-if="isSlideNear(index) && heroBackground(slide)"
+								class="pa-hero-bg"
+								:src="heroBackground(slide)"
+								alt=""
+								draggable="false"
+								decoding="async"
+								@error="handleHeroImageError(slide)"
+							/>
 							<div v-else class="pa-hero-bg pa-hero-bg--placeholder" aria-hidden="true" />
 
 							<!-- 多层液态玻璃渐进模糊过渡 -->
@@ -53,6 +61,7 @@
 							>
 								<span class="pa-hero-cover-frame">
 									<MediaCover
+										v-if="isSlideNear(index)"
 										:file="slide.cover"
 										cover-kind="manga"
 										:cover-id="slide.mangaId"
@@ -67,9 +76,11 @@
 											:src="heroBackground(slide)"
 											:alt="slide.title"
 											draggable="false"
+											decoding="async"
 											@error="handleHeroImageError(slide)"
 										/>
 									</MediaCover>
+									<span v-else class="pa-hero-cover-placeholder" aria-hidden="true" />
 								</span>
 							</button>
 						</div>
@@ -212,34 +223,6 @@
 			</div>
 		</div>
 
-		<!-- 最近更新 -->
-		<section id="sa-home-latest" class="pa-section">
-			<div class="pa-section-head">
-				<div class="pa-section-title">
-					<span class="pa-section-bar" />
-					<h2>最近更新</h2>
-					<span class="pa-section-sub">{{ currentCategoryLabel }} · {{ sortedLatest.length }} 部</span>
-				</div>
-				<button type="button" class="pa-more-link" @click="goLatestMore">查看更多 <PastelIcon name="chevron-right" :size="14" /></button>
-			</div>
-
-			<div v-if="loadingLatest" class="pa-skeleton-grid">
-				<PastelSkeleton variant="card" :count="12" />
-			</div>
-			<PastelErrorState v-else-if="latestError" title="最近更新加载失败" :description="latestErrorText" @retry="retryLatest" />
-			<PastelEmpty v-else-if="!sortedLatest.length" title="暂无最近更新" description="导入漫画或稍后再来看看" />
-			<div v-else :class="['pa-manga-grid', { 'is-list': viewMode === 'list' }]">
-				<PastelMangaCard
-					v-for="item in sortedLatest"
-					:key="item.mangaId"
-					:item="item"
-					:progress="progressFor(item)"
-					@click="goManga(item)"
-					@contextmenu="openThemeContextMenu($event, 'manga', item)"
-				/>
-			</div>
-		</section>
-
 		<!-- 继续阅读 -->
 		<section v-if="continueList.length" class="pa-section">
 			<div class="pa-section-head">
@@ -261,25 +244,27 @@
 			</div>
 		</section>
 
-		<!-- 热门推荐（存在真实热度接口数据时展示） -->
-		<section v-if="loadingHot || hotList.length" class="pa-section">
+		<!-- 最近更新（最多两排，其余进入完整列表） -->
+		<section id="sa-home-latest" class="pa-section">
 			<div class="pa-section-head">
 				<div class="pa-section-title">
-					<span class="pa-section-bar is-pink" />
-					<h2>热门推荐</h2>
-					<span class="pa-section-sub">基于全站真实阅读热度</span>
+					<span class="pa-section-bar" />
+					<h2>最近更新</h2>
+					<span class="pa-section-sub">{{ currentCategoryLabel }} · {{ sortedLatest.length }} 部</span>
 				</div>
+				<button type="button" class="pa-more-link" @click="goLatestMore">查看更多 <PastelIcon name="chevron-right" :size="14" /></button>
 			</div>
-			<div v-if="loadingHot" class="pa-skeleton-grid">
-				<PastelSkeleton variant="card" :count="6" />
+
+			<div v-if="loadingLatest" class="pa-skeleton-grid">
+				<PastelSkeleton variant="card" :count="latestSkeletonCount" />
 			</div>
-			<PastelErrorState v-else-if="hotError" title="热门推荐加载失败" @retry="retryHot" />
-			<div v-else class="pa-manga-grid">
+			<PastelErrorState v-else-if="latestError" title="最近更新加载失败" :description="latestErrorText" @retry="retryLatest" />
+			<PastelEmpty v-else-if="!sortedLatest.length" title="暂无最近更新" description="导入漫画或稍后再来看看" />
+			<div v-else :class="['pa-manga-grid', { 'is-list': viewMode === 'list' }]">
 				<PastelMangaCard
-					v-for="(item, index) in hotList"
-					:key="`hot-${item.mangaId}`"
+					v-for="item in latestDisplay"
+					:key="item.mangaId"
 					:item="item"
-					:rank="index + 1"
 					:progress="progressFor(item)"
 					@click="goManga(item)"
 					@contextmenu="openThemeContextMenu($event, 'manga', item)"
@@ -298,13 +283,40 @@
 				<button type="button" class="pa-more-link" @click="router.push('/collect')">进入书架 <PastelIcon name="chevron-right" :size="14" /></button>
 			</div>
 			<div v-if="loadingShelf" class="pa-skeleton-grid">
-				<PastelSkeleton variant="card" :count="6" />
+				<PastelSkeleton variant="card" :count="hotSkeletonCount" />
 			</div>
 			<div v-else class="pa-manga-grid">
 				<PastelMangaCard
 					v-for="item in shelfList"
 					:key="`shelf-${item.mangaId || item.collectId}`"
 					:item="item"
+					:progress="progressFor(item)"
+					@click="goManga(item)"
+					@contextmenu="openThemeContextMenu($event, 'manga', item)"
+				/>
+			</div>
+		</section>
+
+		<!-- 热门推荐（最下方，最多两排，其余进入排行榜） -->
+		<section v-if="loadingHot || hotList.length" class="pa-section">
+			<div class="pa-section-head">
+				<div class="pa-section-title">
+					<span class="pa-section-bar is-pink" />
+					<h2>热门推荐</h2>
+					<span class="pa-section-sub">基于全站真实阅读热度</span>
+				</div>
+				<button type="button" class="pa-more-link" @click="goHotMore">查看更多 <PastelIcon name="chevron-right" :size="14" /></button>
+			</div>
+			<div v-if="loadingHot" class="pa-skeleton-grid">
+				<PastelSkeleton variant="card" :count="hotSkeletonCount" />
+			</div>
+			<PastelErrorState v-else-if="hotError" title="热门推荐加载失败" @retry="retryHot" />
+			<div v-else class="pa-manga-grid">
+				<PastelMangaCard
+					v-for="(item, index) in hotDisplay"
+					:key="`hot-${item.mangaId}`"
+					:item="item"
+					:rank="index + 1"
 					:progress="progressFor(item)"
 					@click="goManga(item)"
 					@contextmenu="openThemeContextMenu($event, 'manga', item)"
@@ -334,6 +346,7 @@ import { openThemeContextMenu } from '@/views/context-menu'
 import { useGoRead } from '@/views/composables'
 import { useCollectionStatusStore } from '@/views/stores/collection-status'
 import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state'
+import { getServerKey, readScopedCookie } from '@/utils/persistence'
 
 const router = useRouter()
 const listState = useThemeListStateStore()
@@ -361,11 +374,16 @@ const heroRetryPending = ref(false)
 const slides = computed<HeroSlide[]>(() => heroSlides.value)
 const currentSlide = ref(0)
 const HERO_MAX_AUTO_RETRIES = 3
+const HERO_CACHE_TTL = 10 * 60 * 1000
+const HERO_COVER_TIMEOUT = 5000
+const HERO_DETAIL_TIMEOUT = 2500
 let carouselTimer: number | undefined
 let heroTouchX = 0
 let heroRetryTimer: number | undefined
 let heroGeneration = 0
 let heroAttempt = 0
+const heroCoverPending = new Set<number>()
+const heroInfoPending = new Set<number>()
 
 function startCarousel() {
 	pauseCarousel()
@@ -384,6 +402,20 @@ function goSlide(index: number) {
 }
 function nextSlide() { goSlide((currentSlide.value + 1) % slides.value.length) }
 function prevSlide() { goSlide((currentSlide.value + slides.value.length - 1) % slides.value.length) }
+function isSlideNear(index: number) {
+	const len = slides.value.length
+	if (!len) return false
+	const current = currentSlide.value % len
+	return index === current || index === (current + 1) % len
+}
+function nearSlideIndices() {
+	const len = heroSlides.value.length
+	if (!len) return []
+	const current = currentSlide.value % len
+	const indices = [current]
+	if (len > 1) indices.push((current + 1) % len)
+	return indices
+}
 function onHeroTouchStart(event: TouchEvent) {
 	heroTouchX = event.touches[0]?.clientX ?? 0
 	pauseCarousel()
@@ -496,9 +528,9 @@ async function loadLibraryMangaPool(): Promise<any[]> {
 		const id = Number(media?.mediaId ?? media?.id)
 		return Number.isFinite(id) && id > 0
 	})
-	const picked = shuffle(validLibraries).slice(0, 8)
+	const picked = shuffle(validLibraries).slice(0, 2)
 	if (!picked.length) return []
-	const pageSize = 60
+	const pageSize = 24
 	const settled = await Promise.allSettled(
 		picked.map(async (media: any) => {
 			const mediaId = Number(media?.mediaId ?? media?.id)
@@ -597,45 +629,166 @@ function buildMediaNameById() {
 	return map
 }
 
-async function hydrateHeroMedia(chosen: any[], generation: number) {
+function heroCacheKey() {
+	try {
+		const serverKey = getServerKey() || 'default'
+		const userId = readScopedCookie('userId') || 'anon'
+		return `pastel-comic.hero.v1.${serverKey}.${userId}`
+	} catch {
+		return 'pastel-comic.hero.v1.default.anon'
+	}
+}
+
+function readHeroCache(): HeroSlide[] {
+	try {
+		const raw = window.sessionStorage.getItem(heroCacheKey())
+		if (!raw) return []
+		const parsed = JSON.parse(raw)
+		if (!parsed || !Array.isArray(parsed.slides)) return []
+		if (!Number.isFinite(Number(parsed.savedAt)) || Date.now() - Number(parsed.savedAt) > HERO_CACHE_TTL) return []
+		return parsed.slides
+			.filter((item: any) => Number(item?.mangaId) > 0 && asText(item?.title))
+			.slice(0, 6)
+			.map((item: any) => ({
+				id: `manga-${Number(item.mangaId)}`,
+				mangaId: Number(item.mangaId),
+				title: asText(item.title),
+				author: asText(item.author) || '未知作者',
+				mediaName: asText(item.mediaName) || '精选推荐',
+				chapterCount: Math.max(0, Number(item.chapterCount) || 0),
+				description: asText(item.description),
+				cover: asText(item.cover),
+				coverVersion: asText(item.coverVersion),
+				chapterId: Math.max(0, Number(item.chapterId) || 0),
+				eyebrow: asText(item.eyebrow) || 'Pastel Comic · 随机推荐',
+			}))
+	} catch {
+		return []
+	}
+}
+
+function saveHeroCache(list: HeroSlide[]) {
+	try {
+		const payload = {
+			savedAt: Date.now(),
+			slides: list.slice(0, 6).map((item) => ({
+				mangaId: item.mangaId,
+				title: item.title,
+				author: item.author,
+				mediaName: item.mediaName,
+				chapterCount: item.chapterCount,
+				description: item.description,
+				cover: item.cover,
+				coverVersion: item.coverVersion,
+				chapterId: item.chapterId,
+				eyebrow: item.eyebrow,
+			})),
+		}
+		window.sessionStorage.setItem(heroCacheKey(), JSON.stringify(payload))
+	} catch {
+		// 隐私模式或配额不足时忽略缓存。
+	}
+}
+
+async function loadHeroCover(slide: HeroSlide, generation: number) {
+	const mangaId = Number(slide?.mangaId)
+	if (!Number.isFinite(mangaId) || mangaId <= 0 || heroBgMap.value[slide.id]) return
+	if (heroCoverPending.has(mangaId)) return
+	heroCoverPending.add(mangaId)
+	try {
+		const cover = coverOf(slide)
+		const version = asText(slide?.coverVersion)
+		const url = await withTimeout(
+			imageApi.getCover({ kind: 'manga', id: mangaId, file: cover, version, priority: 100 }),
+			HERO_COVER_TIMEOUT
+		)
+		if (!url || !active || generation !== heroGeneration) return
+		if (!heroSlides.value.some((item) => item.id === slide.id)) return
+		heroBgMap.value = { ...heroBgMap.value, [slide.id]: String(url) }
+	} catch {
+		// 封面失败时保留渐变占位，不阻塞轮播展示。
+	} finally {
+		heroCoverPending.delete(mangaId)
+	}
+}
+
+async function loadHeroInfo(slide: HeroSlide, generation: number) {
+	const mangaId = Number(slide?.mangaId)
+	if (!Number.isFinite(mangaId) || mangaId <= 0) return
+	if (heroInfoPending.has(mangaId)) return
+	heroInfoPending.add(mangaId)
+	try {
+		const info = await withTimeout(mangaApi.get_manga_info(mangaId), HERO_DETAIL_TIMEOUT)
+		if (!info || typeof info !== 'object' || !active || generation !== heroGeneration) return
+		const index = heroSlides.value.findIndex((item) => item.mangaId === mangaId)
+		if (index < 0) return
+		const previous = heroSlides.value[index]
+		const nextSlide = buildHeroSlide(
+			{ mangaId, cover: previous.cover, coverVersion: previous.coverVersion, updateTime: previous.coverVersion },
+			info,
+			index,
+			buildContinueById(),
+			buildMediaNameById()
+		)
+		if (nextSlide.title.startsWith('未命名')) nextSlide.title = previous.title
+		if (nextSlide.author === '未知作者') nextSlide.author = previous.author
+		if (!nextSlide.chapterCount) nextSlide.chapterCount = previous.chapterCount
+		if (!asText(info?.mangaDesc || info?.description || info?.introduce || info?.intro || info?.desc)) {
+			nextSlide.description = previous.description
+		}
+		const nextSlides = [...heroSlides.value]
+		nextSlides[index] = nextSlide
+		heroSlides.value = nextSlides
+	} catch {
+		// 详情仅用于补充作者等信息，失败不影响已展示的随机漫画轮播。
+	} finally {
+		heroInfoPending.delete(mangaId)
+	}
+}
+
+function ensureHeroAssets(generation = heroGeneration) {
+	if (!active) return
+	for (const index of nearSlideIndices()) {
+		const slide = heroSlides.value[index]
+		if (!slide) continue
+		void loadHeroCover(slide, generation)
+		if (slide.author === '未知作者' || !slide.description) void loadHeroInfo(slide, generation)
+	}
+}
+
+function applyHeroSlides(next: HeroSlide[], persist = true) {
+	heroGeneration += 1
+	const generation = heroGeneration
+	heroCoverPending.clear()
+	heroInfoPending.clear()
+	heroBgMap.value = {}
+	heroSlides.value = next
+	currentSlide.value = 0
+	heroAttempt = 0
+	heroError.value = ''
+	clearHeroRetry()
+	startCarousel()
+	if (persist) saveHeroCache(next)
+	ensureHeroAssets(generation)
+}
+
+function applyHeroCandidates(chosen: any[], persist = true) {
+	if (!chosen.length) return
 	const continueById = buildContinueById()
 	const mediaNameById = buildMediaNameById()
-	const enrichTask = Promise.all(chosen.map(async (item, index) => {
-		const mangaId = Number(item?.mangaId)
-		if (!Number.isFinite(mangaId) || mangaId <= 0) return
-		try {
-			const info = await withTimeout(mangaApi.get_manga_info(mangaId), 3500)
-			if (!active || generation !== heroGeneration || !info || typeof info !== 'object') return
-			const slideIndex = heroSlides.value.findIndex(slide => slide.mangaId === mangaId)
-			if (slideIndex < 0) return
-			const nextSlides = [...heroSlides.value]
-			nextSlides[slideIndex] = buildHeroSlide(item, info, index, continueById, mediaNameById)
-			heroSlides.value = nextSlides
-		} catch {
-			// 详情仅用于补充作者等信息，失败不影响已展示的随机漫画轮播。
-		}
-	}))
-	const coverTasks = chosen.map(async (item) => {
-		const mangaId = Number(item?.mangaId)
-		if (!Number.isFinite(mangaId) || mangaId <= 0) return
-		const cover = coverOf(item)
-		const version = asText(item?.updateTime)
-		try {
-			const url = await imageApi.getCover({
-				kind: 'manga',
-				id: mangaId,
-				file: cover,
-				version,
-				priority: 100,
-			})
-			if (!url || !active || generation !== heroGeneration) return
-			if (!heroSlides.value.some(slide => slide.mangaId === mangaId)) return
-			heroBgMap.value = { ...heroBgMap.value, [`manga-${mangaId}`]: String(url) }
-		} catch {
-			// 封面加载失败时保留占位与 MediaCover 渐变，不阻塞轮播展示。
-		}
-	})
-	await Promise.allSettled([enrichTask, ...coverTasks])
+	const next = chosen
+		.slice(0, 6)
+		.map((item, index) => buildHeroSlide(item, null, index, continueById, mediaNameById))
+	applyHeroSlides(next, persist)
+}
+
+function buildInstantHeroPool() {
+	return normalizeHeroCandidates([
+		...continueList.value,
+		...latestList.value,
+		...shelfList.value,
+		...hotList.value,
+	])
 }
 
 let heroRefreshing = false
@@ -675,31 +828,22 @@ async function refreshHeroSlides(force = false) {
 	heroRefreshing = true
 	heroError.value = ''
 	try {
-		const basePool = [...continueList.value, ...hotList.value, ...latestList.value, ...shelfList.value]
-		const libraryPool = await withTimeout(loadLibraryMangaPool(), 8000)
+		const instantPool = buildInstantHeroPool()
+		if (!heroSlides.value.length && instantPool.length) {
+			applyHeroCandidates(shuffle(instantPool).slice(0, 6), true)
+		}
+		const libraryPool = await withTimeout(loadLibraryMangaPool(), 3500)
 		if (!active) return
-		const candidates = normalizeHeroCandidates([...basePool, ...(libraryPool || [])])
+		if (!libraryPool && heroSlides.value.length) return
+		const candidates = normalizeHeroCandidates([...instantPool, ...(libraryPool || [])])
 		if (!candidates.length) {
+			if (heroSlides.value.length) return
 			heroSlides.value = []
-			heroError.value = libraryPool ? '暂无可推荐的漫画，导入漫画后会自动更新' : '推荐加载超时'
+			heroError.value = '暂无可推荐的漫画，导入漫画后会自动更新'
 			scheduleHeroRetry()
 			return
 		}
-		const chosen = shuffle(candidates).slice(0, 6)
-		const continueById = buildContinueById()
-		const mediaNameById = buildMediaNameById()
-		const next = chosen.map((item, index) =>
-			buildHeroSlide(item, null, index, continueById, mediaNameById)
-		)
-		heroGeneration += 1
-		const generation = heroGeneration
-		heroBgMap.value = {}
-		heroSlides.value = next
-		currentSlide.value = 0
-		heroAttempt = 0
-		heroError.value = ''
-		startCarousel()
-		void hydrateHeroMedia(chosen, generation)
+		applyHeroCandidates(shuffle(candidates).slice(0, 6), true)
 	} catch {
 		if (active && !heroSlides.value.length) {
 			heroError.value = '推荐加载失败'
@@ -725,6 +869,9 @@ watch(() => slides.value.length, () => {
 	if (currentSlide.value >= slides.value.length) currentSlide.value = 0
 	startCarousel()
 })
+watch(currentSlide, () => {
+	ensureHeroAssets()
+})
 
 const continueList = ref<any[]>([])
 const latestList = ref<any[]>([])
@@ -742,6 +889,10 @@ const sortMode = ref<'update' | 'name'>('update')
 const viewMode = ref<'grid' | 'list'>('grid')
 const showSortMenu = ref(false)
 const sortMenuRef = ref<HTMLElement | null>(null)
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1440)
+function syncViewportWidth() {
+	if (typeof window !== 'undefined') viewportWidth.value = window.innerWidth
+}
 let active = true
 
 async function loadContinue() {
@@ -1033,6 +1184,22 @@ const sortedLatest = computed(() => {
 	return sortLatestItems(list)
 })
 
+const homeColumns = computed(() => {
+	const width = viewportWidth.value
+	if (viewMode.value === 'list') return width <= 767 ? 1 : 2
+	if (width >= 1800) return 7
+	if (width >= 1440) return 6
+	if (width >= 1280) return 5
+	if (width >= 768) return 4
+	if (width >= 600) return 3
+	return 2
+})
+const homeTwoRowLimit = computed(() => Math.max(2, homeColumns.value * 2))
+const latestDisplay = computed(() => sortedLatest.value.slice(0, homeTwoRowLimit.value))
+const hotDisplay = computed(() => hotList.value.slice(0, homeTwoRowLimit.value))
+const latestSkeletonCount = computed(() => homeTwoRowLimit.value)
+const hotSkeletonCount = computed(() => homeTwoRowLimit.value)
+
 function selectSort(mode: 'update' | 'name') {
 	sortMode.value = mode
 	showSortMenu.value = false
@@ -1144,16 +1311,29 @@ function goLatestMore() {
 	}
 	void router.push('/media')
 }
+function goHotMore() {
+	void router.push('/ranking')
+}
 
 onMounted(() => {
 	void collectionStatus.ensureLoaded()
 	window.addEventListener('click', onHomeGlobalClick)
-	void refreshHeroSlides(true)
-	void loadContinue()
+	window.addEventListener('resize', syncViewportWidth, { passive: true })
+	syncViewportWidth()
+	const cachedHero = readHeroCache()
+	if (cachedHero.length) applyHeroSlides(cachedHero, false)
+	const continueTask = loadContinue()
 	void loadLibraries()
 	void loadShelf()
-	void loadLatest().then(() => {
-		if (active) void loadHot()
+	const latestTask = loadLatest()
+	Promise.allSettled([latestTask, continueTask]).then(() => {
+		if (!active) return
+		if (!heroSlides.value.length) {
+			const instantPool = buildInstantHeroPool()
+			if (instantPool.length) applyHeroCandidates(shuffle(instantPool).slice(0, 6), true)
+		}
+		void refreshHeroSlides(true)
+		void loadHot()
 	})
 })
 
@@ -1162,6 +1342,7 @@ onBeforeUnmount(() => {
 	clearHeroRetry()
 	heroGeneration += 1
 	window.removeEventListener('click', onHomeGlobalClick)
+	window.removeEventListener('resize', syncViewportWidth)
 	pauseCarousel()
 })
 </script>
@@ -1527,6 +1708,14 @@ onBeforeUnmount(() => {
 .pa-hero-cover-card:hover .pa-hero-cover-frame {
 	transform: translateY(-3px) scale(1.02);
 	box-shadow: 0 22px 46px rgba(26, 36, 100, 0.40), 0 6px 16px rgba(42, 62, 170, 0.20);
+}
+.pa-hero-cover-placeholder {
+	display: block;
+	width: 100%;
+	height: 100%;
+	background:
+		radial-gradient(circle at 30% 22%, rgba(102, 137, 245, 0.42), transparent 52%),
+		linear-gradient(135deg, #dfe6ff, #f3e3ff 54%, #ffe6f2);
 }
 .pa-hero-cover-frame :deep(.t-cover) {
 	width: 100%;

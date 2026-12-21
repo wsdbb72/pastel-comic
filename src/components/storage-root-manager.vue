@@ -16,7 +16,7 @@
     </div>
 
     <div class="srm-note">
-      Smanga 不负责登录或挂载网盘。请先在飞牛、操作系统或容器中完成挂载，再填写服务器实际可见的目录。
+      宇宙漫画不负责登录或挂载网盘。请先在飞牛、操作系统或容器中完成挂载，再填写服务器实际可见的目录。
     </div>
 
     <div v-if="loading" class="srm-empty">正在加载存储根…</div>
@@ -68,14 +68,14 @@
       <button :disabled="page >= Math.ceil(total / pageSize)" @click="changePage(page + 1)">下一页</button>
     </div>
 
-    <div v-if="dialogVisible" class="srm-overlay smanga-backable" @click.self="closeDialog">
+    <div v-if="dialogVisible" class="srm-overlay pastel-backable" @click.self="closeDialog">
       <div class="srm-dialog">
         <div class="srm-dialog-head">
           <div>
             <h2>{{ editingId ? '编辑存储根' : '新建存储根' }}</h2>
             <p>{{ editingId ? '修改挂载位置后，绑定路径将在后续阶段使用新位置。' : '先选择一个预设，再确认服务器上的真实目录。' }}</p>
           </div>
-          <button class="srm-close smanga-back-close" @click="closeDialog">×</button>
+          <button class="srm-close pastel-back-close" @click="closeDialog">×</button>
         </div>
 
         <div class="srm-dialog-body">
@@ -141,7 +141,7 @@
                   {{ testingPath ? '检测中…' : '测试路径' }}
                 </button>
               </div>
-              <small>填写 Smanga 服务端或 Docker 容器内可见的绝对路径，不是浏览器所在电脑的路径。</small>
+              <small>填写宇宙漫画服务端或 Docker 容器内可见的绝对路径，不是浏览器所在电脑的路径。</small>
             </label>
 
             <div v-if="checkResult" :class="['srm-test-result', checkResult.available ? 'ok' : 'error']">
@@ -399,7 +399,7 @@ onMounted(load)
 </script>
 
 <style scoped>
-.srm-root { max-width: var(--smanga-manage-max-width); color: #1f2937; }
+.srm-root { max-width: var(--pastel-manage-max-width); color: #1f2937; }
 .srm-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1.6rem; margin-bottom: 1.4rem; }
 .srm-head h1 { margin: 0 0 .5rem; font-size: 2.2rem; }
 .srm-head p { margin: 0; color: #6b7280; font-size: 1.3rem; }

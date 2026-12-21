@@ -3,8 +3,8 @@
 		<!-- 侧边栏 -->
 		<aside class="sb-sidebar">
 			<div class="sb-logo">
-				<SmangaLogoMark :variant="logoVariant" class="sb-logo-mark" />
-				<span class="sb-logo-text">smanga</span>
+				<PastelLogoMark :variant="logoVariant" class="sb-logo-mark" />
+				<span class="sb-logo-text">Pastel Comic</span>
 			</div>
 
 			<div class="sb-sec-title">{{ currentMenuTitle }}</div>
@@ -142,7 +142,7 @@ import PreviewPageView from '../preview-page.vue';
 import ManageB from '../manage/manage-b-manga.vue';
 import ManagePanel from '../manage/manage-panel.vue';
 import SettingB from '../setting/setting-b-manga.vue';
-import SmangaLogoMark from '../components/smanga-logo-mark.vue';
+import PastelLogoMark from '../components/pastel-logo-mark.vue';
 import type { LogoVariant } from '../components/logo-options';
 
 const props = defineProps<{

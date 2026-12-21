@@ -3,7 +3,7 @@
  * @Date: 2023-08-16 21:00:31
  * @LastEditors: error: error: git config user.name & please set dead value or install git && error: git config user.email & please set dead value or install git & please set dead value or install git
  * @LastEditTime: 2023-08-16 21:00:32
- * @FilePath: /smanga/src/type/tag.ts
+ * @FilePath: /pastel-comic/src/type/tag.ts
  *
  */
 type tagParams = {

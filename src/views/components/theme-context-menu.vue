@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <div v-if="themeContextMenu.visible && themeContextMenu.presentation === 'menu'" class="tcm-backdrop smanga-backable" @mousedown.self="closeThemeContextMenu">
+    <div v-if="themeContextMenu.visible && themeContextMenu.presentation === 'menu'" class="tcm-backdrop pastel-backable" @mousedown.self="closeThemeContextMenu">
       <div ref="menuEl" class="tcm-menu" :style="[positionStyle, skinStyle]" role="menu" @contextmenu.prevent>
         <div class="tcm-title">{{ title }}</div>
         <button v-for="action in actions" :key="action.key" class="tcm-action" :class="{ danger: action.danger }" :disabled="busy"
@@ -10,7 +10,7 @@
         </button>
       </div>
     </div>
-    <div v-if="themeContextMenu.visible && themeContextMenu.presentation === 'sheet'" class="tcm-sheet-backdrop smanga-backable" @click.self="closeThemeContextMenu">
+    <div v-if="themeContextMenu.visible && themeContextMenu.presentation === 'sheet'" class="tcm-sheet-backdrop pastel-backable" @click.self="closeThemeContextMenu">
       <section class="tcm-sheet" :style="skinStyle" role="dialog" aria-modal="true" :aria-label="`${title}操作`">
         <div class="tcm-sheet-handle" />
         <div class="tcm-sheet-title">{{ title }}</div>
@@ -19,7 +19,7 @@
           <span class="tcm-sheet-action-icon" aria-hidden="true">{{ action.icon }}</span>
           <span>{{ action.label }}</span>
         </button>
-        <button class="tcm-sheet-cancel smanga-back-close" type="button" @click="closeThemeContextMenu">取消</button>
+        <button class="tcm-sheet-cancel pastel-back-close" type="button" @click="closeThemeContextMenu">取消</button>
       </section>
     </div>
   </Teleport>
@@ -189,7 +189,7 @@ async function run(key: string) {
   }
   busy.value = true
   try {
-    if (key === 'remove' && !(await confirm('仅移除 Smanga 中的记录，不删除磁盘文件。'))) return
+    if (key === 'remove' && !(await confirm('仅从宇宙漫画移除记录，不删除磁盘文件。'))) return
     if (key === 'delete' && !(await confirm('将删除记录及对应实体文件，此操作不可恢复。'))) return
     if (themeContextMenu.target === 'manga') await runManga(key, data)
     if (themeContextMenu.target === 'chapter') await runChapter(key, data)

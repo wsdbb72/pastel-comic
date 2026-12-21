@@ -313,7 +313,7 @@ function dwonload_image() {
 
     const a = document.createElement('a');
     a.href = src;
-    a.download = 'smangaImage.png';
+    a.download = 'pastel-comic-image.png';
     a.click();
 }
 

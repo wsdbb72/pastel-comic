@@ -1,12 +1,12 @@
 <template>
-  <div v-if="modelValue" class="tm-edit-backdrop smanga-backable" @click.self="close">
+  <div v-if="modelValue" class="tm-edit-backdrop pastel-backable" @click.self="close">
     <div class="tm-edit-dialog">
       <header class="tm-edit-header">
         <div>
           <h2>编辑封面</h2>
           <p>从元数据附带的封面图中挑选一张作为该漫画的展示封面。</p>
         </div>
-        <button type="button" class="tm-icon-button smanga-back-close" aria-label="关闭" @click="close">×</button>
+        <button type="button" class="tm-icon-button pastel-back-close" aria-label="关闭" @click="close">×</button>
       </header>
 
       <div class="tm-edit-content">

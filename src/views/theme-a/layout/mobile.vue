@@ -71,7 +71,7 @@
 		</header>
 
 		<!-- 侧边栏（抽屉式） -->
-		<div v-if="showSidebar" class="sa-mobile-sidebar-backdrop smanga-backable" @click="showSidebar = false">
+		<div v-if="showSidebar" class="sa-mobile-sidebar-backdrop pastel-backable" @click="showSidebar = false">
 			<aside class="sa-mobile-sidebar" @click.stop>
 				<android-seat />
 				<div class="sa-sidebar-header">
@@ -196,7 +196,7 @@
 
 		<!-- 全屏搜索 -->
 		<transition name="sa-overlay-fade">
-			<section v-if="showSearch" class="sa-search-overlay smanga-backable" role="dialog" aria-modal="true" aria-label="全屏搜索">
+			<section v-if="showSearch" class="sa-search-overlay pastel-backable" role="dialog" aria-modal="true" aria-label="全屏搜索">
 				<header class="sa-search-head">
 					<form class="sa-search-bar" @submit.prevent="submitMobileSearch">
 						<PastelIcon name="search" :size="18" />
@@ -212,7 +212,7 @@
 							<PastelIcon name="x" :size="14" />
 						</button>
 					</form>
-					<button type="button" class="sa-search-cancel smanga-back-close" @click="closeSearchOverlay">取消</button>
+					<button type="button" class="sa-search-cancel pastel-back-close" @click="closeSearchOverlay">取消</button>
 				</header>
 				<div class="sa-search-body">
 					<template v-if="!searchKeyword.trim()">
@@ -275,7 +275,7 @@
 
 		<!-- 我的中心 -->
 		<transition name="sa-overlay-fade">
-			<div v-if="showMine" class="sa-mine-backdrop smanga-backable" @click="showMine = false">
+			<div v-if="showMine" class="sa-mine-backdrop pastel-backable" @click="showMine = false">
 				<section class="sa-mine-sheet" role="dialog" aria-modal="true" aria-label="我的" @click.stop>
 					<div class="sa-mine-handle" />
 					<div class="sa-mine-user">

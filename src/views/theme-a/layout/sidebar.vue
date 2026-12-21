@@ -287,10 +287,12 @@ function goMedia(mediaId: number) {
 <style scoped>
 .sa-sidebar {
 	position: relative;
-	flex-shrink: 0;
+	flex: 0 0 auto;
 	width: 200px;
 	min-width: 200px;
 	height: 100%;
+	max-height: 100%;
+	min-height: 0;
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
@@ -300,7 +302,7 @@ function goMedia(mediaId: number) {
 	border-right: 1px solid rgba(255, 255, 255, 0.48);
 	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 8px 0 28px rgba(88, 96, 156, 0.06);
 	transition: width 200ms ease, min-width 200ms ease;
-	padding: 16px 12px 12px;
+	padding: 16px 12px calc(12px + env(safe-area-inset-bottom, 0px));
 	padding-left: max(12px, env(safe-area-inset-left, 0px));
 	overflow: hidden;
 }
@@ -317,7 +319,9 @@ function goMedia(mediaId: number) {
 	justify-content: space-between;
 	gap: 6px;
 	padding: 2px 2px 16px;
+	flex: 0 0 auto;
 	flex-shrink: 0;
+	box-sizing: border-box;
 }
 :global(html.is-macos-client) .sa-logo-wrap {
 	padding-top: var(--mac-titlebar-safe-top, 38px);
@@ -405,12 +409,13 @@ function goMedia(mediaId: number) {
 }
 
 .sa-sidebar-scroll {
-	flex: 1;
+	flex: 1 1 auto;
 	min-height: 0;
 	overflow-y: auto;
 	overflow-x: hidden;
 	scrollbar-width: none;
 	padding-right: 2px;
+	overscroll-behavior: contain;
 }
 .sa-sidebar-scroll::-webkit-scrollbar { display: none; }
 
@@ -552,9 +557,12 @@ function goMedia(mediaId: number) {
 
 .sa-user {
 	position: relative;
+	flex: 0 0 auto;
 	flex-shrink: 0;
 	margin-top: 10px;
 	padding-top: 10px;
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+	box-sizing: border-box;
 	border-top: 1px solid color-mix(in srgb, var(--pastel-border, #E5E4F3) 80%, transparent);
 }
 

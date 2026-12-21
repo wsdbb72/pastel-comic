@@ -1,12 +1,12 @@
 <template>
-  <div v-if="modelValue" class="tm-edit-backdrop smanga-backable" @click.self="close">
+  <div v-if="modelValue" class="tm-edit-backdrop pastel-backable" @click.self="close">
     <form class="tm-edit-dialog" @submit.prevent="submit">
       <header class="tm-edit-header">
         <div>
           <h2>编辑元数据</h2>
           <p>修改漫画的标题、作者、发布时间、评分和简介等元数据信息。</p>
         </div>
-        <button type="button" class="tm-icon-button smanga-back-close" aria-label="关闭" @click="close">×</button>
+        <button type="button" class="tm-icon-button pastel-back-close" aria-label="关闭" @click="close">×</button>
       </header>
 
       <div class="tm-edit-content">

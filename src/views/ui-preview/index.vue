@@ -39,7 +39,7 @@
 							:aria-pressed="activeLogo === item.key"
 							@click="activeLogo = item.key"
 						>
-							<SmangaLogoMark :variant="item.key" />
+							<PastelLogoMark :variant="item.key" />
 							<span>{{ item.shortLabel }}</span>
 						</button>
 					</div>
@@ -114,7 +114,7 @@ import ReaderC from './reader/reader-c-dark.vue';
 import ReaderD from './reader/reader-d-desat.vue';
 // 移动端页面
 import PreviewPageMobile from './preview-page-mobile.vue';
-import SmangaLogoMark from './components/smanga-logo-mark.vue';
+import PastelLogoMark from './components/pastel-logo-mark.vue';
 import { logoOptions } from './components/logo-options';
 import type { LogoVariant } from './components/logo-options';
 

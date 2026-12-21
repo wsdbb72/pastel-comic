@@ -3,7 +3,7 @@
  * @Date: 2023-06-13 21:23:19
  * @LastEditors: lkw199711 lkw199711@163.com
  * @LastEditTime: 2024-08-08 21:39:07
- * @FilePath: \smanga\src\api\log.ts
+ * @FilePath: \pastel-comic\src\api\log.ts
  */
 import {ajax} from './index';
 

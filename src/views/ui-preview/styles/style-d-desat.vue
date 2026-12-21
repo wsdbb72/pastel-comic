@@ -3,8 +3,8 @@
 		<!-- 侧边栏 -->
 		<aside class="sd-sidebar">
 			<div class="sd-logo">
-				<SmangaLogoMark :variant="logoVariant" class="sd-logo-mark" />
-				<div class="sd-logo-text">smanga</div>
+				<PastelLogoMark :variant="logoVariant" class="sd-logo-mark" />
+				<div class="sd-logo-text">Pastel Comic</div>
 			</div>
 
 			<!-- 主题切换 -->
@@ -161,7 +161,7 @@ import PreviewPageView from '../preview-page.vue';
 import ManageD from '../manage/manage-d-desat.vue';
 import ManagePanel from '../manage/manage-panel.vue';
 import SettingD from '../setting/setting-d-desat.vue';
-import SmangaLogoMark from '../components/smanga-logo-mark.vue';
+import PastelLogoMark from '../components/pastel-logo-mark.vue';
 import type { LogoVariant } from '../components/logo-options';
 
 const props = defineProps<{

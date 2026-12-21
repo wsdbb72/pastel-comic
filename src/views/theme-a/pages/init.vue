@@ -75,7 +75,7 @@
         </div>
         <div class="ta-form-group">
           <label>数据库名</label>
-          <input v-model="form.database" type="text" placeholder="smanga" :disabled="submitting" />
+          <input v-model="form.database" type="text" placeholder="请输入数据库名称" :disabled="submitting" />
         </div>
       </div>
       <p v-else class="ta-db-hint">
@@ -188,7 +188,7 @@ const form = reactive({
   port: 3306,
   username: '',
   password: '',
-  database: 'smanga',
+  database: 'pastel_comic',
   adminUser: '',
   adminPass: '',
 })
@@ -203,7 +203,7 @@ const error = ref('')
 const countdown = ref(5)
 let timer: ReturnType<typeof setInterval> | null = null
 
-// 页面加载时读取 smanga.json 中已配置的数据库信息并预填
+// 页面加载时读取服务端配置中已配置的数据库信息并预填
 onMounted(async () => {
   try {
     const res = await ajax.get('/deploy/status')

@@ -82,13 +82,14 @@ const extraPageTitles: Record<string, string> = {
 	't-chapter-list': '章节列表',
 	't-serve-setting': '服务器设置',
 	't-manage-log': '系统日志',
+	't-ranking': '排行榜',
 }
 
 /** 根据路由 name 获取页面标题 */
 export function getPageTitle(routeName: string | undefined): string {
-	if (!routeName) return 'smanga'
+	if (!routeName) return '宇宙漫画'
 	const all = [...navMenu, ...adminNavMenu]
 	const item = all.find((m) => m.routeName === routeName)
 	if (item) return item.title || item.label
-	return extraPageTitles[routeName] || 'smanga'
+	return extraPageTitles[routeName] || '宇宙漫画'
 }

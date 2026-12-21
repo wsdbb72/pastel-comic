@@ -1,7 +1,7 @@
 <template>
   <!-- 跳页弹窗 -->
   <transition name="lrd-fade">
-    <div v-if="jumpVisible" class="lrd-mask smanga-backable" @click.self="closeJump" @contextmenu.stop.prevent>
+    <div v-if="jumpVisible" class="lrd-mask pastel-backable" @click.self="closeJump" @contextmenu.stop.prevent>
       <div class="lrd-card">
         <div class="lrd-title">{{ $t('browse.jumpPageTitle') }}</div>
 
@@ -30,7 +30,7 @@
 
   <!-- 图宽设置弹窗 -->
   <transition name="lrd-fade">
-    <div v-if="widthVisible" class="lrd-mask smanga-backable" @click.self="closeWidth" @contextmenu.stop.prevent>
+    <div v-if="widthVisible" class="lrd-mask pastel-backable" @click.self="closeWidth" @contextmenu.stop.prevent>
       <div class="lrd-card">
         <div class="lrd-title">{{ $t('browse.title.setViewWidth') }}</div>
 

@@ -9,7 +9,7 @@ export function useDarkUi() {
 			? preferencesStore.themeDColor === 'dark'
 			: preferencesStore.colorTheme === 'dark'
 		// Dialogs and select poppers can be teleported out of the themed layout.
-		root.classList.toggle('smanga-dark-ui', dark)
+		root.classList.toggle('pastel-dark-ui', dark)
 	})
-	onBeforeUnmount(() => root.classList.remove('smanga-dark-ui'))
+	onBeforeUnmount(() => root.classList.remove('pastel-dark-ui'))
 }

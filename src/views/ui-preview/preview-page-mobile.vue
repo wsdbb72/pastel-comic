@@ -3,7 +3,7 @@
 		<!-- 移动端顶部栏 -->
 		<header class="ppm-header">
 			<button v-if="showBack" class="ppm-back" @click="emit('back')">←</button>
-			<SmangaLogoMark :variant="logoVariant" class="ppm-logo-mark" />
+			<PastelLogoMark :variant="logoVariant" class="ppm-logo-mark" />
 			<div class="ppm-title">
 				<h1>{{ title }}</h1>
 			</div>
@@ -132,7 +132,7 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
 import MobileNavBar from './components/mobile/mobile-nav-bar.vue';
-import SmangaLogoMark from './components/smanga-logo-mark.vue';
+import PastelLogoMark from './components/pastel-logo-mark.vue';
 import type { LogoVariant } from './components/logo-options';
 import {
 	mediaList,

@@ -3,8 +3,8 @@
 		<!-- 侧边栏 -->
 		<aside class="sa-sidebar">
 			<div class="sa-logo">
-				<SmangaLogoMark :variant="logoVariant" class="sa-logo-mark" />
-				<div class="sa-logo-text">smanga</div>
+				<PastelLogoMark :variant="logoVariant" class="sa-logo-mark" />
+				<div class="sa-logo-text">Pastel Comic</div>
 			</div>
 
 			<div class="sa-sec-title">{{ currentMenuTitle }}</div>
@@ -148,7 +148,7 @@ import PreviewPageView from '../preview-page.vue';
 import ManageA from '../manage/manage-a-minimal.vue';
 import ManagePanel from '../manage/manage-panel.vue';
 import SettingA from '../setting/setting-a-minimal.vue';
-import SmangaLogoMark from '../components/smanga-logo-mark.vue';
+import PastelLogoMark from '../components/pastel-logo-mark.vue';
 import type { LogoVariant } from '../components/logo-options';
 
 const props = defineProps<{

@@ -3,8 +3,8 @@
 		<!-- 侧边栏 -->
 		<aside class="sc-sidebar">
 			<div class="sc-logo">
-				<SmangaLogoMark :variant="logoVariant" class="sc-logo-mark" />
-				<div class="sc-logo-text">smanga</div>
+				<PastelLogoMark :variant="logoVariant" class="sc-logo-mark" />
+				<div class="sc-logo-text">Pastel Comic</div>
 				<span class="sc-logo-ver">v4.3</span>
 			</div>
 
@@ -163,7 +163,7 @@ import PreviewPageView from '../preview-page.vue';
 import ManageC from '../manage/manage-c-dark.vue';
 import ManagePanel from '../manage/manage-panel.vue';
 import SettingC from '../setting/setting-c-dark.vue';
-import SmangaLogoMark from '../components/smanga-logo-mark.vue';
+import PastelLogoMark from '../components/pastel-logo-mark.vue';
 import type { LogoVariant } from '../components/logo-options';
 
 const props = defineProps<{

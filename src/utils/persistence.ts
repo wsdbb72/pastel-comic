@@ -8,8 +8,8 @@
 export const COOKIE_KEYS = {
 	// serverKey 已迁移至 localStorage（见 getServerKey），此处仅保留旧 cookie 名用于迁移清理。
 	serverKey: 'smanga-server-key',
-	// 以下为基础键名，实际写入 cookie 时统一加 {serverKey}-smanga- 前缀（见 scopedCookieKey），
-	// 避免同域名下多个 smanga 实例互相覆盖用户凭证。
+	// 以下为基础键名，实际写入 cookie 时统一加历史兼容前缀（见 scopedCookieKey），
+	// 避免同域名下多个宇宙漫画实例互相覆盖用户凭证。
 	userId: 'userId',
 	userName: 'userName',
 	header: 'header',
@@ -156,8 +156,8 @@ export function removeServerKey(): void {
 }
 
 /**
- * 用户资料/权限 cookie 统一加 {serverKey}-smanga- 前缀，与 token/role 的命名约定保持一致，
- * 避免同域名下多个 smanga 实例互相覆盖。
+ * 用户资料/权限 cookie 统一加历史兼容前缀，与 token/role 的命名约定保持一致，
+ * 避免同域名下多个宇宙漫画实例互相覆盖。
  */
 export function scopedCookieKey(key: string, serverKey = getServerKey()): string {
 	return serverKey ? `${serverKey}-smanga-${key}` : key

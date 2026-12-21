@@ -1,6 +1,6 @@
 <template>
 	<svg
-		class="smanga-logo-mark"
+		class="pastel-logo-mark"
 		viewBox="0 0 32 32"
 		fill="none"
 		xmlns="http://www.w3.org/2000/svg"
@@ -50,7 +50,7 @@ withDefaults(defineProps<{
 </script>
 
 <style scoped>
-.smanga-logo-mark {
+.pastel-logo-mark {
 	display: block;
 	flex: 0 0 auto;
 	width: 1em;

@@ -94,7 +94,7 @@
 }
 
 /* ---- 2. Element Plus 暗色变量 ---- */
-:is(.sa-dark, .tb-dark, .sd-dark, html.smanga-dark-ui) {
+:is(.sa-dark, .tb-dark, .sd-dark, html.pastel-dark-ui) {
 	color-scheme: dark;
 
 	--el-bg-color: var(--dm-card, #1e293b);
@@ -497,17 +497,17 @@
 }
 
 /* ---- 9. 弹层类（部分组件渲染在皮肤根节点之外） ---- */
-html.smanga-dark-ui .theme-alert-dialog {
+html.pastel-dark-ui .theme-alert-dialog {
 	background: var(--dm-card, #1e293b);
 	border-color: var(--dm-border, #334155);
 	color: var(--dm-text, #e5e7eb);
 }
 
-html.smanga-dark-ui :is(.theme-alert-message, .theme-alert-cancel) {
+html.pastel-dark-ui :is(.theme-alert-message, .theme-alert-cancel) {
 	color: var(--dm-text-2, #cbd5e1);
 }
 
-html.smanga-dark-ui .theme-alert-cancel {
+html.pastel-dark-ui .theme-alert-cancel {
 	background: var(--dm-elev, #1f2937);
 }
 

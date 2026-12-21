@@ -3,7 +3,7 @@
  * @Date: 2023-10-26 01:36:09
  * @LastEditors: lkw199711 lkw199711@163.com
  * @LastEditTime: 2023-10-26 02:13:07
- * @FilePath: /smanga/src/utils/queue.ts
+ * @FilePath: /pastel-comic/src/utils/queue.ts
  */
 
 /**

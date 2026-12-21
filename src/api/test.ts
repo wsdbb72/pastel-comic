@@ -3,7 +3,7 @@
  * @Date: 2024-04-05 03:53:27
  * @LastEditors: 梁楷文 lkw199711@163.com
  * @LastEditTime: 2024-05-29 11:45:48
- * @FilePath: \smanga\src\api\test.ts
+ * @FilePath: \pastel-comic\src\api\test.ts
  */
 import Axios from "axios";
 import {Cookies} from "@/utils";

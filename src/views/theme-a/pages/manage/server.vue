@@ -165,7 +165,7 @@
             </div>
             <div class="ta-form-row">
               <span class="ta-form-label">公网地址</span>
-              <input v-model="form.p2p.node.publicUrl" class="ta-input" placeholder="smanga.com:9797/api" style="width:36rem" />
+              <input v-model="form.p2p.node.publicUrl" class="ta-input" placeholder="example.com:9797/api" style="width:36rem" />
               <button class="ta-btn-sm" @click="saveSetting('p2p', 'node.publicUrl', form.p2p.node.publicUrl)">确定</button>
             </div>
             <div class="ta-form-row">

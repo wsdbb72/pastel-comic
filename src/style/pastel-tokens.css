@@ -147,7 +147,7 @@
 }
 
 /* 独立深色变量（背景/卡片/文字/主色），不使用 filter 反转 */
-:is(.sa-dark, .tb-dark, .sd-dark, .pastel-dark, html.smanga-dark-ui, [data-pastel-theme="dark"]) {
+:is(.sa-dark, .tb-dark, .sd-dark, .pastel-dark, html.pastel-dark-ui, [data-pastel-theme="dark"]) {
   --pastel-primary: #829AFF;
   --pastel-primary-hover: #9AAEFF;
   --pastel-primary-soft: #2C335F;
@@ -590,8 +590,8 @@
 .style-a .el-dialog,
 .style-a-mobile .el-dialog,
 .sa-dark .el-dialog,
-.smanga-dark-ui .el-dialog,
-.smanga-dark-ui .el-message-box {
+.pastel-dark-ui .el-dialog,
+.pastel-dark-ui .el-message-box {
   border-radius: 18px;
 }
 .style-a .el-button,
@@ -606,7 +606,7 @@
 }
 
 /* 深色 Element Plus 详细变量：确保弹窗/菜单/输入框全部适配 */
-:is(.sa-dark, html.smanga-dark-ui) {
+:is(.sa-dark, html.pastel-dark-ui) {
   color-scheme: dark;
   --el-bg-color: #252840;
   --el-bg-color-page: #171827;
@@ -649,24 +649,24 @@
 *::-webkit-scrollbar-thumb:hover { background: rgba(124, 147, 248, 0.48); }
 *::-webkit-scrollbar-corner { background: transparent; }
 
-:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) {
+:is(html.pastel-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) {
   scrollbar-color: rgba(167, 139, 250, 0.28) transparent;
 }
-:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar {
+:is(html.pastel-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
-:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-track {
+:is(html.pastel-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-track {
   background: transparent;
 }
-:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-thumb {
+:is(html.pastel-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: rgba(167, 139, 250, 0.28);
 }
-:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-thumb:hover {
+:is(html.pastel-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-thumb:hover {
   background: rgba(167, 139, 250, 0.50);
 }
-:is(html.smanga-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-corner {
+:is(html.pastel-dark-ui, .sa-dark, .tb-dark, .sd-dark, .pastel-dark, [data-pastel-theme="dark"]) ::-webkit-scrollbar-corner {
   background: transparent;
 }
 

@@ -3,7 +3,7 @@
  * @Date: 2024-05-29 14:56:36
  * @LastEditors: 梁楷文 lkw199711@163.com
  * @LastEditTime: 2024-05-29 15:03:01
- * @FilePath: \smanga\src\type\response.d.ts
+ * @FilePath: \pastel-comic\src\type\response.d.ts
  */
 export type ApiResponse<TData = unknown, TError = unknown> = {
   code: number;

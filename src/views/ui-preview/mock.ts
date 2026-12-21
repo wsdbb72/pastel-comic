@@ -185,7 +185,7 @@ export const serveSettingMock: SettingGroup[] = [
 		items: [
 			{ label: '服务端口', type: 'input', value: '9797' },
 			{ label: '允许局域网访问', type: 'switch', value: true },
-			{ label: '反向代理路径', type: 'input', value: '/smanga' },
+			{ label: '反向代理路径', type: 'input', value: '/pastel-comic' },
 		],
 	},
 	{

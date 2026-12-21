@@ -58,6 +58,7 @@ const sharedPages = {
   bookmark: () => import('./pages/bookmark.vue'),
   collect: () => import('./pages/collect.vue'),
   search: () => import('./pages/search.vue'),
+  ranking: () => import('./theme-a/pages/ranking.vue'),
 }
 
 // ---------- 各主题特有页面 ----------

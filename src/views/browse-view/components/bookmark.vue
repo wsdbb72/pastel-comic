@@ -3,7 +3,7 @@
  * @Date: 2023-09-26 02:24:07
  * @LastEditors: lkw199711 lkw199711@163.com
  * @LastEditTime: 2023-09-26 11:34:16
- * @FilePath: /smanga/src/views/browse-view/components/bookmark.vue
+ * @FilePath: /pastel-comic/src/views/browse-view/components/bookmark.vue
 -->
 <template>
 	<div class="bookmark" v-if="browse.bookmarkShow">

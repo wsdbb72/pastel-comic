@@ -1,7 +1,7 @@
 <template>
   <teleport to="body">
     <transition name="thd-fade">
-      <div v-if="modelValue" class="thd-mask smanga-backable" @click.self="close" @contextmenu.stop.prevent>
+      <div v-if="modelValue" class="thd-mask pastel-backable" @click.self="close" @contextmenu.stop.prevent>
         <div class="thd-card tsd-card" role="dialog" aria-modal="true">
           <div class="thd-title">{{ $t('themeShare.title') }}</div>
 
@@ -20,7 +20,7 @@
                   {{ p }}
                 </button>
               </div>
-              <input v-model="domain" class="thd-input" type="text" placeholder="example.smanga.com:9797" />
+              <input v-model="domain" class="thd-input" type="text" placeholder="example.pastelcomic.com:9797" />
             </div>
             <p class="tsd-note">{{ $t('themeShare.domainNote') }}</p>
 

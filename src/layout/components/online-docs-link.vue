@@ -1,7 +1,7 @@
 <template>
   <a
     class="online-docs-link"
-    href="https://lkw199711.github.io/smanga/"
+    href="https://github.com/wsdbb72/pastel-comic"
     target="_blank"
     rel="noopener noreferrer"
     :aria-label="iconOnly ? $t('sidebar.onlineDocs') : undefined"

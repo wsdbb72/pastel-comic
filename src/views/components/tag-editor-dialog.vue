@@ -1,7 +1,7 @@
 <template>
   <teleport to="body">
     <transition name="thd-fade">
-      <div v-if="visible" class="thd-mask smanga-backable" @click.self="close" @contextmenu.stop.prevent>
+      <div v-if="visible" class="thd-mask pastel-backable" @click.self="close" @contextmenu.stop.prevent>
         <div class="thd-card ted-card" role="dialog" aria-modal="true">
           <div class="ted-head">
             <div class="thd-title ted-title">{{ title || t('rightSidebar.editTags') }}</div>

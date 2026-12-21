@@ -3,7 +3,7 @@
  * @Date: 2023-03-17 20:18:30
  * @LastEditors: 梁楷文 lkw199711@163.com
  * @LastEditTime: 2024-08-06 18:49:54
- * @FilePath: \smanga\src\api\login.ts
+ * @FilePath: \pastel-comic\src\api\login.ts
  */
 import { ajax } from './index';
 
@@ -95,7 +95,7 @@ const loginApi = {
 				const url = window.URL.createObjectURL(new Blob([response.data]));
 				const a = document.createElement('a');
 				a.href = url;
-				a.download = 'smanga.apk'; // 指定下载文件名
+				a.download = 'pastel-comic-client.apk'; // 指定下载文件名
 				document.body.appendChild(a);
 				a.click();
 				a.remove();

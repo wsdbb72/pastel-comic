@@ -14,7 +14,7 @@
         </el-descriptions>
 
         <el-descriptions class="mt-4" :column="previewColumns" border>
-          <el-descriptions-item label=".smanga">{{ result.metadataSummary?.smanga ?? 0 }}</el-descriptions-item>
+          <el-descriptions-item label="内置元数据">{{ result.metadataSummary?.smanga ?? 0 }}</el-descriptions-item>
           <el-descriptions-item label="旁挂元数据">{{ result.metadataSummary?.smangaSidecar ?? 0 }}</el-descriptions-item>
           <el-descriptions-item label="series.json">{{ result.metadataSummary?.seriesJson ?? 0 }}</el-descriptions-item>
           <el-descriptions-item label="ComicInfo">{{ result.metadataSummary?.comicInfoCandidate ?? 0 }}</el-descriptions-item>

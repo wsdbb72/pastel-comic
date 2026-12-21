@@ -13,7 +13,7 @@
       <!-- 项目简介 -->
       <div v-if="activeTab === 'intro'" class="ta-section">
         <h2>项目简介</h2>
-        <p>Smanga 是一个简单易用、Docker直装的漫画流媒体阅读工具。以Emby、Plex为灵感，专为解决漫画阅读需求而开发。帮助您管理海量漫画资源，支持多种格式，并提供舒适的阅读体验。</p>
+        <p>宇宙漫画（Pastel Comic）是一个简单易用、Docker 直装的漫画流媒体阅读平台。以 Emby、Plex 为灵感，专为解决漫画阅读需求而开发，帮助您管理海量漫画资源，支持多种格式，并提供舒适的阅读体验。</p>
       </div>
 
       <!-- 功能特点 -->
@@ -31,39 +31,37 @@
       <div v-if="activeTab === 'install'" class="ta-section">
         <h2>安装指南</h2>
         <h3>Docker 安装 (推荐)</h3>
-        <pre class="ta-code"><code>docker run -itd --name smanga \
-  -p 3333:3306 \
+        <pre class="ta-code"><code>docker run -itd --name pastel-comic \
   -p 9797:9797 \
-  -v /mnt:/mnt \
-  -v /route/smanga:/data \
-  lkw199711/smanga-nodejs</code></pre>
+  -v /route/pastel-comic:/data \
+  ghcr.io/wsdbb72/pastel-comic:latest</code></pre>
 
         <h3>Docker Compose 部署</h3>
         <pre class="ta-code"><code>version: "3"
 services:
-  smanga:
-    image: lkw199711/smanga:alpha
+  pastel-comic:
+    image: ghcr.io/wsdbb72/pastel-comic:latest
     ports:
-      - 9797:80
+      - 9797:9797
     volumes:
-      - /route/smanga:/data
+      - /route/pastel-comic:/data
       - /mnt:/mnt
     environment:
       PUID: 1000
       PGID: 1000
       TZ: Asia/Shanghai
     restart: unless-stopped
-    container_name: smanga-alpha</code></pre>
+    container_name: pastel-comic</code></pre>
 
-        <h3>Windows 版本</h3>
-        <p>下载解压即可使用，更新时将原 data 目录复制到新版本目录。</p>
+        <h3>客户端</h3>
+        <p>桌面端与移动端客户端请前往 <a href="https://github.com/wsdbb72/pastel-comic-client/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a> 下载。</p>
       </div>
 
       <!-- 使用说明 -->
       <div v-if="activeTab === 'usage'" class="ta-section">
         <h2>使用说明</h2>
-        <h3>默认账号</h3>
-        <p>用户名: <code>smanga</code> | 密码: <code>smanga</code></p>
+        <h3>管理员账号</h3>
+        <p>首次部署时在初始化页面创建管理员账号。</p>
 
         <h3>新增媒体库</h3>
         <ol>
@@ -171,8 +169,8 @@ services:
         <p>元数据配置同样按路径保存。高级配置留空时，系统会根据所选的元数据识别方式生成默认值。</p>
         <pre class="ta-code"><code>{
   "version": 1,
-  "sources": ["smanga", "series-json", "comicinfo"],
-  "precedence": ["smanga", "series-json", "comicinfo"],
+  "sources": ["series-json", "comicinfo"],
+  "precedence": ["series-json", "comicinfo"],
   "overwriteExisting": false,
   "maxFileBytes": 1048576
 }</code></pre>
@@ -188,7 +186,7 @@ services:
             </tbody>
           </table>
         </div>
-        <p class="ta-tip"><code>.smanga</code> 和 <code>series.json</code> 是漫画级元数据，冲突时按 <code>precedence</code> 选择；压缩章节中的 <code>ComicInfo.xml</code> 是章节级元数据。</p>
+        <p class="ta-tip">内置元数据文件和 <code>series.json</code> 是漫画级元数据，冲突时按 <code>precedence</code> 选择；压缩章节中的 <code>ComicInfo.xml</code> 是章节级元数据。</p>
 
         <h3>管理、限制与回退</h3>
         <ul>
@@ -203,7 +201,7 @@ services:
       <!-- OPDS 外部支持 -->
       <div v-if="activeTab === 'external'" class="ta-section">
         <h2>外部支持 (OPDS)</h2>
-        <p>Smanga 内置了 OPDS 1.2 协议支持，可使用任意兼容 OPDS 的第三方阅读器（如可达漫画、Chunky Comic Reader、Panels等）直接订阅漫画库并在线阅读。</p>
+        <p>宇宙漫画内置了 OPDS 1.2 协议支持，可使用任意兼容 OPDS 的第三方阅读器（如可达漫画、Chunky Comic Reader、Panels 等）直接订阅漫画库并在线阅读。</p>
 
         <h3>功能概览</h3>
         <ul>
@@ -211,16 +209,16 @@ services:
           <li>搜索 (OpenSearch) / 最新更新 / 我的收藏 三个专用入口</li>
           <li>章节下载: 压缩包直接下载, 图片目录型章节自动打包为 CBZ</li>
           <li>OPDS-PSE 流式翻页: 支持按页请求, 边下边看</li>
-          <li>HTTP Basic Auth 鉴权, 沿用现有 smanga 账号</li>
+          <li>HTTP Basic Auth 鉴权，沿用现有宇宙漫画账号</li>
         </ul>
 
         <h3>订阅地址</h3>
         <p>在第三方阅读器中添加 OPDS 目录时填写:</p>
-        <p><strong>URL</strong>: <code>http(s)://&lt;你的smanga地址&gt;/opds</code></p>
-        <p><strong>用户名 / 密码</strong>: 您的 smanga 登录账号</p>
+        <p><strong>URL</strong>: <code>http(s)://&lt;你的宇宙漫画地址&gt;/opds</code></p>
+        <p><strong>用户名 / 密码</strong>: 您的宇宙漫画登录账号</p>
 
         <h3>Homepage 仪表盘集成</h3>
-        <p>Smanga 提供了对 Homepage 的原生适配，通过 customapi 组件即可把漫画库统计数据展示到 Homepage 首页。接口地址: <code>GET /homepage/statistic</code></p>
+        <p>宇宙漫画提供了对 Homepage 的原生适配，通过 customapi 组件即可把漫画库统计数据展示到 Homepage 首页。接口地址: <code>GET /homepage/statistic</code></p>
       </div>
 
       <!-- 注意事项 -->
@@ -248,10 +246,10 @@ services:
       <div v-if="activeTab === 'links'" class="ta-section">
         <h2>发布信息</h2>
         <div class="ta-links">
-          <a href="https://github.com/lkw199711/smanga" target="_blank" class="ta-link-item">🔗 GitHub 仓库</a>
-          <a href="https://hub.docker.com/r/lkw199711/smanga" target="_blank" class="ta-link-item">🐳 Docker 镜像</a>
-          <a href="https://jq.qq.com/?_wv=1027&k=CaeWd6im" target="_blank" class="ta-link-item">💬 QQ 交流群: 534086782</a>
-          <a href="https://t.me/+FFgQ7AMIdrg2M2Y1" target="_blank" class="ta-link-item">📨 Telegram 交流群</a>
+          <a href="https://github.com/wsdbb72/pastel-comic" target="_blank" class="ta-link-item">🔗 GitHub 仓库</a>
+          <a href="https://github.com/wsdbb72/pastel-comic-client" target="_blank" class="ta-link-item">📱 客户端仓库</a>
+          <a href="https://github.com/wsdbb72/pastel-comic/pkgs/container/pastel-comic" target="_blank" class="ta-link-item">🐳 容器镜像</a>
+          <a href="https://github.com/wsdbb72/pastel-comic/releases" target="_blank" class="ta-link-item">🚀 发布页面</a>
         </div>
 
         <h3 style="margin-top:2.4rem">版本更新记录</h3>
@@ -265,7 +263,7 @@ services:
     </div>
 
     <footer class="ta-footer">
-      <p>© {{ new Date().getFullYear() }} Smanga. 励志做最好的流媒体漫画阅读平台!</p>
+      <p>© {{ new Date().getFullYear() }} 宇宙漫画 Pastel Comic. 励志做最好的流媒体漫画阅读平台!</p>
     </footer>
   </div>
 </template>
@@ -315,7 +313,7 @@ const scanTemplateFields = [
 
 const metadataConfigFields = [
   { field: 'version', desc: '当前只支持 1' },
-  { field: 'sources', desc: '启用 smanga、series-json、comicinfo；空数组表示不读取元数据' },
+  { field: 'sources', desc: '启用 series-json、comicinfo；空数组表示不读取元数据' },
   { field: 'precedence', desc: '来源优先顺序，只能包含 sources 中已经启用的来源' },
   { field: 'overwriteExisting', desc: 'true 允许覆盖已有元数据，false 保留已入库数据' },
   { field: 'maxFileBytes', desc: '单文件读取上限：1024～10485760 字节，默认 1048576（1 MB）' },

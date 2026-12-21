@@ -322,7 +322,7 @@ const imageApi = {
 		const { data: objectUrl } = await img({data: {file, profile: 'original'}});
 		const link = document.createElement('a');
 		link.href = objectUrl;
-		link.download = file.split(/[\\/]/).pop() || 'smangaImage';
+		link.download = file.split(/[\\/]/).pop() || 'pastel-comic-image';
 		link.click();
 		window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
 	},

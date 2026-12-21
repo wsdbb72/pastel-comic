@@ -3,7 +3,7 @@
  * @Date: 2023-04-04 00:30:31
  * @LastEditors: 梁楷文 lkw199711@163.com
  * @LastEditTime: 2024-08-08 14:42:32
- * @FilePath: \smanga\src\api\search.ts
+ * @FilePath: \pastel-comic\src\api\search.ts
  */
 import {ajax} from './index';
 

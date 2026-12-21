@@ -82,7 +82,7 @@ const themeDStyle = computed(() => {
   --not-found-glow: var(--not-found-accent);
 }
 
-html.smanga-dark-ui .not-found {
+html.pastel-dark-ui .not-found {
   --not-found-back: #0f172a;
   --not-found-surface: #1e293b;
   --not-found-text: #e5e7eb;
@@ -93,12 +93,12 @@ html.smanga-dark-ui .not-found {
   color-scheme: dark;
 }
 
-html.smanga-dark-ui .not-found[data-theme='B'] {
+html.pastel-dark-ui .not-found[data-theme='B'] {
   --not-found-accent: #a5b4fc;
   --not-found-glow: #f0abfc;
 }
 
-html.smanga-dark-ui .not-found[data-theme='D'] {
+html.pastel-dark-ui .not-found[data-theme='D'] {
   --not-found-back: var(--not-found-d-back);
   --not-found-surface: #161a20;
   --not-found-text: #e6e8eb;

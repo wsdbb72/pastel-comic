@@ -1,6 +1,6 @@
 <template>
   <div class="storage-root-guide">
-    <p><strong>当前挂载路径</strong>填写 Smanga 服务端能够读取的绝对目录。请先在飞牛、服务器或挂载工具中连接网盘，再选一个包含漫画目录的上层文件夹。网盘预设会填入名称、类型和图标，挂载路径需要按实际位置填写。</p>
+    <p><strong>当前挂载路径</strong>填写 宇宙漫画服务端能够读取的绝对目录。请先在飞牛、服务器或挂载工具中连接网盘，再选一个包含漫画目录的上层文件夹。网盘预设会填入名称、类型和图标，挂载路径需要按实际位置填写。</p>
     <p class="guide-image-note">按图中编号操作。点击图片可查看原始尺寸，图中的挂载目录使用示例值。</p>
 
     <section>
@@ -26,21 +26,21 @@
         </li>
         <li>如果界面只显示「远程挂载 / 115」这样的导航名称，可以在飞牛 SSH 终端运行 <code>findmnt -o TARGET,FSTYPE</code> 查看挂载点，再用 <code>ls -la</code> 检查哪个目录下能看到熟悉的漫画文件夹。路径以自己的设备为准。</li>
       </ol>
-      <p>如果在飞牛上用 Docker 部署 Smanga，拿到宿主机路径后，继续看下面的容器映射步骤。<a href="https://help.fnnas.com/articles/v1/contact/user-role" target="_blank" rel="noopener noreferrer">飞牛远程挂载与用户权限</a></p>
+      <p>如果在飞牛上用 Docker 部署宇宙漫画，拿到宿主机路径后，继续看下面的容器映射步骤。<a href="https://help.fnnas.com/articles/v1/contact/user-role" target="_blank" rel="noopener noreferrer">飞牛远程挂载与用户权限</a></p>
     </section>
 
     <section>
-      <h3>其他网盘或直接安装 Smanga</h3>
+      <h3>其他网盘或直接安装宇宙漫画</h3>
       <p>在挂载工具中查看网盘的本地挂载点。OpenList、AList 的虚拟路径和 WebDAV 地址需要先通过系统或挂载工具映射成目录。</p>
       <ul>
-        <li><strong>Linux</strong> 在 Smanga 所在的服务器上进入挂载目录，执行 <code>pwd -P</code> 显示完整路径，例如 <code>/mnt/cloud/115</code>。</li>
-        <li><strong>Windows</strong> 在运行 Smanga 的电脑上，用资源管理器打开目标文件夹，按 <kbd>Alt</kbd> + <kbd>D</kbd> 选中地址栏，再按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 复制路径，例如 <code>Z:\漫画</code>。使用映射盘符时，请确认运行 Smanga 的账号也能访问该盘符。</li>
+        <li><strong>Linux</strong> 在宇宙漫画所在的服务器上进入挂载目录，执行 <code>pwd -P</code> 显示完整路径，例如 <code>/mnt/cloud/115</code>。</li>
+        <li><strong>Windows</strong> 在宇宙漫画所在的电脑上，用资源管理器打开目标文件夹，按 <kbd>Alt</kbd> + <kbd>D</kbd> 选中地址栏，再按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 复制路径，例如 <code>Z:\漫画</code>。使用映射盘符时，请确认运行宇宙漫画的账号也能访问该盘符。</li>
       </ul>
     </section>
 
     <section>
       <h3>飞牛 Docker 部署映射整个 /vol02</h3>
-      <p>确认网盘已经挂载后，在飞牛的 Smanga 容器设置里，将宿主机目录和容器目录都设为 <code>/vol02</code>。使用 Docker Compose 时，在 Smanga 服务的 <code>volumes</code> 中添加下面这一项。</p>
+      <p>确认网盘已经挂载后，在飞牛的宇宙漫画容器设置里，将宿主机目录和容器目录都设为 <code>/vol02</code>。使用 Docker Compose 时，在宇宙漫画服务的 <code>volumes</code> 中添加下面这一项。</p>
       <pre><code>volumes:
   - /vol02:/vol02</code></pre>
       <figure class="guide-figure">
@@ -49,13 +49,13 @@
         </a>
         <figcaption>图 3 · 飞牛 Docker 的「YAML 配置」节选</figcaption>
       </figure>
-      <p>应用配置后，已经挂载在 <code>/vol02</code> 下的各个网盘共用这条映射，容器内外的路径相同。在 Smanga 里为每个网盘填写各自的完整目录，例如 <code>/vol02/115-example</code>。把示例路径换成你在飞牛上查到的实际路径。</p>
-      <p>用 <code>docker exec smanga ls -la /vol02/115-example</code> 确认容器里能列出网盘中的漫画目录。把 <code>smanga</code> 换成实际容器名。如果在容器启动后才挂载或重新连接网盘，先确认飞牛能看到网盘内容，再重启 Smanga 容器并重新检查。<a href="https://docs.docker.com/engine/storage/bind-mounts/" target="_blank" rel="noopener noreferrer">Docker 目录映射文档</a></p>
+      <p>应用配置后，已经挂载在 <code>/vol02</code> 下的各个网盘共用这条映射，容器内外的路径相同。在宇宙漫画里为每个网盘填写各自的完整目录，例如 <code>/vol02/115-example</code>。把示例路径换成你在飞牛上查到的实际路径。</p>
+      <p>用 <code>docker exec pastel-comic ls -la /vol02/115-example</code> 确认容器里能列出网盘中的漫画目录。把 <code>pastel-comic</code> 换成实际容器名。如果在容器启动后才挂载或重新连接网盘，先确认飞牛能看到网盘内容，再重启宇宙漫画容器并重新检查。<a href="https://docs.docker.com/engine/storage/bind-mounts/" target="_blank" rel="noopener noreferrer">Docker 目录映射文档</a></p>
       <p>如果网盘挂载在其他位置，请查看该目录在容器中的映射位置，填写容器内对应的完整网盘路径。</p>
     </section>
 
     <section>
-      <h3>在 Smanga 添加存储根并绑定媒体库</h3>
+      <h3>在宇宙漫画添加存储根并绑定媒体库</h3>
       <ol>
         <li>
           进入<strong>存储根管理 → 新建存储根</strong>，选择对应的网盘预设或<strong>自定义</strong>，填写<strong>当前挂载路径</strong>。
@@ -97,7 +97,7 @@
       <h3>路径检测或扫描失败时</h3>
       <ul>
         <li><strong>目录不存在或挂载尚未就绪。</strong>先在飞牛或宿主机打开挂载目录，再检查 Docker 映射和容器内路径。</li>
-        <li><strong>Smanga 没有读取该目录的权限。</strong>检查运行 Smanga 的账号能否进入目录并读取文件。使用 Docker 时，也要检查容器中实际运行服务的账号权限。</li>
+        <li><strong>宇宙漫画没有读取该目录的权限。</strong>检查运行宇宙漫画的账号能否进入目录并读取文件。使用 Docker 时，也要检查容器中实际运行服务的账号权限。</li>
         <li><strong>目录可访问，但扫描不到漫画。</strong>确认挂载仍在线，容器里能看到实际文件，并检查媒体库填写的相对路径。</li>
         <li><strong>重新挂载后路径变化。</strong>如果新的挂载目录仍在 <code>/vol02</code> 下，且漫画目录结构保持原样，在已绑定的存储根中填写新的完整路径即可。</li>
       </ul>
@@ -109,10 +109,10 @@
 import remoteMountsImage from '../assets/storage-root-guide/fnos-remote-mounts.png'
 import copyMountPathImage from '../assets/storage-root-guide/fnos-copy-mount-path.png'
 import dockerMappingImage from '../assets/storage-root-guide/fnos-docker-mapping.png'
-import openStorageRootsImage from '../assets/storage-root-guide/smanga-open-storage-roots.png'
-import selectPresetImage from '../assets/storage-root-guide/smanga-select-preset.png'
-import testStorageRootImage from '../assets/storage-root-guide/smanga-test-storage-root.png'
-import bindMediaPathImage from '../assets/storage-root-guide/smanga-bind-media-path.png'
+import openStorageRootsImage from '../assets/storage-root-guide/pastel-open-storage-roots.png'
+import selectPresetImage from '../assets/storage-root-guide/pastel-select-preset.png'
+import testStorageRootImage from '../assets/storage-root-guide/pastel-test-storage-root.png'
+import bindMediaPathImage from '../assets/storage-root-guide/pastel-bind-media-path.png'
 </script>
 
 <style scoped>
