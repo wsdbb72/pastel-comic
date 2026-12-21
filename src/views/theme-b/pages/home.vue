@@ -103,7 +103,7 @@ onMounted(async () => {
 		}
 		if (continueRes.status === 'fulfilled') continueList.value = continueRes.value
 		if (latestRes.status === 'fulfilled') {
-			latestList.value = Array.isArray(latestRes.value) ? latestRes.value : (latestRes.value?.list || [])
+			latestList.value = Array.isArray(latestRes.value) ? latestRes.value : []
 		}
 		if (rankingRes.status === 'fulfilled') {
 			const ids = Array.isArray(rankingRes.value)

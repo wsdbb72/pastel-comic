@@ -8,6 +8,17 @@
 import { ajax } from './index';
 import type { latestType } from '@/type/latest';
 
+function pickList(payload: any): any[] {
+	if (!payload) return [];
+	if (Array.isArray(payload)) return payload;
+	if (Array.isArray(payload.list)) return payload.list;
+	if (Array.isArray(payload.records)) return payload.records;
+	if (Array.isArray(payload.data)) return payload.data;
+	if (Array.isArray(payload.data?.list)) return payload.data.list;
+	if (Array.isArray(payload.data?.records)) return payload.data.records;
+	return [];
+}
+
 /**
  * @description: 上次阅读记录
  * @return {*}
@@ -55,9 +66,8 @@ const latestApi = {
 	 * @return {*}
 	 */
 	async get(page = 1, pageSize = 10) {
-		const res = ajax.get('latest', { params: { page, pageSize } });
-
-		return (await res).data.list;
+		const res = await ajax.get('latest', { params: { page, pageSize }, timeout: 15 * 1000 });
+		return pickList(res?.data);
 	},
 
 	/**
@@ -65,7 +75,7 @@ const latestApi = {
 	 */
 	async get_progress(page = 1, pageSize = 6) {
 		const res = await ajax.get('latest/progress', { params: { page, pageSize } });
-		return res.data.list || [];
+		return pickList(res?.data);
 	},
 };
 

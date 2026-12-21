@@ -712,7 +712,7 @@ async function main() {
             toggleBackdrop: toggle ? (getComputedStyle(toggle).backdropFilter || getComputedStyle(toggle).webkitBackdropFilter || '') : '',
           }
         })()`)
-        assert.equal(loginInfo.href, 'https://github.com/wsdbb72/smanga-macos/', `${label}: download link changed`)
+        assert.equal(loginInfo.href, 'https://github.com/wsdbb72/pastel-comic-client/', `${label}: download link changed`)
         assert.equal(loginInfo.logo, true, `${label}: brand logo missing`)
         assert.equal(loginInfo.title, '宇宙漫画', `${label}: brand title changed`)
         assert.equal(loginInfo.subtitle, 'Pastel Comic', `${label}: login subtitle changed`) 

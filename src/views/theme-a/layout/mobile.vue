@@ -20,7 +20,7 @@
 				type="button"
 				class="sa-menu-toggle"
 				aria-label="打开导航"
-				@click="showSidebar = !showSidebar"
+				@click="toggleSidebar"
 			>
 				<PastelIcon name="menu" :size="20" />
 			</button>
@@ -31,7 +31,7 @@
 					<small class="sa-mobile-brand-sub">Pastel Comic</small>
 				</span>
 			</div>
-			<div v-if="route.meta.mobileHeaderActions !== 'full'" class="sa-mobile-page-title">
+			<div v-if="route.meta.mobileHeaderActions !== 'full' && route.name !== 't-home'" class="sa-mobile-page-title">
 				<h1 v-if="route.meta.mobileHeaderActions" class="sa-mobile-page-title-text">{{ pageTitle }}</h1>
 				<span v-else class="sa-mobile-page-sub">{{ pageTitle }}</span>
 			</div>
@@ -171,7 +171,8 @@
 							<span class="sa-nav-label">{{ m.mediaName || m.mediaId }}</span>
 							<span class="sa-nav-count">{{ m.mangaCount || 0 }}</span>
 						</button>
-						<div v-if="sidebarMediaList.length === 0" class="sa-nav-empty">暂无媒体库</div>
+						<div v-if="sidebarMediaLoading && sidebarMediaList.length === 0" class="sa-nav-empty">加载中…</div>
+						<div v-else-if="sidebarMediaList.length === 0" class="sa-nav-empty">暂无媒体库</div>
 					</nav>
 				</mobile-drawer-content>
 			</aside>
@@ -346,6 +347,7 @@ import { provideMobileHeaderActions } from '@/views/composables/use-mobile-heade
 import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state'
 import { adminNavMenu as adminMenu, getPageTitle } from '@/views/constants/menu'
 import { BACK_PRIORITIES, registerBackHandler } from '@/utils/native-bridge'
+import { onMediaOperation } from '@/utils/cache'
 import '@/style/pastel-tokens.css'
 import './dark-overrides.css'
 
@@ -356,6 +358,7 @@ const showMine = ref(false)
 const showMobileUserDropdown = ref(false)
 const mobileAvatarBlobUrl = ref('')
 const sidebarMediaList = ref<any[]>([])
+const sidebarMediaLoading = ref(false)
 const router = useRouter()
 const route = useRoute()
 const mobileHeaderActions = provideMobileHeaderActions(showSidebar)
@@ -425,16 +428,35 @@ function openMineSheet(closeUserMenu = false) {
 }
 
 function navigateTo(path: string) {
-	router.push(path)
+	void router.push(path)
 	showSidebar.value = false
 	showMine.value = false
 	showMobileUserDropdown.value = false
 }
 
+async function toggleSidebar() {
+	showSidebar.value = !showSidebar.value
+	if (showSidebar.value && sidebarMediaList.value.length === 0) void loadSidebarMedia()
+}
+
+async function loadSidebarMedia() {
+	if (sidebarMediaLoading.value) return
+	sidebarMediaLoading.value = true
+	try {
+		sidebarMediaList.value = await mediaStatsApi.getMediaWithCounts()
+	} catch {
+		sidebarMediaList.value = []
+	} finally {
+		sidebarMediaLoading.value = false
+	}
+}
+
 function navigateToMedia(mediaId: number) {
 	listState.remove(themeListKeys.manga(mediaId))
-	router.push(`/media/${mediaId}`)
+	void router.push(`/media/${mediaId}`)
 	showSidebar.value = false
+	showMine.value = false
+	showMobileUserDropdown.value = false
 }
 
 /* ---- 用户下拉 ---- */
@@ -445,14 +467,14 @@ function goMobileSettings() {
 	showMobileUserDropdown.value = false
 	showSidebar.value = false
 	showMine.value = false
-	router.push('/setting/user')
+	void router.push('/setting/user')
 }
 function mobileLogout() {
 	session.logout()
 	showMobileUserDropdown.value = false
 	showSidebar.value = false
 	showMine.value = false
-	router.push('/login')
+	void router.push('/login')
 }
 function onSidebarClick(e: MouseEvent) {
 	const target = e.target as HTMLElement | null
@@ -586,13 +608,19 @@ watch(showSearch, (open) => {
 })
 
 /* ---- 头像 ---- */
+let avatarLoadSeq = 0
 async function loadMobileAvatar() {
+	const seq = ++avatarLoadSeq
 	if (!userInfo.avatarPath) {
 		mobileAvatarBlobUrl.value = ''
 		return
 	}
-	const blobUrl = await imageApi.get({ file: userInfo.avatarPath })
-	mobileAvatarBlobUrl.value = blobUrl || ''
+	try {
+		const blobUrl = await imageApi.get({ file: userInfo.avatarPath })
+		if (seq === avatarLoadSeq) mobileAvatarBlobUrl.value = typeof blobUrl === 'string' ? blobUrl : ''
+	} catch {
+		if (seq === avatarLoadSeq) mobileAvatarBlobUrl.value = ''
+	}
 }
 watch(() => userInfo.avatarPath, loadMobileAvatar, { immediate: true })
 
@@ -606,19 +634,21 @@ onBeforeUnmount(registerBackHandler(() => {
 }, { priority: BACK_PRIORITIES.PANEL, id: 'theme-a-mobile-panel-back' }))
 
 /* ---- 生命周期 ---- */
+let stopMediaOperation: (() => void) | undefined
 onMounted(async () => {
 	readHistory()
-	try {
-		sidebarMediaList.value = await mediaStatsApi.getMediaWithCounts()
-	} catch {
-		sidebarMediaList.value = []
-	}
 	window.addEventListener('click', onSidebarClick)
+	stopMediaOperation = onMediaOperation(async () => {
+		mediaStatsApi.clearCache()
+		await loadSidebarMedia()
+	})
+	await loadSidebarMedia()
 })
 
 onBeforeUnmount(() => {
 	window.removeEventListener('click', onSidebarClick)
 	if (searchTimer) window.clearTimeout(searchTimer)
+	stopMediaOperation?.()
 })
 </script>
 
@@ -766,6 +796,7 @@ onBeforeUnmount(() => {
 	align-items: center;
 	gap: 2px;
 	flex-shrink: 0;
+	margin-left: auto;
 }
 .sa-header-icon-btn {
 	display: inline-flex;
@@ -877,6 +908,8 @@ onBeforeUnmount(() => {
 	width: 28rem;
 	max-width: 82vw;
 	height: 100%;
+	height: 100dvh;
+	max-height: 100dvh;
 	box-sizing: border-box;
 	background: var(--glass-bg-strong);
 	backdrop-filter: var(--glass-blur-strong);
@@ -1115,8 +1148,8 @@ onBeforeUnmount(() => {
 	padding: 1.6rem;
 	padding-left: max(1.6rem, env(safe-area-inset-left, 0px));
 	padding-right: max(1.6rem, env(safe-area-inset-right, 0px));
-	/* 底栏 + safe-area + 冗余，避免最后内容被底栏遮挡 */
-	padding-bottom: calc(5.6rem + env(safe-area-inset-bottom, 0px) + 3.2rem);
+	/* 底栏 58px + 8px 悬浮间距 + safe-area + 余量，避免最后内容被底栏遮挡 */
+	padding-bottom: calc(7.8rem + env(safe-area-inset-bottom, 0px));
 	background: transparent;
 	overscroll-behavior: contain;
 	-webkit-overflow-scrolling: touch;
@@ -1229,7 +1262,7 @@ onBeforeUnmount(() => {
 	border: none;
 	outline: none;
 	background: transparent;
-	font-size: 15px;
+	font-size: 16px;
 	color: var(--pastel-text, #252840);
 }
 .sa-search-bar input::placeholder { color: var(--pastel-text-3, #A0A4B8); }
@@ -1429,4 +1462,37 @@ onBeforeUnmount(() => {
 .sa-overlay-fade-leave-active { transition: opacity 0.18s ease; }
 .sa-overlay-fade-enter-from,
 .sa-overlay-fade-leave-to { opacity: 0; }
+
+.sa-mobile-header :deep(button),
+.sa-mobile-nav-bar .sa-nav-item,
+.sa-nav-item {
+	touch-action: manipulation;
+}
+
+@media (max-width: 380px) {
+	.sa-mobile-header { padding: 1rem 1.2rem; padding-top: max(1rem, env(safe-area-inset-top, 0px)); }
+	.sa-mobile-main {
+		padding-top: 1.3rem;
+		padding-left: max(1.3rem, env(safe-area-inset-left, 0px));
+		padding-right: max(1.3rem, env(safe-area-inset-right, 0px));
+		padding-bottom: calc(7.8rem + env(safe-area-inset-bottom, 0px));
+	}
+	.sa-header-icon-btn { width: 38px; height: 38px; }
+	.sa-mobile-brand { gap: 6px; }
+	.sa-mobile-brand-logo { width: 28px; height: 28px; }
+	.sa-mobile-brand-name { font-size: 14px; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+	.sa-mobile-header { padding-top: max(0.6rem, env(safe-area-inset-top, 0px)); padding-bottom: 0.6rem; }
+	.sa-mobile-nav-bar { min-height: 5rem; padding: 0.25rem 0.5rem; border-radius: 20px; }
+	.sa-mobile-nav-bar .sa-nav-item { flex-direction: row; gap: 4px; min-height: 42px; padding: 4px 6px; }
+	.sa-mobile-nav-bar .sa-nav-label { font-size: 11px; }
+	.sa-mobile-main { padding-top: 1.2rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sa-mobile-sidebar,
+	.sa-mine-sheet { animation: none; }
+}
 </style>

@@ -26,7 +26,7 @@ import ThemeAlertDialog from '@/views/components/theme-alert-dialog.vue';
 import { readerCustomQuality, readerCustomWidth } from '@/utils/compression-estimate';
 import { readerImagePreference, refreshReaderCompressionAvailability } from '@/utils/reader-image-quality';
 import { useDarkUi } from '@/views/composables/use-dark-ui';
-import { BACK_PRIORITIES, installNativeBackBridge, nativeBridge, refreshNativeEnv, registerBackHandler, setStatusBarStyle } from '@/utils/native-bridge';
+import { BACK_PRIORITIES, getNativeEnv, installNativeBackBridge, nativeBridge, refreshNativeEnv, registerBackHandler, setStatusBarStyle } from '@/utils/native-bridge';
 
 
 const route = useRoute();
@@ -152,10 +152,8 @@ function init_platform() {
  * 设置屏幕尺寸
  */
 function set_screen_type() {
-	// const screen = window.screen.width;
-	const screen = document.body.scrollWidth;
+	const screen = window.innerWidth || document.documentElement.clientWidth || document.body.scrollWidth;
 
-	// ElMessage(String(screen));
 	if (screen < 390) {
 		config.screenType = 'mini';
 	} else if (screen < 768) {
@@ -172,10 +170,9 @@ function set_screen_type() {
 		config.screenType = '4k';
 	}
 
-	// 设置移动端标识（768px 以下视为移动端）
-	config.isMobile = screen < 768;
-
-	// ElMessage(String(window.screen.width)+','+String(window.screen.height));
+	// 手机横屏宽度会超过 768px，但 UA/WebView 已是移动端，继续使用移动端布局，
+	// 避免旋转屏幕时移动端/桌面端布局来回切换并重建首页请求。
+	config.isMobile = getNativeEnv().isMobile || screen < 768;
 }
 
 async function get_setting() {

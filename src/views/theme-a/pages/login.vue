@@ -54,14 +54,31 @@
             <label for="ta-login-username">用户名</label>
             <div class="ta-input-wrap">
               <span class="ta-input-icon" aria-hidden="true"><PastelIcon name="user" :size="16" /></span>
-              <input id="ta-login-username" v-model="username" type="text" placeholder="请输入用户名" autocomplete="username" />
+              <input
+                id="ta-login-username"
+                v-model="username"
+                type="text"
+                placeholder="请输入用户名"
+                autocomplete="username"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                enterkeyhint="next"
+              />
             </div>
           </div>
           <div class="ta-form-group">
             <label for="ta-login-password">密码</label>
             <div class="ta-input-wrap">
               <span class="ta-input-icon" aria-hidden="true"><PastelIcon name="shield" :size="16" /></span>
-              <input id="ta-login-password" v-model="password" type="password" placeholder="请输入密码" autocomplete="current-password" />
+              <input
+                id="ta-login-password"
+                v-model="password"
+                type="password"
+                placeholder="请输入密码"
+                autocomplete="current-password"
+                enterkeyhint="go"
+              />
             </div>
           </div>
           <button class="ta-btn-login" type="submit" :disabled="loading">
@@ -129,18 +146,26 @@ function openDownloadPage() {
 
 async function doLogin() {
   if (loading.value) return
+  const userName = username.value.trim()
+  if (!userName || !password.value) {
+    error.value = '请输入用户名和密码'
+    return
+  }
   error.value = ''
   loading.value = true
   try {
-    const res = await loginApi.login({ userName: username.value, passWord: password.value })
+    const res = await loginApi.login({ userName, passWord: password.value })
     if (res?.token && res?.serverKey) {
       session.start(res)
       await router.push('/')
     } else {
-      error.value = '用户名或密码错误'
+      error.value = res && res.token === undefined ? '用户名或密码错误' : '登录失败，请重试'
     }
-  } catch (e) {
-    error.value = '登录失败，请重试'
+  } catch (e: any) {
+    const status = Number(e?.response?.status || 0)
+    const message = e?.response?.data?.message
+    if (status === 401) error.value = typeof message === 'string' && message ? message : '用户名或密码错误'
+    else error.value = '登录失败，请检查网络后重试'
   } finally {
     loading.value = false
   }
@@ -651,13 +676,26 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 900px) {
-  .ta-login-shell { grid-template-columns: 1fr; width: min(440px, 100%); }
+  .ta-login {
+    align-items: center;
+    justify-content: flex-start;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .ta-login-shell { grid-template-columns: 1fr; width: min(440px, 100%); margin-block: auto; }
   .ta-login-showcase { display: none; }
 }
 @media (max-width: 480px) {
-  .ta-login { padding-inline: max(14px, env(safe-area-inset-left, 0px)); }
-  .ta-login-card { padding: 26px 20px 22px; border-radius: 24px; }
-  .ta-login-theme { top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); }
+  .ta-login {
+    padding: max(56px, calc(env(safe-area-inset-top, 0px) + 46px)) max(14px, env(safe-area-inset-right, 0px)) max(18px, env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+  }
+  .ta-login-card { padding: 24px 18px 20px; border-radius: 24px; }
+  .ta-login-theme { top: max(12px, env(safe-area-inset-top, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); height: 34px; padding: 0 11px; }
+  /* 16px 防止 iOS 聚焦输入框时自动放大页面 */
+  .ta-input-wrap input { height: 48px; font-size: 16px; scroll-margin-top: 80px; }
+  .ta-btn-login { height: 48px; font-size: 15px; }
+  .ta-apk-box a { min-height: 42px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

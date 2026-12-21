@@ -12,7 +12,7 @@
 				>
 					<PastelHeroArt v-if="slide.fallback" :variant="slide.variant || 'sakura'" />
 					<template v-else>
-						<img v-if="heroBackground(slide)" class="pa-hero-bg" :src="heroBackground(slide)" alt="" draggable="false" />
+						<img v-if="heroBackground(slide)" class="pa-hero-bg" :src="heroBackground(slide)" alt="" draggable="false" @error="handleHeroImageError(slide)" />
 						<div v-else class="pa-hero-bg pa-hero-bg--placeholder" aria-hidden="true" />
 					</template>
 
@@ -70,6 +70,7 @@
 									:src="heroBackground(slide)"
 									:alt="slide.title"
 									draggable="false"
+									@error="handleHeroImageError(slide)"
 								/>
 							</MediaCover>
 						</span>
@@ -174,7 +175,7 @@
 			<div v-if="loadingLatest" class="pa-skeleton-grid">
 				<PastelSkeleton variant="card" :count="12" />
 			</div>
-			<PastelErrorState v-else-if="latestError" title="最近更新加载失败" description="无法连接服务，请稍后重试" @retry="retryLatest" />
+			<PastelErrorState v-else-if="latestError" title="最近更新加载失败" :description="latestErrorText" @retry="retryLatest" />
 			<PastelEmpty v-else-if="!filteredLatest.length" title="暂无最近更新" description="导入漫画或稍后再来看看" />
 			<div v-else class="pa-manga-grid">
 				<PastelMangaCard
@@ -627,6 +628,13 @@ async function refreshHeroSlides(force = false) {
 function heroBackground(slide: HeroSlide) {
 	return heroBgMap.value[slide.id] || ''
 }
+function handleHeroImageError(slide: HeroSlide) {
+	if (heroBgMap.value[slide.id]) {
+		const next = { ...heroBgMap.value }
+		delete next[slide.id]
+		heroBgMap.value = next
+	}
+}
 
 watch(() => slides.value.length, () => {
 	if (currentSlide.value >= slides.value.length) currentSlide.value = 0
@@ -648,6 +656,7 @@ const shelfList = ref<any[]>([])
 const hotList = ref<any[]>([])
 const loadingLatest = ref(true)
 const latestError = ref(false)
+const latestErrorText = ref('网络开小差了，请稍后重试')
 const loadingHot = ref(true)
 const hotError = ref(false)
 const loadingShelf = ref(true)
@@ -672,20 +681,44 @@ async function loadContinue() {
 	}
 }
 
+let latestRequestSeq = 0
+function wait(ms: number) {
+	return new Promise<void>((resolve) => window.setTimeout(resolve, ms))
+}
+function canRetryLatest(error: any) {
+	const status = Number(error?.response?.status || 0)
+	if (status === 401 || status === 403 || status === 404) return false
+	if (error?.code === 'ERR_CANCELED' || error?.name === 'AbortError') return false
+	// 网络断开、超时、5xx 或限流：短暂退避后自动补一次请求。
+	return status === 0 || status === 408 || status === 429 || status >= 500
+}
 async function loadLatest() {
+	const seq = ++latestRequestSeq
 	loadingLatest.value = true
 	latestError.value = false
+	latestErrorText.value = '网络开小差了，请稍后重试'
 	try {
-		const res = await latestApi.get(1, 36)
-		if (!active) return
+		let res: any
+		try {
+			res = await latestApi.get(1, 36)
+		} catch (error) {
+			if (!active || seq !== latestRequestSeq) return
+			if (!canRetryLatest(error)) throw error
+			await wait(420)
+			if (!active || seq !== latestRequestSeq) return
+			res = await latestApi.get(1, 36)
+		}
+		if (!active || seq !== latestRequestSeq) return
 		const list = Array.isArray(res) ? res : (res?.list || res?.data?.list || [])
 		latestList.value = Array.isArray(list) ? list : []
+		latestError.value = false
 	} catch {
-		if (!active) return
+		if (!active || seq !== latestRequestSeq) return
 		latestError.value = true
+		latestErrorText.value = '网络连接不稳定，已自动重试仍未成功，请稍后再试'
 		latestList.value = []
 	} finally {
-		if (active) loadingLatest.value = false
+		if (active && seq === latestRequestSeq) loadingLatest.value = false
 	}
 }
 
@@ -1422,33 +1455,57 @@ onBeforeUnmount(() => {
 @media (max-width: 767px) {
 	.sa-home { gap: 18px; }
 	.pa-hero {
-		height: clamp(196px, 52vw, 212px);
+		height: clamp(200px, 55vw, 220px);
 		border-radius: 18px;
 	}
 	.pa-hero-content {
-		left: 14px;
+		left: 13px;
+		right: 96px;
 		top: 10px;
-		bottom: 22px;
+		bottom: 24px;
 		transform: none;
-		width: calc(100% - 110px);
+		width: auto;
 		max-height: none;
 		justify-content: center;
 		gap: 4px;
+		overflow: hidden;
 	}
-	.pa-hero-eyebrow { padding: 2px 7px; font-size: 9px; gap: 4px; }
-	.pa-hero-content h1 { font-size: clamp(18px, 5.2vw, 23px); line-height: 1.18; }
-	.pa-hero-chips { gap: 4px; }
-	.pa-hero-chip { padding: 2px 6px; font-size: 9px; gap: 3px; }
+	.pa-hero-eyebrow { padding: 2px 7px; font-size: 9px; gap: 4px; max-width: 100%; }
+	.pa-hero-content h1 { font-size: clamp(17px, 5vw, 22px); line-height: 1.18; }
+	.pa-hero-chips { gap: 4px; flex-wrap: nowrap; max-width: 100%; overflow: hidden; }
+	.pa-hero-chip { padding: 2px 6px; font-size: 9px; gap: 3px; flex: 0 1 auto; }
+	.pa-hero-chip span { min-width: 0; }
 	.pa-hero-content p { font-size: 10.5px; line-height: 1.38; }
 	.pa-hero-actions { gap: 6px; margin-top: 1px; }
-	.pa-hero-cta { min-height: 31px; padding: 0 11px; font-size: 10.5px; gap: 4px; }
+	.pa-hero-cta { min-height: 30px; padding: 0 10px; font-size: 10.5px; gap: 4px; }
 	.pa-hero-arrow { display: none; }
-	.pa-hero-cover-card { right: 12px; width: 74px; border-radius: 14px; }
-	.pa-hero-cover-frame { border-radius: 14px; box-shadow: 0 12px 26px rgba(76, 84, 170, 0.30), 0 3px 10px rgba(102, 137, 245, 0.18), 0 0 0 1px rgba(255, 255, 255, 0.62); }
-	.pa-hero-cover-frame::after { border-radius: 14px; }
+	.pa-hero-cover-card { right: 11px; width: clamp(68px, 20vw, 76px); border-radius: 13px; }
+	.pa-hero-cover-frame { border-radius: 13px; box-shadow: 0 12px 26px rgba(76, 84, 170, 0.30), 0 3px 10px rgba(102, 137, 245, 0.18), 0 0 0 1px rgba(255, 255, 255, 0.62); }
+	.pa-hero-cover-frame::after { border-radius: 13px; }
 	.pa-hero-dots { bottom: 7px; padding: 4px 8px; gap: 4px; }
 	.pa-hero-dots button { width: 6px; height: 6px; }
 	.pa-hero-dots button.active { width: 17px; }
+	/* 移动端降低重度 backdrop-filter 开销，保持右侧封面清晰、左侧文字自然柔化 */
+	.pa-hero-blur--deep {
+		backdrop-filter: blur(22px) saturate(150%);
+		-webkit-backdrop-filter: blur(22px) saturate(150%);
+		--mask: linear-gradient(to left, transparent 0%, transparent 34%, rgba(0, 0, 0, 0.14) 48%, rgba(0, 0, 0, 0.66) 66%, #000 82%, #000 100%);
+	}
+	.pa-hero-blur--mid {
+		backdrop-filter: blur(12px) saturate(145%);
+		-webkit-backdrop-filter: blur(12px) saturate(145%);
+		--mask: linear-gradient(to left, transparent 0%, transparent 26%, rgba(0, 0, 0, 0.18) 40%, rgba(0, 0, 0, 0.68) 58%, #000 74%, #000 100%);
+	}
+	.pa-hero-blur--soft {
+		backdrop-filter: blur(6px) saturate(140%);
+		-webkit-backdrop-filter: blur(6px) saturate(140%);
+		--mask: linear-gradient(to left, transparent 0%, transparent 18%, rgba(0, 0, 0, 0.2) 32%, rgba(0, 0, 0, 0.72) 50%, #000 64%, #000 100%);
+	}
+	.pa-hero-blur--fine {
+		backdrop-filter: blur(2px) saturate(138%);
+		-webkit-backdrop-filter: blur(2px) saturate(138%);
+		--mask: linear-gradient(to left, transparent 0%, transparent 12%, rgba(0, 0, 0, 0.24) 24%, rgba(0, 0, 0, 0.82) 40%, #000 52%, #000 100%);
+	}
 	.pa-stats { gap: 8px; }
 	.pa-stat-card { padding: 10px 11px; gap: 8px; border-radius: 14px; }
 	.pa-stat-icon { width: 32px; height: 32px; border-radius: 10px; }
@@ -1458,9 +1515,26 @@ onBeforeUnmount(() => {
 	.pa-section-title h2 { font-size: 16px; }
 	.pa-section-sub { display: none; }
 	.pa-more-link { font-size: 11.5px; }
-	.pa-manga-grid { gap: 14px 10px; }
+	.pa-manga-grid { gap: 13px 10px; }
 	.pa-continue-grid { grid-template-columns: 1fr; gap: 9px; }
 	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+}
+
+@media (max-width: 767px) and (max-width: 360px) {
+	.pa-hero-content p { -webkit-line-clamp: 1; }
+	.pa-hero-content h1 { font-size: 17px; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+	.pa-hero { height: 196px; }
+	.pa-hero-content { left: 16px; right: 104px; top: 10px; bottom: 20px; width: auto; transform: none; justify-content: center; gap: 4px; }
+	.pa-hero-content h1 { font-size: 19px; }
+	.pa-hero-content p { -webkit-line-clamp: 1; font-size: 10.5px; }
+	.pa-hero-arrow { display: none; }
+	.pa-hero-cover-card { right: 14px; width: 78px; }
+	.pa-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+	.pa-stat-card { padding: 8px 10px; }
+	.pa-stat-icon { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
 	.pa-hero-cover-card { animation: none; }

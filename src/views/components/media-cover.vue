@@ -131,8 +131,15 @@ const gradient = computed(() => {
 })
 
 const styleObj = computed<Record<string, string>>(() => {
-	if (src.value) return { backgroundImage: `url("${src.value}")`, backgroundSize: props.fit }
-	return { backgroundImage: `linear-gradient(135deg, ${gradient.value[0]}, ${gradient.value[1]})`, backgroundSize: props.fit }
+	const fallback = `linear-gradient(135deg, ${gradient.value[0]}, ${gradient.value[1]})`
+	// 图片层加载失败时浏览器会透出下层渐变，避免封面出错变成空白块。
+	const image = src.value ? `url("${src.value}"), ` : ''
+	return {
+		backgroundImage: `${image}${fallback}`,
+		backgroundSize: props.fit,
+		backgroundPosition: 'center',
+		backgroundRepeat: 'no-repeat',
+	}
 })
 </script>
 

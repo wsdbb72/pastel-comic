@@ -61,7 +61,10 @@ const ajax = Axios.create({
       // 修复类型错误，确保response符合Response类型
       response = response || {code: 200, message: '', data: null};
 
-      if (typeof response === 'string') response = JSON.parse(response);
+      if (typeof response === 'string') {
+        const raw = (response as string).trim();
+        response = raw ? JSON.parse(raw) : {code: 200, message: '', data: null};
+      }
 
       if (response.message && !(response.status === 'failed' && response.availability)) {
         let type: string;

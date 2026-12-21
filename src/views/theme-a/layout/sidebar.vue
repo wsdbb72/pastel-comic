@@ -1,7 +1,7 @@
 <template>
 	<aside class="sa-sidebar" :class="{ 'is-collapsed': collapsed }">
 		<div class="sa-logo-wrap">
-			<div class="sa-logo" title="宇宙漫画" @click="router.push('/')">
+			<div class="sa-logo" title="宇宙漫画" @click="void router.push('/')">
 				<img src="@/assets/brand-logo.png" alt="宇宙漫画" class="sa-logo-img" />
 				<div v-if="!collapsed" class="sa-logo-text">
 					<strong>宇宙漫画</strong>
@@ -195,13 +195,19 @@ function toggleCollapse() {
 	try { window.localStorage.setItem('smanga.sidebar.collapsed', collapsed.value ? '1' : '0') } catch { /* ignore */ }
 }
 
+let avatarLoadSeq = 0
 async function loadAvatar() {
+	const seq = ++avatarLoadSeq
 	if (!userInfo.avatarPath) {
 		avatarBlobUrl.value = ''
 		return
 	}
-	const blobUrl = await imageApi.get({ file: userInfo.avatarPath })
-	avatarBlobUrl.value = blobUrl || ''
+	try {
+		const blobUrl = await imageApi.get({ file: userInfo.avatarPath })
+		if (seq === avatarLoadSeq) avatarBlobUrl.value = typeof blobUrl === 'string' ? blobUrl : ''
+	} catch {
+		if (seq === avatarLoadSeq) avatarBlobUrl.value = ''
+	}
 }
 
 watch(() => userInfo.avatarPath, loadAvatar, { immediate: true })
@@ -212,7 +218,7 @@ function toggleUserDropdown() {
 
 function goSettings() {
 	showUserDropdown.value = false
-	router.push('/setting/user')
+	void router.push('/setting/user')
 }
 
 function toggleTheme() {
@@ -223,13 +229,13 @@ function toggleTheme() {
 function toggleManageMode() {
 	manageMode.value = !manageMode.value
 	showUserDropdown.value = false
-	if (manageMode.value) router.push('/manage')
+	if (manageMode.value) void router.push('/manage')
 }
 
 function userLogout() {
 	session.logout()
 	showUserDropdown.value = false
-	router.push('/login')
+	void router.push('/login')
 }
 
 function onGlobalClick(e: MouseEvent) {
@@ -274,7 +280,7 @@ onBeforeUnmount(() => {
 
 function goMedia(mediaId: number) {
 	listState.remove(themeListKeys.manga(mediaId))
-	router.push(`/media/${mediaId}`)
+	void router.push(`/media/${mediaId}`)
 }
 </script>
 

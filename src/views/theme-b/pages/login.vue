@@ -77,18 +77,25 @@ function toggleLoginTheme() {
 
 async function doLogin(){
   if (loading.value) return
+  const userName = username.value.trim()
+  if (!userName || !password.value) {
+    error.value = '请输入用户名和密码'
+    return
+  }
   error.value=''
   loading.value = true
   try {
-    const r = await loginApi.login({ userName: username.value, passWord: password.value })
+    const r = await loginApi.login({ userName, passWord: password.value })
     if (r?.token && r?.serverKey) {
       session.start(r)
       await router.push('/')
     } else {
       error.value = '登录失败'
     }
-  } catch {
-    error.value = '登录失败'
+  } catch (e: any) {
+    const status = Number(e?.response?.status || 0)
+    const message = e?.response?.data?.message
+    error.value = status === 401 && typeof message === 'string' && message ? message : '登录失败，请重试'
   } finally {
     loading.value = false
   }
