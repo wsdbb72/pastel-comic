@@ -257,6 +257,15 @@ export const themes = {
 };
 
 
+// 同步浏览器/PWA 顶栏颜色（浅色 #F6F5FC，暗色 #171827）
+export const syncThemeColor = (themeName: string) => {
+    const isDark = themeName === 'dark';
+    const color = isDark ? '#171827' : '#F6F5FC';
+    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
+        meta.setAttribute('content', color);
+    });
+};
+
 // 应用主题样式
 const changeStyle = (obj: Record<string, string>) => {
     // 检查是否启用柔和背景色
@@ -285,6 +294,7 @@ export const toggleSoftBackground = () => {
     const currentTheme = preferencesStore.colorTheme || 'light';
     const themeConfig = themes[currentTheme as keyof typeof themes];
     changeStyle(themeConfig);
+    syncThemeColor(currentTheme);
     return newVal;
 };
 
@@ -295,6 +305,7 @@ export const set_theme = (themeName: string) => {
     preferencesStore.setColorTheme(themeToUse);
     const themeConfig = themes[themeToUse as keyof typeof themes];
     changeStyle(themeConfig); // 改变样式
+    syncThemeColor(themeToUse);
     return themeToUse;
 };
 

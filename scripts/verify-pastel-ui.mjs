@@ -279,8 +279,63 @@ async function connectDebugger(browser, profile) {
   return { send, evaluate, errors, close: () => socket.close() }
 }
 
+function readPngDims(file) {
+  const buf = readFileSync(file)
+  assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${file}: invalid PNG signature`)
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), colorType: buf[25] }
+}
+
+function verifyPwaArtifacts() {
+  const html = readFileSync(join(DIST, 'index.html'), 'utf8')
+  assert.ok(html.includes('viewport-fit=cover'), 'index.html: viewport-fit=cover missing')
+  assert.ok(html.includes('rel="manifest"') && html.includes('/manifest.webmanifest'), 'index.html: manifest link missing')
+  assert.ok(html.includes('rel="apple-touch-icon"') && html.includes('/icons/apple-touch-icon.png'), 'index.html: apple-touch-icon missing')
+  assert.ok(html.includes('name="apple-mobile-web-app-capable"') && html.includes('content="yes"'), 'index.html: apple-mobile-web-app-capable missing')
+  assert.ok(html.includes('name="mobile-web-app-capable"'), 'index.html: mobile-web-app-capable missing')
+  assert.ok(html.includes('name="apple-mobile-web-app-title"') && html.includes('宇宙漫画'), 'index.html: apple-mobile-web-app-title missing')
+  assert.ok(html.includes('name="apple-mobile-web-app-status-bar-style"'), 'index.html: status-bar-style missing')
+  assert.ok(html.includes('prefers-color-scheme: light') && html.includes('prefers-color-scheme: dark'), 'index.html: theme-color media meta missing')
+
+  const manifestPath = join(DIST, 'manifest.webmanifest')
+  assert.ok(existsSync(manifestPath), 'dist: manifest.webmanifest missing')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  assert.equal(manifest.name, '宇宙漫画 · Pastel Comic')
+  assert.equal(manifest.short_name, '宇宙漫画')
+  assert.equal(manifest.start_url, '/')
+  assert.equal(manifest.scope, '/')
+  assert.equal(manifest.display, 'standalone')
+  assert.equal(manifest.theme_color, '#6689F5')
+  assert.equal(manifest.background_color, '#F6F5FC')
+  assert.equal(manifest.lang, 'zh-CN')
+  assert.equal(manifest.icons.length, 3)
+  assert.ok(manifest.icons.some(i => i.sizes === '512x512' && i.purpose === 'maskable'))
+
+  const swPath = join(DIST, 'sw.js')
+  assert.ok(existsSync(swPath), 'dist: sw.js missing')
+  const sw = readFileSync(swPath, 'utf8')
+  assert.ok(sw.includes("startsWith('/api/')"), 'sw.js: API exclusion boundary missing')
+  assert.ok(sw.includes("request.method !== 'GET'"), 'sw.js: non-GET boundary missing')
+  assert.ok(sw.includes('self.skipWaiting') && sw.includes('caches.keys()'), 'sw.js: lifecycle handling missing')
+
+  const expectedIcons = [
+    ['icons/icon-192.png', 192],
+    ['icons/icon-512.png', 512],
+    ['icons/icon-maskable-512.png', 512],
+    ['icons/apple-touch-icon.png', 180],
+  ]
+  for (const [rel, size] of expectedIcons) {
+    const file = join(DIST, rel)
+    assert.ok(existsSync(file), `dist: ${rel} missing`)
+    const dims = readPngDims(file)
+    assert.equal(dims.width, size, `${rel}: width ${dims.width} != ${size}`)
+    assert.equal(dims.height, size, `${rel}: height ${dims.height} != ${size}`)
+    if (rel.includes('apple-touch-icon')) assert.equal(dims.colorType, 2, `${rel}: apple touch icon must be opaque RGB PNG`)
+  }
+}
+
 async function main() {
   assert.ok(existsSync(join(DIST, 'index.html')), 'Run vite build --mode docker first')
+  verifyPwaArtifacts()
   const executable = chromePath()
   assert.ok(executable && existsSync(executable), 'Chrome executable not found')
   if (SCREENSHOT_DIR) await mkdir(SCREENSHOT_DIR, { recursive: true })
