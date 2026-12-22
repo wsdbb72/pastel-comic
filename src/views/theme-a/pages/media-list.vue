@@ -55,7 +55,7 @@
         @contextmenu="openThemeContextMenu($event, 'media', m)"
       >
         <div class="ta-media-cover pa-media-cover">
-          <img v-if="getMediaCover(m)" :src="getMediaCover(m)" alt="" loading="lazy" />
+          <img v-if="getMediaCover(m)" :src="getMediaCover(m)" alt="" loading="lazy" decoding="async" />
           <div v-else class="ta-media-placeholder pa-media-placeholder">
             <PastelIcon name="folder" :size="30" />
           </div>
@@ -722,6 +722,13 @@ void openThemeActionSheet
   .pa-media-loading :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 }
 
+@media (min-width: 900px) and (max-width: 1279px) {
+  .pa-media-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .pa-media-grid.is-list { grid-template-columns: 1fr; }
+}
+@media (max-width: 1180px), (hover: none), (pointer: coarse) {
+  .ta-media-card { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(255, 255, 255, 0.94); }
+}
 @media (max-width: 375px) {
   .pa-media-page { gap: 10px; }
   .pa-page-actions { gap: 6px; }

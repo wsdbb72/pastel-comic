@@ -707,8 +707,8 @@ onBeforeUnmount(() => {
 	display: flex;
 	align-items: center;
 	gap: 1.2rem;
-	padding: 1.2rem 1.6rem;
-	padding-top: max(1.2rem, env(safe-area-inset-top, 0px));
+	padding: 0.9rem 1.6rem;
+	padding-top: var(--pastel-mobile-header-top, max(1.2rem, calc(env(safe-area-inset-top, 0px) + 0.4rem)));
 	padding-left: max(1.6rem, env(safe-area-inset-left, 0px));
 	padding-right: max(1.6rem, env(safe-area-inset-right, 0px));
 	background: var(--glass-topbar-bg, rgba(255, 255, 255, 0.34));
@@ -724,14 +724,14 @@ onBeforeUnmount(() => {
 	padding-right: max(0.8rem, env(safe-area-inset-right, 0px));
 }
 .sa-mobile-header--full-actions {
-	padding-block: 0.8rem;
+	padding-block: 0.7rem;
 }
 
 /* 兼容 teleport 到移动端顶栏的列表页菜单按钮与共享头部 */
 .sa-mobile-header :deep(.sa-menu-toggle) {
-	width: 4rem;
-	height: 4rem;
-	min-height: 4rem;
+	width: 4.4rem;
+	height: 4.4rem;
+	min-height: 4.4rem;
 	border: none;
 	background: transparent;
 	font-size: 2rem;
@@ -747,7 +747,7 @@ onBeforeUnmount(() => {
 	background: var(--pastel-bg-soft, #F0EFF8);
 }
 .sa-mobile-header--with-actions.sa-mobile-header--full-actions {
-	padding-top: max(0.8rem, env(safe-area-inset-top, 0px));
+	padding-top: var(--pastel-mobile-header-top, max(1.2rem, calc(env(safe-area-inset-top, 0px) + 0.4rem)));
 }
 
 .sa-mobile-brand {
@@ -835,8 +835,8 @@ onBeforeUnmount(() => {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 40px;
-	height: 40px;
+	width: 44px;
+	height: 44px;
 	padding: 0;
 	border: none;
 	background: transparent;
@@ -1503,21 +1503,21 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 380px) {
-	.sa-mobile-header { padding: 1rem 1.2rem; padding-top: max(1rem, env(safe-area-inset-top, 0px)); }
+	.sa-mobile-header { padding: 0.8rem 1.2rem; padding-top: var(--pastel-mobile-header-top, max(1.2rem, calc(env(safe-area-inset-top, 0px) + 0.4rem))); }
 	.sa-mobile-main {
 		padding-top: 1.3rem;
 		padding-left: max(1.3rem, env(safe-area-inset-left, 0px));
 		padding-right: max(1.3rem, env(safe-area-inset-right, 0px));
 		padding-bottom: calc(var(--pastel-mobile-nav-clearance, 6.2rem) + var(--pastel-mobile-nav-offset, calc(8px + env(safe-area-inset-bottom, 0px))));
 	}
-	.sa-header-icon-btn { width: 38px; height: 38px; }
+	.sa-header-icon-btn { width: 44px; height: 44px; }
 	.sa-mobile-brand { gap: 6px; }
 	.sa-mobile-brand-logo { width: 28px; height: 28px; }
 	.sa-mobile-brand-name { font-size: 14px; }
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
-	.sa-mobile-header { padding-top: max(0.6rem, env(safe-area-inset-top, 0px)); padding-bottom: 0.6rem; }
+	.sa-mobile-header { padding-top: max(0.6rem, calc(env(safe-area-inset-top, 0px) + 0.2rem)); padding-bottom: 0.6rem; }
 	.sa-mobile-nav-bar { min-height: 4.8rem; padding: 0.2rem 0.45rem; border-radius: 20px; }
 	.sa-mobile-nav-bar .sa-nav-item { flex-direction: row; gap: 4px; min-height: 42px; padding: 4px 6px; }
 	.sa-mobile-nav-bar .sa-nav-label { font-size: 11px; }

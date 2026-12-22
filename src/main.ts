@@ -25,6 +25,13 @@ registerDirectives(appVue);
 
 appVue.mount('#app');
 
+// 标记 PWA standalone 模式，供安全区与底部导航样式精调
+try {
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  if (standalone) document.documentElement.classList.add('pwa-standalone');
+} catch { /* 忽略不支持的环境 */ }
+
 // 仅生产环境注册轻量 Service Worker，任何异常都静默降级
 const registerServiceWorker = () => {
   if (!import.meta.env.PROD || typeof window === 'undefined' || !('serviceWorker' in navigator)) return;

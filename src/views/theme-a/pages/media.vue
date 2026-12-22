@@ -10,7 +10,7 @@
       <div class="ta-grid">
         <div v-for="m in mediaList" v-batch-item="mediaBatch.item('media', m)" :key="m.mediaId" class="ta-media-card" v-long-press="() => openThemeActionSheet('media', m)" @click="selectMedia(m)" @contextmenu="openThemeContextMenu($event, 'media', m)">
           <div class="ta-media-cover">
-            <img v-if="getMediaCover(m)" :src="getMediaCover(m)" alt="" />
+            <img v-if="getMediaCover(m)" :src="getMediaCover(m)" alt="" loading="lazy" decoding="async" />
             <div v-else class="ta-media-placeholder">
               <span class="ta-placeholder-icon">📁</span>
             </div>
@@ -56,7 +56,7 @@
       <div class="ta-grid">
         <div v-for="m in mangaList" v-batch-item="batch.item('manga', m)" :key="m.mangaId" class="ta-manga-card" @click="goChapters(m)" ref="mangaImageBox">
           <div class="ta-manga-cover">
-            <img v-if="m.mangaCover" :src="getMangaCover(m)" alt="" />
+            <img v-if="m.mangaCover" :src="getMangaCover(m)" alt="" loading="lazy" decoding="async" />
             <div v-else class="ta-cover-placeholder">📚</div>
           </div>
           <div class="ta-manga-name">{{ m.mangaName }}</div>

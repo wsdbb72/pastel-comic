@@ -18,6 +18,10 @@ const VIEWPORTS = [
   [1280, 720, 'light'],
   [1280, 800, 'light'],
   [768, 1024, 'light'],
+  [820, 1180, 'light'],
+  [1180, 820, 'light'],
+  [1024, 1366, 'light'],
+  [1366, 1024, 'light'],
   [390, 844, 'light'],
   [360, 800, 'light'],
   [1440, 900, 'dark'],
@@ -801,7 +805,7 @@ async function main() {
       return report
     }
 
-    const glassAudit = async (label, mobile) => {
+    const glassAudit = async (label, mobile, width) => {
       const glass = await evaluate(`(() => {
         const pick = (selector) => {
           const el = document.querySelector(selector)
@@ -833,12 +837,16 @@ async function main() {
       assert.equal(glass.shellBg.pointerEvents, 'none', `${label}: shell background intercepts pointer events`)
       assert.ok(glass.shellBg.bgImg.includes('url('), `${label}: shell background image missing (${glass.shellBg.bgImg})`)
       const targets = mobile
-        ? [['mobile header', glass.mobileHeader], ['mobile nav', glass.mobileNav], ['manga card', glass.card]]
-        : [['topbar', glass.topbar], ['sidebar', glass.sidebar], ['today card', glass.today], ['manga card', glass.card]]
+        ? [['mobile header', glass.mobileHeader], ['mobile nav', glass.mobileNav]]
+        : [['topbar', glass.topbar], ['sidebar', glass.sidebar], ['today card', glass.today]]
       for (const [name, item] of targets) {
         assert.ok(item, `${label}: ${name} missing for glass audit`)
         assert.ok(item.backdrop.includes('blur('), `${label}: ${name} missing backdrop-filter (${item.backdrop})`)
         assert.ok(item.bg && item.bg !== 'none', `${label}: ${name} missing glass background`)
+      }
+      assert.ok(glass.card && glass.card.bg && glass.card.bg !== 'none', `${label}: manga card missing background`)
+      if (width <= 1180 || mobile) {
+        assert.ok(!glass.card.backdrop.includes('blur('), `${label}: card backdrop blur should be disabled on touch/tablet (${glass.card.backdrop})`)
       }
     }
 
@@ -923,8 +931,12 @@ async function main() {
         assert.ok(macReport.sidebarTop >= -1 && macReport.sidebarBottom <= macReport.innerHeight + 1, `${label}: macOS sidebar overflows viewport (${macReport.sidebarBottom} > ${macReport.innerHeight})`)
         assert.ok(macReport.userBottom <= macReport.innerHeight - 8, `${label}: macOS sidebar user card clipped (${macReport.userBottom} vs ${macReport.innerHeight})`)
       }
-      await homeAudit(label + ' home', width)
-      await glassAudit(label + ' home', mobile)
+      const homeReport = await homeAudit(label + ' home', width)
+      if (width === 820 && height === 1180) assert.equal(homeReport.columns, 3, `${label}: iPad 10.9 portrait expected 3 columns, got ${homeReport.columns}`)
+      if (width === 1024 && height === 1366) assert.equal(homeReport.columns, 4, `${label}: iPad 12.9 portrait expected 4 columns, got ${homeReport.columns}`)
+      if (width === 1180 && height === 820) assert.equal(homeReport.columns, 4, `${label}: iPad 10.9 landscape expected 4 columns, got ${homeReport.columns}`)
+      if (width === 1366 && height === 1024) assert.equal(homeReport.columns, 5, `${label}: iPad 12.9 landscape expected 5 columns, got ${homeReport.columns}`)
+      await glassAudit(label + ' home', mobile, width)
       await overflowAudit(label + ' home')
       const coverRatios = await evaluate(`[...document.querySelectorAll('.pa-manga-cover')].slice(0, 8).map(el => {
         const r = el.getBoundingClientRect(); return r.height ? r.width / r.height : 0
@@ -1138,6 +1150,73 @@ async function main() {
       results.push(`${width}x${height} ${themeMode}: PASS`)
       console.log(`✓ ${width}x${height} ${themeMode}`)
     }
+    // iPhone 灵动岛 / Home Indicator 安全区模拟（standalone 下顶栏抬高、底栏贴底且不遮挡）
+    await send('Emulation.setDeviceMetricsOverride', { width: 393, height: 852, deviceScaleFactor: 1, mobile: true })
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true })
+    let safeAreaOverride = true
+    try {
+      await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34, left: 0, right: 0 } })
+    } catch {
+      safeAreaOverride = false
+    }
+    let standaloneMedia = true
+    try {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'display-mode', value: 'standalone' }] })
+    } catch {
+      standaloneMedia = false
+    }
+    await send('Page.navigate', { url: base + '/?safearea=1' })
+    await eventually(async () => {
+      try {
+        return await evaluate(`Boolean(document.querySelector('.style-a-mobile .pa-hero'))`)
+      } catch { return false }
+    }, 'iPhone safe-area page did not render')
+    if (safeAreaOverride) {
+      await evaluate(`document.documentElement.classList.add('pwa-standalone')`)
+      const safeReport = await evaluate(`(() => {
+        const header = document.querySelector('.sa-mobile-header')
+        const nav = document.querySelector('.sa-mobile-nav-bar')
+        const main = document.querySelector('.sa-mobile-main')
+        if (!header || !nav || !main) return { missing: true }
+        const h = header.getBoundingClientRect()
+        const n = nav.getBoundingClientRect()
+        const hcs = getComputedStyle(header)
+        const first = header.querySelector('.sa-menu-toggle, .sa-mobile-brand, .sa-header-actions')
+        return {
+          missing: false,
+          headerPaddingTop: parseFloat(hcs.paddingTop) || 0,
+          headerHeight: h.height,
+          headerContentTop: first ? first.getBoundingClientRect().top : h.top,
+          navTop: n.top,
+          navBottom: n.bottom,
+          navHeight: n.height,
+          navGap: innerHeight - n.bottom,
+          mainPaddingBottom: parseFloat(getComputedStyle(main).paddingBottom) || 0,
+          navItems: [...nav.querySelectorAll('.sa-nav-item')].map(el => {
+            const r = el.getBoundingClientRect()
+            return { w: r.width, h: r.height }
+          }),
+          headerButtons: [...header.querySelectorAll('button')].map(el => {
+            const r = el.getBoundingClientRect()
+            return { w: r.width, h: r.height }
+          }),
+          innerWidth, innerHeight,
+        }
+      })()`)
+      assert.equal(safeReport.missing, false, 'iPhone safe-area: missing mobile header/nav/main')
+      assert.ok(safeReport.headerPaddingTop >= 59, `iPhone safe-area: header padding-top ${safeReport.headerPaddingTop} < 59`)
+      assert.ok(safeReport.headerContentTop >= 59, `iPhone safe-area: header content overlaps status bar (${safeReport.headerContentTop})`)
+      assert.ok(safeReport.headerPaddingTop <= 72, `iPhone safe-area: header padding-top too large (${safeReport.headerPaddingTop})`)
+      assert.ok(safeReport.navGap >= 16 && safeReport.navGap <= 24, `iPhone safe-area: standalone nav gap ${safeReport.navGap} not compact/lowered`)
+      assert.ok(safeReport.navHeight >= 44 && safeReport.navHeight <= 58, `iPhone safe-area: standalone nav height ${safeReport.navHeight}`)
+      assert.ok(safeReport.mainPaddingBottom >= safeReport.navHeight + safeReport.navGap - 2, `iPhone safe-area: main padding-bottom ${safeReport.mainPaddingBottom} too small`)
+      for (const item of safeReport.navItems) assert.ok(item.w >= 44 && item.h >= 44, `iPhone safe-area: nav item ${item.w}x${item.h}`)
+      for (const btn of safeReport.headerButtons) assert.ok(btn.w >= 44 && btn.h >= 44, `iPhone safe-area: header button ${btn.w}x${btn.h}`)
+    } else {
+      console.log('! safe-area-inset override unavailable; skipped runtime DOM check')
+    }
+    try { await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } }) } catch { /* ignore */ }
+    try { await send('Emulation.setEmulatedMedia', { features: [] }) } catch { /* ignore */ }
   } finally {
     dbg?.close()
     if (browser?.pid && browser.exitCode === null) {

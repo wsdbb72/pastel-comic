@@ -374,4 +374,15 @@ async function toggleCollect() {
   .pa-manga-cover-inner,
   .pa-manga-card:hover .pa-manga-cover-inner { transform: none; }
 }
+
+@media (max-width: 1180px), (hover: none), (pointer: coarse) {
+  .pa-manga-card {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(255, 255, 255, 0.92);
+  }
+  :global(.sa-dark .pa-manga-card) {
+    background: rgba(30, 34, 58, 0.94);
+  }
+}
 </style>

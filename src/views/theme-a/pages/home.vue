@@ -2254,6 +2254,18 @@ onBeforeUnmount(() => {
 @media (min-width: 768px) and (max-width: 1099px) {
 	.pa-today-card { height: 260px; }
 }
+/* 10.9 寸 iPad 竖屏：主区较窄时用 3 列避免卡片过瘦 */
+@media (min-width: 768px) and (max-width: 899px) {
+	.pa-manga-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.pa-manga-grid.is-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* 12.9 寸 iPad 竖屏：主区足够宽时恢复双栏 Hero */
+@media (min-width: 900px) and (max-width: 1099px) {
+	.pa-hero-row { grid-template-columns: minmax(0, 1fr) 240px; gap: 14px; }
+	.pa-hero { height: 260px; }
+	.pa-today-card { height: 260px; }
+}
 @media (min-width: 1100px) {
 	.pa-hero-row { grid-template-columns: minmax(0, 1fr) 268px; gap: 18px; }
 	.pa-hero { --hero-cover-w: 150px; height: 310px; }
