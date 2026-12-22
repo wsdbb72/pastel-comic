@@ -512,7 +512,7 @@ index 614114e..11810b5 100644
        },
        orderBy: order_params(order, 'manga'),
 diff --git a/app/controllers/opds_controller.ts b/app/controllers/opds_controller.ts
-index 18258f6..2eb9d46 100644
+index 18258f6..a9daa0c 100644
 --- a/app/controllers/opds_controller.ts
 +++ b/app/controllers/opds_controller.ts
 @@ -49,7 +49,8 @@ import { is_img, get_config } from '#utils/index'
@@ -530,7 +530,7 @@ index 18258f6..2eb9d46 100644
    return {
      id: opds_url(base, `/opds/manga/${m.mangaId}`),
 -    title: m.title || m.mangaName,
-+    title: display_manga_name(m),
++    title: clean_display_text(m.title) || display_manga_name(m),
      updated: m.chapterUpdate || m.updateTime || m.createTime || OPDS_FALLBACK_UPDATED,
 -    authors: m.author ? [{ name: m.author }] : undefined,
 -    summary: m.describe || undefined,
