@@ -24,6 +24,7 @@ import { computed, onMounted } from 'vue'
 import TCover from './media-cover.vue'
 import { openThemeActionSheet } from '@/views/context-menu'
 import { useCollectionStatusStore } from '@/views/stores/collection-status'
+import { displayMangaName } from '@/utils/display'
 
 const props = withDefaults(
 	defineProps<{
@@ -49,7 +50,7 @@ const emit = defineEmits<{
 const collectionStatus = useCollectionStatusStore()
 const variant = computed(() => props.variant)
 
-const name = computed(() => String(props.item?.mangaName || props.item?.title || '未知漫画'))
+const name = computed(() => displayMangaName(props.item))
 
 const coverFile = computed(() => {
 	const i: any = props.item || {}

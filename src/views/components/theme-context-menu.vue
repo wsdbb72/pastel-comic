@@ -59,6 +59,8 @@ import ThemeShareDialog from '@/views/components/theme-share-dialog.vue'
 import { useThemeToast } from '@/views/composables/use-theme-toast'
 import { themeConfirm } from '@/views/composables/use-theme-confirm'
 import { useMediaMaintenance } from '@/views/composables/use-media-maintenance'
+import { useDownloadsStore } from '@/store/downloads'
+import { displayMangaName } from '@/utils/display'
 
 type Action = { key: string; label: string; icon: string; danger?: boolean }
 const menuEl = ref<HTMLElement>()
@@ -66,6 +68,7 @@ const route = useRoute()
 const toast = useThemeToast()
 const { t } = i18n.global
 const { submitMediaAction } = useMediaMaintenance()
+const downloads = useDownloadsStore()
 const busy = ref(false)
 const collected = ref(false)
 const editMangaDialog = ref(false)
@@ -78,7 +81,7 @@ const session = useSessionStore()
 const isAdmin = computed(() => session.isAdmin)
 const unreadCountBeforeRead = new WeakMap<object, number>()
 const item = computed(() => themeContextMenu.item || {})
-const title = computed(() => item.value.mangaName || item.value.chapterName || item.value.mediaName || '操作菜单')
+const title = computed(() => displayMangaName(item.value, '') || item.value.chapterName || item.value.mediaName || '操作菜单')
 const positionStyle = ref<Record<string, string>>({ left: '0px', top: '0px' })
 // 右键菜单 teleport 到 body，拿不到皮肤根节点的 --tcm-* 继承，
 // 这里按当前皮肤和暗色状态显式给出对应配色。
@@ -110,6 +113,7 @@ const actions = computed<Action[]>(() => {
       { key: 'read', label: Number(item.value.unWatched) === 0 ? '标记为未读' : '标记为已读', icon: Number(item.value.unWatched) === 0 ? '○' : '✓' },
       ...(isAdmin.value ? [{ key: 'scan', label: '扫描漫画', icon: '↻' }, { key: 'meta', label: '刷新元数据', icon: '⟳' }] : []),
       ...(isAdmin.value ? [{ key: 'tags', label: '编辑标签', icon: '🏷' }, { key: 'share', label: '创建分享链接', icon: '↗' }, { key: 'edit', label: '编辑漫画', icon: '✎' }] : []),
+      { key: 'download-all', label: '下载整本漫画', icon: '⬇' },
       { key: 'compress-all', label: '解压全部章节', icon: '⇩' },
       { key: 'compress-delete', label: '删除全部解压记录', icon: '⌫' },
       ...(isAdmin.value ? [{ key: 'remove', label: '移除记录', icon: '⊖', danger: true }, { key: 'delete', label: '删除实体文件', icon: '🗑', danger: true }] : []),
@@ -119,6 +123,7 @@ const actions = computed<Action[]>(() => {
     return [
       ...common,
       { key: 'read', label: item.value.latest?.finish ? '标记为未读' : '标记为已读', icon: item.value.latest?.finish ? '○' : '✓' },
+      { key: 'download', label: '下载本章', icon: '⬇' },
       ...(isAdmin.value ? [{ key: 'edit', label: '编辑章节', icon: '✎' }] : []),
       { key: 'compress-delete', label: '删除解压记录', icon: '⌫' },
       ...(isAdmin.value ? [{ key: 'remove', label: '移除记录', icon: '⊖', danger: true }, { key: 'delete', label: '删除实体文件', icon: '🗑', danger: true }] : []),
@@ -236,6 +241,10 @@ async function runManga(key: string, data: any) {
       unreadCountBeforeRead.set(data, currentUnread)
       data.unWatched = 0
     }
+  } else if (key === 'download-all') {
+    const count = await downloads.enqueueManga({ mangaId: id, mangaName: data.mangaName || data.title })
+    if (!count) throw new Error('该漫画暂无可下载章节')
+    toast.success(`已加入 ${count} 个章节下载任务`)
   } else if (key === 'scan') await mangaApi.scan(id)
   else if (key === 'meta') await mangaApi.reload_meta(id)
   else if (key === 'compress-all') await mangaApi.compress_all(id)
@@ -265,6 +274,14 @@ async function runChapter(key: string, data: any) {
       data.latest = { ...(data.latest || {}), finish: 1, page: 0, count: 0 }
       toast.success('已标记为已读')
     }
+  } else if (key === 'download') {
+    downloads.enqueueChapter({
+      chapterId: id,
+      chapterName: data.chapterName,
+      mangaId: Number(data.mangaId) || 0,
+      mangaName: data.mangaName || data.title || '',
+    })
+    toast.success('已加入下载队列')
   } else if (key === 'compress-delete') await chapterApi.compress_delete(id)
   else if (key === 'remove') await chapterApi.delete_chapter(id)
   else if (key === 'delete') await chapterApi.delete_chapter(id, true)

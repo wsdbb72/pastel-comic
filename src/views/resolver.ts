@@ -92,6 +92,7 @@ const sharedManagePages = {
 
 const sharedPages = {
   ...sharedSettingsPages,
+  download: () => import('./pages/download.vue'),
   ...sharedManagePages,
   history: () => import('./pages/history.vue'),
   bookmark: () => import('./pages/bookmark.vue'),

@@ -27,6 +27,16 @@
       />
     </template>
 
+    <template #actions="{ disabled }">
+      <button
+        v-if="count > 0"
+        type="button"
+        class="list-page-action"
+        :disabled="disabled || loading || clearing"
+        @click="clearHistory"
+      >{{ clearing ? '清空中…' : '清空历史' }}</button>
+    </template>
+
     <template #filter>
       <div class="history-periods" role="group" aria-label="阅读时间">
         <button
@@ -55,15 +65,21 @@
       <ListSkeleton v-if="loading" />
     </div>
 
+    <PastelErrorState
+      v-if="!loading && error"
+      title="历史记录加载失败"
+      :description="errorMessage || '请检查网络后重试'"
+      @retry="retry"
+    />
     <MediaPager
-      v-if="!loading && count > 0"
+      v-else-if="!loading && count > 0"
       :page="page"
       :page-size="pageSize"
       :count="count"
       :page-size-config="pageSizes"
       @page-change="pageChange"
     />
-    <p v-if="!loading && !list.length" class="history-page-empty">
+    <p v-if="!loading && !error && !list.length" class="history-page-empty">
       {{ filters.keyword || filters.days ? '暂无符合筛选条件的记录' : '暂无阅读记录' }}
     </p>
   </ListPageControls>
@@ -77,6 +93,8 @@ import MediaPager from '@/components/media-pager.vue'
 import HistoryItem from '@/views/components/history-item.vue'
 import ListPageControls from '@/views/components/list-page-controls.vue'
 import ListPageSearch from '@/views/components/list-page-search.vue'
+import PastelErrorState from '@/components/pastel-error-state.vue'
+import { showThemeConfirm, showThemeAlert } from '@/views/components/theme-alert'
 import { useGoRead, useListPage } from '@/views/composables'
 import { refreshBatchPage, useBatchSelection } from '@/views/composables/use-batch-selection'
 import { openThemeContextMenu } from '@/views/context-menu'
@@ -102,7 +120,8 @@ const listRef = ref<HTMLElement | null>(null)
 const batch = useBatchSelection()
 const { goRead } = useGoRead({ withPageJump: true, syncGlobalNames: true })
 
-const { page, pageSize, list, count, loading, pageSizes, pageChange } = useListPage({
+const clearing = ref(false)
+const { page, pageSize, list, count, loading, error, errorMessage, retry, pageSizes, pageChange, reset } = useListPage({
   kind: 'chapter',
   cacheKey,
   container: listRef,
@@ -115,6 +134,20 @@ const { page, pageSize, list, count, loading, pageSizes, pageChange } = useListP
     return { list: result?.list || [], count: Number(result?.count || 0) }
   },
 })
+
+async function clearHistory() {
+  if (clearing.value) return
+  if (!(await showThemeConfirm('确定清空全部阅读历史与继续阅读进度吗？'))) return
+  clearing.value = true
+  try {
+    await historyApi.clear()
+    await reset()
+  } catch (error: any) {
+    showThemeAlert(error?.response?.data?.message || error?.message || '清空失败，请稍后重试')
+  } finally {
+    clearing.value = false
+  }
+}
 
 function applyFilters(nextKeyword: string, days: PeriodDays) {
   const name = nextKeyword.trim()

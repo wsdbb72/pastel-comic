@@ -56,6 +56,7 @@ import { showThemeAlert, showThemeConfirm } from '@/views/components/theme-alert
 import tagApi from '@/api/tag'
 import ResponsiveTable from '@/views/components/responsive-table.vue'
 import type { RtColumn } from '@/views/components/responsive-table.vue'
+import { invalidateTagCache } from '@/views/components/composables/use-tag-picker'
 
 const columns: RtColumn[] = [
   { key: '_idx', label: '#', type: 'index', hideOnMobile: true },
@@ -93,17 +94,18 @@ async function doSave() {
     } else {
       await tagApi.add(form.value.tagName, form.value.tagColor, form.value.description)
     }
+    invalidateTagCache()
     dialogShow.value = false; reload()
   } catch (e: any) { showThemeAlert(e?.message || '操作失败') }
 }
 async function doDelete(row: any) {
   const countMsg = row.mangaCount ? `（关联 ${row.mangaCount} 部漫画）` : ''
   if (!(await showThemeConfirm(`确定删除标签「${row.tagName}」${countMsg}吗？`))) return
-  try { await tagApi.delete(row.tagId); reload() } catch (e: any) { showThemeAlert(e?.message || '删除失败') }
+  try { await tagApi.delete(row.tagId); invalidateTagCache(); reload() } catch (e: any) { showThemeAlert(e?.message || '删除失败') }
 }
 async function batchDelete() {
   if (!(await showThemeConfirm(`确定删除选中的 ${selected.value.length} 个标签吗？`))) return
-  try { await tagApi.batch_delete(selected.value); reload() } catch (e: any) { showThemeAlert(e?.message || '删除失败') }
+  try { await tagApi.batch_delete(selected.value); invalidateTagCache(); reload() } catch (e: any) { showThemeAlert(e?.message || '删除失败') }
 }
 onMounted(() => load())
 </script>

@@ -24,7 +24,7 @@
         >×</button>
       </div>
       <button
-        v-if="allowCreate"
+        v-if="canCreateTag"
         class="tm-btn tm-btn--ghost tm-btn--sm tm-tag-editor__create-toggle"
         type="button"
         :title="t('tagEditor.createTag')"
@@ -36,7 +36,7 @@
     </div>
 
     <!-- Inline create form -->
-    <div v-if="allowCreate && showCreate" class="tm-tag-editor__create">
+    <div v-if="canCreateTag && showCreate" class="tm-tag-editor__create">
       <input
         v-model="newTagName"
         class="tm-tag-editor__create-name"
@@ -136,16 +136,19 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, onMounted, nextTick } from 'vue'
+import { computed, ref, onMounted, nextTick } from 'vue'
 import TagChip from './tag-chip.vue'
 import tagApi, { tagItemType } from '@/api/tag'
 import i18n from '@/i18n'
 import { useThemeToast } from '@/views/composables/use-theme-toast'
 import { themeConfirm } from '@/views/composables/use-theme-confirm'
 import { useTagPicker, invalidateTagCache } from './composables/use-tag-picker'
+import { useSessionStore } from '@/store/session'
 
 const { t } = i18n.global
 const toast = useThemeToast()
+const session = useSessionStore()
+const canCreateTag = computed(() => Boolean(props.allowCreate) && session.isAdmin)
 
 const props = withDefaults(
   defineProps<{
@@ -250,6 +253,7 @@ async function createTag() {
     cancelCreate()
     return
   }
+  if (!canCreateTag.value) return
   creating.value = true
   try {
     await tagApi.add(name, newTagColor.value, '')

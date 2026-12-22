@@ -6,7 +6,8 @@ type CollectionType = 'manga' | 'chapter';
 export function useCollectionListSync(
 	list: Ref<any[]>,
 	count: Ref<number>,
-	activeType: () => CollectionType
+	activeType: () => CollectionType,
+	reloadOnAdd?: () => void
 ) {
 	const removeItem = (type: CollectionType, targetId: number) => {
 		if (activeType() !== type) return;
@@ -24,11 +25,13 @@ export function useCollectionListSync(
 	const unsubscribeManga = collectApi.on_manga_collection_changed(
 		(mangaId, collected) => {
 			if (!collected) removeItem('manga', mangaId);
+			else if (activeType() === 'manga') reloadOnAdd?.();
 		}
 	);
 	const unsubscribeChapter = collectApi.on_chapter_collection_changed(
 		(chapterId, collected) => {
 			if (!collected) removeItem('chapter', chapterId);
+			else if (activeType() === 'chapter') reloadOnAdd?.();
 		}
 	);
 

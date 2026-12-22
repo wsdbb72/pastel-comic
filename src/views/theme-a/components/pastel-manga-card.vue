@@ -52,6 +52,7 @@ import { openThemeActionSheet } from '@/views/context-menu'
 import { useCollectionStatusStore } from '@/views/stores/collection-status'
 import collectApi from '@/api/collect'
 import { useThemeToast } from '@/views/composables/use-theme-toast'
+import { displayMangaName } from '@/utils/display'
 
 const props = withDefaults(defineProps<{
   item: any
@@ -73,7 +74,7 @@ const toast = useThemeToast()
 void collectionStatus.ensureLoaded()
 
 const mangaId = computed(() => Number(props.item?.mangaId) || 0)
-const mangaName = computed(() => String(props.item?.mangaName || props.item?.title || '未知漫画'))
+const mangaName = computed(() => displayMangaName(props.item))
 const progressPct = computed(() => {
   const fromProps = Number(props.progress)
   if (Number.isFinite(fromProps) && fromProps > 0) return Math.min(100, Math.max(0, Math.round(fromProps)))

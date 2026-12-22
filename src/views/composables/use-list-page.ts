@@ -85,15 +85,34 @@ export function useListPage<T = any>(options: UseListPageOptions<T>) {
 	const list = ref<T[]>([]) as Ref<T[]>
 	const count = ref(0)
 	const loading = ref(Boolean(options.container))
+	const error = ref(false)
+	const errorMessage = ref('')
 	let loadSequence = 0
 	let mounted = false
 	let pendingLoad = false
 	let requestedPageSize = 0
 
+	function isCanceledError(err: any) {
+		return err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError' || err?.message === 'canceled'
+	}
+
+	function isTransientError(err: any) {
+		const status = Number(err?.response?.status || 0)
+		return status === 0 || status === 408 || status === 429 || status >= 500
+	}
+
+	function errorText(err: any) {
+		const status = Number(err?.response?.status || 0)
+		if (status === 0) return '网络连接不稳定，请检查网络后重试'
+		return String(err?.response?.data?.message || err?.message || '加载失败，请稍后重试')
+	}
+
 	async function load() {
 		const sequence = ++loadSequence
 		list.value = []
 		loading.value = true
+		error.value = false
+		errorMessage.value = ''
 		if (autoSizing && !autoSizing.measurementReady.value) {
 			pendingLoad = true
 			return
@@ -101,15 +120,35 @@ export function useListPage<T = any>(options: UseListPageOptions<T>) {
 
 		pendingLoad = false
 		requestedPageSize = pageSize.value
+		let succeeded = false
 		try {
-			const result = await loader({ page: page.value, pageSize: pageSize.value })
-			if (sequence !== loadSequence) return
-			list.value = result?.list || []
-			count.value = Number(result?.count || 0)
-		} catch {
-			if (sequence !== loadSequence) return
-			list.value = []
-			count.value = 0
+			for (let attempt = 0; attempt < 2; attempt++) {
+				try {
+					const result = await loader({ page: page.value, pageSize: pageSize.value })
+					if (sequence !== loadSequence) return
+					list.value = result?.list || []
+					count.value = Number(result?.count || 0)
+					succeeded = true
+					break
+				} catch (err: any) {
+					if (sequence !== loadSequence) return
+					if (isCanceledError(err)) return
+					if (attempt === 0 && isTransientError(err)) {
+						await new Promise<void>((resolve) => window.setTimeout(resolve, 320))
+						if (sequence !== loadSequence) return
+						continue
+					}
+					list.value = []
+					count.value = 0
+					error.value = true
+					errorMessage.value = errorText(err)
+					break
+				}
+			}
+			if (!succeeded && !error.value && sequence === loadSequence) {
+				error.value = true
+				errorMessage.value = '加载失败，请稍后重试'
+			}
 		} finally {
 			if (sequence === loadSequence) loading.value = false
 		}
@@ -170,6 +209,9 @@ export function useListPage<T = any>(options: UseListPageOptions<T>) {
 		list,
 		count,
 		loading,
+		error,
+		errorMessage,
+		retry: load,
 		load,
 		pageChange,
 		reset,

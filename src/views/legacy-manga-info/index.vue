@@ -145,6 +145,11 @@
               <span class="action-ico" aria-hidden="true">↗</span>
               <span>分享漫画</span>
             </button>
+
+            <button type="button" class="action-button action-button--quiet" @click="download_manga">
+              <span class="action-ico" aria-hidden="true">⬇</span>
+              <span>下载整本</span>
+            </button>
           </div>
           </section>
 
@@ -355,6 +360,7 @@ import chapterApi from '@/api/chapter';
 import lastesApi from '@/api/latest';
 import collectApi from '@/api/collect';
 import TagEditorDialog from '@/views/components/tag-editor-dialog.vue';
+import { useDownloadsStore } from '@/store/downloads';
 import ThemeShareDialog from '@/views/components/theme-share-dialog.vue';
 import TagChip from '@/views/components/tag-chip.vue';
 // 该页面需要向复用的旧阅读器写入 chapter/page；列表分页不得再写 browse。
@@ -712,6 +718,17 @@ function character_wheel(event: any) {
 async function get_collect_status() {
   if (!mangaInfo.mangaId) return;
   isCollect.value = await collectApi.is_collect('manga', mangaInfo.mangaId);
+}
+
+async function download_manga() {
+  if (!mangaInfo.mangaId) return;
+  try {
+    const downloads = useDownloadsStore();
+    const count = await downloads.enqueueManga({ mangaId: mangaInfo.mangaId, mangaName: mangaInfo.mangaName });
+    ElMessage.success(count ? `已加入 ${count} 个章节下载任务` : '该漫画暂无可下载章节');
+  } catch (e: any) {
+    ElMessage.error(e?.message || '加入下载队列失败');
+  }
 }
 
 async function collect_manga() {

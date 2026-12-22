@@ -38,6 +38,7 @@
 import { computed } from 'vue'
 import TCover from './media-cover.vue'
 import { openThemeActionSheet } from '@/views/context-menu'
+import { cleanDisplayText, displayChapterName, displayMangaName } from '@/utils/display'
 
 const props = withDefaults(
 	defineProps<{
@@ -56,8 +57,8 @@ const emit = defineEmits<{
 
 const variant = computed(() => props.variant)
 const mangaId = computed(() => Number(props.item?.mangaId || 0))
-const title = computed(() => String(props.item?.mangaName || '未知漫画'))
-const coverFile = computed(() => String(props.item?.mangaCover || ''))
+const title = computed(() => displayMangaName(props.item))
+const coverFile = computed(() => cleanDisplayText(props.item?.mangaCover))
 
 const chapterCount = computed(() => {
 	const count = Number(props.item?.chapterCount || 0)
@@ -69,7 +70,7 @@ const unreadCount = computed(() => {
 	return Number.isFinite(count) ? Math.max(0, count) : 0
 })
 
-const chapterName = computed(() => String(props.item?.chapterName || ''))
+const chapterName = computed(() => props.item?.chapterName || props.item?.latest?.chapterName ? displayChapterName(props.item) : '')
 const currentPage = computed(() => Number(props.item?.page || 0))
 const pageCount = computed(() => Number(props.item?.count || 0))
 const isFinished = computed(() => Boolean(props.item?.finish))

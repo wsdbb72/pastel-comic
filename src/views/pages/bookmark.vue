@@ -41,15 +41,21 @@
       <ListSkeleton v-if="loading" />
     </div>
 
+    <PastelErrorState
+      v-if="!loading && error"
+      title="书签加载失败"
+      :description="errorMessage || '请检查网络后重试'"
+      @retry="retry"
+    />
     <MediaPager
-      v-if="!loading && count > 0"
+      v-else-if="!loading && count > 0"
       :page="page"
       :page-size="pageSize"
       :count="count"
       :page-size-config="pageSizes"
       @page-change="pageChange"
     />
-    <p v-if="!loading && !list.length" class="bookmark-page-empty">
+    <p v-if="!loading && !error && !list.length" class="bookmark-page-empty">
       {{ appliedKeyword ? '暂无符合筛选条件的书签' : '暂无书签' }}
     </p>
   </ListPageControls>
@@ -63,6 +69,7 @@ import MediaPager from '@/components/media-pager.vue'
 import BookmarkItem from '@/views/components/bookmark-item.vue'
 import ListPageControls from '@/views/components/list-page-controls.vue'
 import ListPageSearch from '@/views/components/list-page-search.vue'
+import PastelErrorState from '@/components/pastel-error-state.vue'
 import { useGoRead, useListPage } from '@/views/composables'
 import { refreshBatchPage, useBatchSelection } from '@/views/composables/use-batch-selection'
 import { openThemeContextMenu } from '@/views/context-menu'
@@ -79,7 +86,7 @@ const listRef = ref<HTMLElement | null>(null)
 const batch = useBatchSelection()
 const { goRead } = useGoRead({ withPageJump: true, syncGlobalNames: true })
 
-const { page, pageSize, list, count, loading, pageSizes, pageChange } = useListPage({
+const { page, pageSize, list, count, loading, error, errorMessage, retry, pageSizes, pageChange } = useListPage({
   kind: 'chapter',
   cacheKey,
   container: listRef,

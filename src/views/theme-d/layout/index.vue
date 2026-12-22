@@ -277,8 +277,8 @@ const navItems = [
 	{ key: 'collect', label: '收藏', icon: '⭐', path: '/collect' },
 	{ key: 'search', label: '搜索', icon: '🔍', path: '/search' },
 	{ key: 'tag', label: '标签', icon: '🏷️', path: '/tags' },
+	{ key: 'download', label: '下载', icon: '⬇️', path: '/download' },
 	{ key: 'media', label: '媒体库', icon: '📁', path: '/media' },
-	{ key: 'manga-browser', label: '目录浏览', icon: '🗂️', path: '/manga-browser' },
 	{ key: 'setting', label: '设置', icon: '🔧', path: '/setting/user' },
 	{ key: 'wiki', label: '帮助文档', icon: '📖', path: '/wiki' },
 ]

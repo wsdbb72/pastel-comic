@@ -26,8 +26,8 @@ export const navMenu: MenuItem[] = [
 	{ path: '/collect', icon: '⭐', label: '收藏', routeName: 't-collect' },
 	{ path: '/search', icon: '🔍', label: '搜索', routeName: 't-search' },
 	{ path: '/tags', icon: '🏷️', label: '标签', routeName: 't-tag-list' },
+	{ path: '/download', icon: '⬇️', label: '下载', routeName: 't-download' },
 	{ path: '/media', icon: '📁', label: '媒体库', routeName: 't-media-list' },
-	{ path: '/manga-browser', icon: '🗂️', label: '目录浏览', routeName: 't-manga-browser' },
 	{ path: '/setting/user', icon: '🔧', label: '设置', routeName: 't-user-setting' },
 	{ path: '/wiki', icon: '📖', label: '帮助文档', routeName: 't-wiki' },
 ]
@@ -83,6 +83,7 @@ const extraPageTitles: Record<string, string> = {
 	't-serve-setting': '服务器设置',
 	't-manage-log': '系统日志',
 	't-ranking': '排行榜',
+	't-download': '下载中心',
 }
 
 /** 根据路由 name 获取页面标题 */

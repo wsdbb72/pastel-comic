@@ -29,6 +29,15 @@
       <fieldset class="search-tabs" aria-label="搜索类型" :disabled="batch.locked.value">
         <TabsSwitcher v-model="tab" :variant="variant" :tabs="tabs" :segmented="!mobile" />
       </fieldset>
+      <label class="search-media-filter">
+        <span>分类</span>
+        <select :value="selectedMediaId || ''" :disabled="batch.locked.value" aria-label="按媒体库分类筛选" @change="changeMediaFilter">
+          <option value="">全部媒体库</option>
+          <option v-for="media in mediaList" :key="media.mediaId" :value="media.mediaId">
+            {{ media.mediaName || `媒体库 ${media.mediaId}` }}
+          </option>
+        </select>
+      </label>
     </template>
 
     <div ref="listStart" aria-hidden="true" />
@@ -57,21 +66,32 @@
       <ListSkeleton v-if="loading" />
     </div>
 
-    <MediaPager
-      v-if="!loading"
-      :page="page"
-      :page-size="activePageSize || defaultPageSize"
-      :count="count"
-      :page-size-config="pageSizes"
-      @page-change="page_change"
+    <PastelErrorState
+      v-if="error"
+      title="搜索失败"
+      :description="errorMessage || '请检查网络后重试'"
+      @retry="retrySearch"
     />
-    <p v-if="searched && !loading && !list.length" class="search-empty">未找到结果</p>
+    <template v-else>
+      <MediaPager
+        v-if="!loading"
+        :page="page"
+        :page-size="activePageSize || defaultPageSize"
+        :count="count"
+        :page-size-config="pageSizes"
+        @page-change="page_change"
+      />
+      <p v-if="searched && !loading && !list.length" class="search-empty">未找到结果</p>
+    </template>
   </ListPageControls>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import mediaStatsApi from '@/api/media-stats'
 import ListSkeleton from '@/components/list-skeleton.vue'
+import PastelErrorState from '@/components/pastel-error-state.vue'
 import MediaPager from '@/components/media-pager.vue'
 import ChapterItem from '@/views/components/chapter-item.vue'
 import ListPageControls from '@/views/components/list-page-controls.vue'
@@ -89,14 +109,40 @@ const tabs = [
 const variant = computed(() => themeState.current)
 const toolbarVariant = computed(() => variant.value.toLowerCase() as Lowercase<typeof variant.value>)
 const {
-  tab, keyword, batchKeyword, list, page, count, loading, searched, listRef, listStart,
-  activePageSize, pageSizes, defaultPageSize, batch, submitSearch, page_change,
-  refreshBatch, go_manga, go_read,
+  tab, keyword, batchKeyword, list, page, count, loading, searched, error, errorMessage,
+  listRef, listStart, activePageSize, pageSizes, defaultPageSize, batch, submitSearch,
+  page_change, refreshBatch, retrySearch, go_manga, go_read,
 } = useThemeSearchPage()
 const resultType = computed(() => tab.value === 'manga' ? '漫画' : '章节')
+const route = useRoute()
+const router = useRouter()
+const mediaList = ref<any[]>([])
+const selectedMediaId = computed(() => {
+  const n = Number(route.query.mediaId)
+  return Number.isSafeInteger(n) && n > 0 ? n : 0
+})
+
+function changeMediaFilter(event: Event) {
+  const value = Number((event.target as HTMLSelectElement).value) || 0
+  const query = { ...route.query }
+  if (value > 0) query.mediaId = String(value)
+  else delete (query as any).mediaId
+  void router.replace({ name: 't-search', query })
+}
+
+onMounted(async () => {
+  try {
+    const list = await mediaStatsApi.getMediaWithCounts()
+    mediaList.value = Array.isArray(list) ? list : []
+  } catch {
+    mediaList.value = []
+  }
+})
 </script>
 
 <style scoped>
+.search-media-filter { display: inline-flex; align-items: center; gap: .5rem; font-size: 1.2rem; color: var(--fg2, #6b7280); }
+.search-media-filter select { max-width: 14rem; padding: .45rem .7rem; border-radius: .8rem; border: 1px solid var(--border, #e5e7eb); background: var(--bg2, #fff); color: var(--fg, #1f2937); font-size: 1.2rem; }
 .search-page--d { max-width: 120rem; margin-inline: auto; }
 .search-tabs { min-width: 0; margin: 0; padding: 0; border: none; }
 .search-tabs :deep(.t-tabs) { margin-bottom: 0; }

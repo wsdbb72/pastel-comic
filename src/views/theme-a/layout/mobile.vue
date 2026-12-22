@@ -259,7 +259,7 @@
 											<MediaCover :file="item.mangaCover || ''" cover-kind="manga" :cover-id="Number(item.mangaId) || 0" :cover-version="item.updateTime" :seed="Number(item.mangaId) || 0" variant="A" fit="cover" />
 										</span>
 										<span class="sa-search-result-info">
-											<strong>{{ item.mangaName || '未知漫画' }}</strong>
+											<strong>{{ displayMangaName(item) }}</strong>
 											<small>{{ item.author ? `作者：${item.author}` : `${Number(item.chapterCount || 0)} 章节` }}</small>
 										</span>
 										<PastelIcon name="chevron-right" :size="16" />
@@ -343,6 +343,7 @@ import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state
 import { adminNavMenu as adminMenu, getPageTitle } from '@/views/constants/menu'
 import { BACK_PRIORITIES, registerBackHandler } from '@/utils/native-bridge'
 import { onMediaOperation } from '@/utils/cache'
+import { displayMangaName } from '@/utils/display'
 import '@/style/pastel-tokens.css'
 import './dark-overrides.css'
 
@@ -366,16 +367,15 @@ const pageTitle = computed(() => getPageTitle(route.name as string | undefined))
 
 const drawerMainMenu = [
 	{ path: '/', label: '首页', icon: 'home' },
-	{ path: '/collect', label: '收藏', icon: 'heart' },
 	{ path: '/history', label: '最近阅读', icon: 'history' },
-	{ path: '/manage/jobs', label: '任务 / 下载', icon: 'download' },
+	{ path: '/collect', label: '收藏', icon: 'heart' },
+	{ path: '/download', label: '下载', icon: 'download' },
 ]
 const drawerContentMenu = [
-	{ path: '/media', label: '媒体库分类', icon: 'library' },
 	{ path: '/search', label: '发现 / 搜索', icon: 'compass' },
 	{ path: '/tags', label: '标签', icon: 'tags' },
 	{ path: '/bookmark', label: '书签', icon: 'bookmark' },
-	{ path: '/manga-browser', label: '目录浏览', icon: 'layers' },
+	{ path: '/media', label: '媒体库', icon: 'library' },
 ]
 
 const pathIcons: Record<string, string> = {
@@ -405,6 +405,7 @@ function isTabActive(item: { key: string; path: string }) {
 	if (item.key === 'discover') return route.path.startsWith('/search')
 	if (item.key === 'shelf') return route.path.startsWith('/collect')
 	if (item.key === 'history') return route.path.startsWith('/history')
+	if (route.path.startsWith('/download')) return item.key === 'mine'
 	return false
 }
 

@@ -68,6 +68,8 @@ const routes: RouteRecordRaw[] = [
 			{ path: 'history', name: 't-history', component: ThemeBridge, props: { page: 'history' }, meta: { title: '历史', mobileHeaderActions: 'full' } },
 			{ path: 'bookmark', name: 't-bookmark', component: ThemeBridge, props: { page: 'bookmark' }, meta: { title: '书签', mobileHeaderActions: 'full' } },
 			{ path: 'collect', name: 't-collect', component: ThemeBridge, props: { page: 'collect' }, meta: { title: '收藏', mobileHeaderActions: 'full' } },
+			{ path: 'download', name: 't-download', component: ThemeBridge, props: { page: 'download' }, meta: { title: '下载', mobileHeaderActions: 'full' } },
+			{ path: 'tasks', redirect: { name: 't-download' } },
 			{ path: 'search', name: 't-search', component: ThemeBridge, props: { page: 'search' }, meta: { title: '搜索', mobileHeaderActions: 'full' } },
 			{ path: 'tags', name: 't-tag-list', component: ThemeBridge, props: { page: 'tag-list' }, meta: { title: '标签', mobileHeaderActions: true } },
 			{ path: 'wiki', name: 't-wiki', component: ThemeBridge, props: { page: 'manage-wiki' }, meta: { title: '帮助文档' } },

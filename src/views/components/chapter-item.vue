@@ -33,6 +33,7 @@ import { computed, onMounted } from 'vue'
 import TCover from './media-cover.vue'
 import { openThemeActionSheet } from '@/views/context-menu'
 import { useCollectionStatusStore } from '@/views/stores/collection-status'
+import { displayChapterName, displayMangaName } from '@/utils/display'
 
 const props = withDefaults(
 	defineProps<{
@@ -95,7 +96,7 @@ onMounted(() => {
 /** 标题：优先 props.title → item.chapterName */
 const displayTitle = computed(() => {
 	if (props.title) return props.title
-	return String(props.item?.chapterName || '未知章节')
+	return displayChapterName(props.item)
 })
 
 /** 副标题：优先 props.sub → 根据 item 字段自动推断 */
@@ -107,7 +108,7 @@ const displaySub = computed(() => {
 	// 有路径 → 显示路径
 	if (i.chapterPath) return String(i.chapterPath)
 	// 有漫画名 → 显示漫画名（收藏场景）
-	if (i.mangaName) return String(i.mangaName)
+	if (i.mangaName || i.title) return displayMangaName(i)
 	return ''
 })
 </script>

@@ -6,6 +6,14 @@
         <span v-if="tags.length" class="tm-tag-list-count" :title="`共 ${tags.length} 个标签`">
           {{ mobileHeaderActions ? `${tags.length}个标签` : `共 ${tags.length} 个标签` }}
         </span>
+        <input
+          v-model="tagSearch"
+          class="tm-tag-list-search"
+          type="search"
+          placeholder="搜索标签"
+          aria-label="搜索标签"
+          autocomplete="off"
+        />
         <el-switch
           v-if="tags.length"
           class="tm-tag-list-match"
@@ -43,6 +51,12 @@
     <div ref="headerRef" class="tm-tag-list-header">
       <div v-if="tags.length" class="tm-tag-list-filter" :class="{ 'tm-tag-list-filter--compact': mobileHeaderActions }">
         <TagFilterBar :tags="displayedTags" :model-value="selectedTagIds" @update:model-value="changeTags" />
+        <button
+          v-if="!tagSearch && tags.length > TAG_PREVIEW_LIMIT"
+          type="button"
+          class="tm-tag-list-more"
+          @click="showAllTags = !showAllTags"
+        >{{ showAllTags ? '收起标签' : `展开全部 ${tags.length} 个标签` }}</button>
       </div>
       <div class="tm-tag-list-result-head" v-if="selectedTagIds.length">
         <span>筛选结果 ({{ total }})</span>
@@ -72,19 +86,34 @@
       </div>
 
       <ListSkeleton v-if="selectedTagIds.length && loading" />
-      <div class="tm-tag-list-empty" v-if="selectedTagIds.length && !loading && mangaList.length === 0">
+      <PastelErrorState
+        v-if="selectedTagIds.length && !loading && error"
+        title="标签筛选加载失败"
+        :description="errorMessage || '请检查网络后重试'"
+        @retry="retry"
+      />
+      <div class="tm-tag-list-empty" v-if="selectedTagIds.length && !loading && !error && mangaList.length === 0">
         暂无符合筛选条件的漫画
       </div>
       <MediaPager
-        v-if="selectedTagIds.length && !loading && total > 0"
+        v-if="selectedTagIds.length && !loading && !error && total > 0"
         :page="page" :page-size="pageSize" :count="total" :page-size-config="pageSizes"
         @page-change="pageChange"
       />
     </div>
 
+    <PastelErrorState
+      v-if="tagsReady && tagsError"
+      title="标签加载失败"
+      description="标签列表暂时无法读取，请检查网络后重试"
+      @retry="retryTags"
+    />
     <!-- 空标签状态 -->
-    <div class="tm-tag-list-empty" v-if="tagsReady && tags.length === 0">
+    <div class="tm-tag-list-empty" v-else-if="tagsReady && tags.length === 0">
       {{ isAdmin ? '暂无标签，点击右上角新增标签' : '暂无标签' }}
+    </div>
+    <div v-else-if="tagsReady && tags.length && !displayedTags.length" class="tm-tag-list-empty">
+      未找到匹配的标签
     </div>
 
     <!-- 新增标签弹框（仅管理员） -->
@@ -151,6 +180,7 @@ import { ref, onBeforeUnmount, onMounted, computed, inject, nextTick, watch } fr
 import { useRouter } from 'vue-router'
 import tagApi, { type TagListItem } from '@/api/tag'
 import ListSkeleton from '@/components/list-skeleton.vue'
+import PastelErrorState from '@/components/pastel-error-state.vue'
 import MediaPager from '@/components/media-pager.vue'
 import { useListPage } from '@/views/composables/use-list-page'
 import { mobileHeaderActionsKey } from '@/views/composables/use-mobile-header-actions'
@@ -170,21 +200,40 @@ const router = useRouter()
 const listState = useThemeListStateStore()
 const mobileHeaderActions = inject(mobileHeaderActionsKey, null)
 
+const TAG_PREVIEW_LIMIT = 80
 const tags = ref<TagListItem[]>([])
+const tagSearch = ref('')
+const showAllTags = ref(false)
+const tagsError = ref(false)
+const tagsReady = ref(false)
+const selectedTagIds = computed(() => listState.tagFilter.tagIds)
 const displayedTags = computed<TagItem[]>(() => {
+  const q = tagSearch.value.trim().toLowerCase()
   const byHeat = listState.sortTagsByHeat
-  const sorted = byHeat
-    ? [...tags.value].sort((a, b) => (b.readCount ?? 0) - (a.readCount ?? 0) || a.tagId - b.tagId)
-    : tags.value
-  return sorted.map(({ tagId, tagName, tagColor, mangaCount, readCount }) => ({
+  let list = q
+    ? tags.value.filter((tag) =>
+        String(tag.tagName || '').toLowerCase().includes(q) ||
+        String(tag.description || '').toLowerCase().includes(q))
+    : [...tags.value]
+  list = byHeat
+    ? [...list].sort((a, b) => (b.readCount ?? 0) - (a.readCount ?? 0) || a.tagId - b.tagId)
+    : list
+  if (!q && !showAllTags.value && list.length > TAG_PREVIEW_LIMIT) {
+    const selected = new Set(selectedTagIds.value)
+    const head = list.slice(0, TAG_PREVIEW_LIMIT)
+    const headIds = new Set(head.map(tag => tag.tagId))
+    for (const tag of list) {
+      if (selected.has(tag.tagId) && !headIds.has(tag.tagId)) head.push(tag)
+    }
+    list = head
+  }
+  return list.map(({ tagId, tagName, tagColor, mangaCount, readCount }) => ({
     tagId,
     tagName,
     tagColor: tagColor || '#6366f1',
     count: byHeat ? readCount : mangaCount,
   }))
 })
-const tagsReady = ref(false)
-const selectedTagIds = computed(() => listState.tagFilter.tagIds)
 const orderBy = computed(() => listState.tagFilter.orderBy)
 const tagIds = computed(() => selectedTagIds.value.join(','))
 const gridRef = ref<HTMLElement | null>(null)
@@ -197,7 +246,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { active = false })
 
-const { list: mangaList, count: total, page, pageSize, pageSizes, loading, pageChange, load, reset } = useListPage({
+const { list: mangaList, count: total, page, pageSize, pageSizes, loading, error, errorMessage, retry, pageChange, load, reset } = useListPage({
   kind: 'manga',
   cacheKey: themeListKeys.route('tag-list'),
   container: gridRef,
@@ -243,9 +292,13 @@ const toast = useThemeToast()
 const cardVariant = computed(() => themeState.current)
 
 async function loadTags() {
+  tagsError.value = false
   try {
     const list = await tagApi.get_nopage(true)
-    if (!active || !Array.isArray(list)) return false
+    if (!active || !Array.isArray(list)) {
+      if (active) tagsError.value = true
+      return false
+    }
     tags.value = list
     const available = new Set(tags.value.map(tag => tag.tagId))
     const validIds = selectedTagIds.value.filter(id => available.has(id))
@@ -253,8 +306,19 @@ async function loadTags() {
     listState.setTagFilter(validIds, orderBy.value)
     return true
   } catch {
+    if (active) {
+      tags.value = []
+      tagsError.value = true
+    }
     return false
   }
+}
+
+async function retryTags() {
+  tagsReady.value = false
+  const changed = await loadTags()
+  tagsReady.value = true
+  if (changed) await load()
 }
 
 async function openCreate() {
@@ -305,6 +369,27 @@ function refreshBatch() {
 </script>
 
 <style scoped>
+.tm-tag-list-search {
+  min-width: 10rem;
+  max-width: 22rem;
+  height: 3rem;
+  padding: 0 .9rem;
+  border-radius: 999px;
+  border: 1px solid var(--pastel-border, #e5e4f3);
+  background: var(--pastel-card, #fff);
+  color: inherit;
+  font-size: 1.2rem;
+}
+.tm-tag-list-more {
+  margin-top: .6rem;
+  padding: .4rem 1rem;
+  border-radius: 999px;
+  border: 1px solid var(--pastel-border, #e5e4f3);
+  background: transparent;
+  color: var(--pastel-primary, #6689f5);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
 .tm-tag-list-page {
   padding: 2.4rem;
   max-width: 140rem;

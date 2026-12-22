@@ -76,6 +76,7 @@ import imageApi from '@/api/image'
 import TContinueItem from '@/views/components/continue-item.vue'
 import { openThemeContextMenu } from '@/views/context-menu'
 import { useGoRead } from '@/views/composables'
+import { displayMangaName } from '@/utils/display'
 
 type MangaCard = {
 	id: number
@@ -144,7 +145,7 @@ onMounted(async () => {
 		recentAdded.value = (list || []).map((item: any) => ({
 			id: Number(item.mangaId),
 			mangaId: Number(item.mangaId),
-			name: item.mangaName || '未知漫画',
+			name: displayMangaName(item, '未知漫画'),
 			mangaCover: item.mangaCover,
 			chapter: `${Number(item.chapterCount || 0)} 章节`,
 			progress: 0,

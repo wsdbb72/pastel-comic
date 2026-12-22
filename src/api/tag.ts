@@ -32,9 +32,10 @@ const tagApi = {
 	 */
 	get: async function (
 		page: number | undefined = undefined,
-		pageSize: number | undefined = undefined
+		pageSize: number | undefined = undefined,
+		keyword?: string
 	) {
-		const res = ajax.get('tag', { params: { page, pageSize } });
+		const res = ajax.get('tag', { params: { page, pageSize, keyword: keyword || undefined } });
 
 		const resData: ResType = (await res).data;
 
@@ -48,8 +49,8 @@ const tagApi = {
 	 * @description: 无分页模式下获取标签
 	 * @return {*}
 	 */
-	get_nopage: async function (includeReadCount?: boolean) {
-		const res = ajax.get('tag', { params: { nopage: true, includeReadCount } });
+	get_nopage: async function (includeReadCount?: boolean, keyword?: string) {
+		const res = ajax.get('tag', { params: { nopage: true, includeReadCount, keyword: keyword || undefined } });
 
 		const resData: ResType<unknown, TagListItem> = (await res).data;
 

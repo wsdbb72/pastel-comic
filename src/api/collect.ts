@@ -56,7 +56,7 @@ const collectApi = {
 	 * @return {*}
 	 */
 	async remove_collect(collectType: string, targetId: number) {
-		const res = ajax.post(`collect-${collectType}/${targetId}`, {});
+		const res = ajax.delete(`collect-${collectType}/${targetId}`);
 		const response = (await res).data;
 		if (collectType === 'manga') {
 			notifyMangaCollectionChanged(targetId, false);
@@ -80,9 +80,12 @@ const collectApi = {
 	 * @return {*}
 	 */
 	async add_collect(data: any) {
+		const collectType = data.collectType === 'chapter' ? 'chapter' : 'manga';
+		const targetId = Number(collectType === 'chapter' ? (data.chapterId ?? data.mangaId) : data.mangaId);
+		if (!Number.isSafeInteger(targetId) || targetId <= 0) throw new Error('无效的收藏目标');
 		const http = await ajax.post(
-			`collect-${data.collectType}/${data.mangaId}`,
-			data
+			`collect-${collectType}/${targetId}`,
+			{ ...data, collectType, mangaId: Number(data.mangaId) || targetId }
 		);
 		const response = http.data;
 		notifyMangaCollectionChanged(Number(data.mangaId), true);

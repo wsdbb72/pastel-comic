@@ -12,11 +12,12 @@ export function search(
 	searchType: string,
 	page: number,
 	pageSize: number,
-	order = ''
+	order = '',
+	mediaId?: number
 ) {
 	return ajax({
-		url: 'search/get',
-		data: {searchText, searchType, page, pageSize, order},
+		url: searchType === 'chapter' || searchType === 'chapters' ? 'search-chapters' : 'search-mangas',
+		params: {searchText, searchType, page, pageSize, order, mediaId},
 	});
 }
 
@@ -26,12 +27,13 @@ const searchApi = {
 		searchType: string,
 		page: number,
 		pageSize: number,
-		order = ''
+		order = '',
+		mediaId?: number
 	) {
 		const http = await ajax.get(
 			searchType === 'manga' ? 'search-mangas' : 'search-chapters',
 			{
-				params: {searchText, searchType, page, pageSize, order},
+				params: {searchText, searchType, page, pageSize, order, mediaId},
 			}
 		);
 

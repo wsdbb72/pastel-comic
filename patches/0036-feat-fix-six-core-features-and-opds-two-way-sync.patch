@@ -1,0 +1,1717 @@
+diff --git a/app/controllers/bookmarks_controller.ts b/app/controllers/bookmarks_controller.ts
+index 41e521d..7b917d6 100644
+--- a/app/controllers/bookmarks_controller.ts
++++ b/app/controllers/bookmarks_controller.ts
+@@ -1,4 +1,5 @@
+ import { activeChapter } from '#services/library_visibility'
++import { display_chapter_name, display_manga_name } from '#utils/display_name'
+ import type { HttpContext } from '@adonisjs/core/http'
+ import type { Prisma, PrismaClient } from '@prisma/client'
+ import path from 'node:path'
+@@ -57,9 +58,25 @@ export default class BookmarksController {
+ 
+   // 不分页
+   private async no_paginate(where: Prisma.bookmarkWhereInput, orderBy: OrderBy) {
+-    const list = await this.db.bookmark.findMany({ where, orderBy })
++    const list = await this.db.bookmark.findMany({
++      where,
++      orderBy,
++      include: {
++        chapter: { select: { chapterName: true, chapterPath: true, subTitle: true } },
++        manga: { select: { mangaName: true, title: true, subTitle: true, mangaPath: true } },
++      },
++    })
+ 
+-    return { code: 200, message: '', list, count: list.length }
++    return {
++      code: 200,
++      message: '',
++      list: list.map((item: any) => ({
++        ...item,
++        chapterName: display_chapter_name(item.chapter || item),
++        mangaName: display_manga_name(item.manga || item),
++      })),
++      count: list.length,
++    }
+   }
+ 
+   // 分页
+@@ -110,8 +127,8 @@ export default class BookmarksController {
+         if (latest) latest.page = item.page
+         return {
+           ...item,
+-          chapterName: item.chapter?.chapterName,
+-          mangaName: item.manga?.mangaName,
++          chapterName: display_chapter_name(item.chapter),
++          mangaName: display_manga_name(item.manga),
+           latest,
+         }
+       }),
+diff --git a/app/controllers/charts_controller.ts b/app/controllers/charts_controller.ts
+index fb40975..600758c 100644
+--- a/app/controllers/charts_controller.ts
++++ b/app/controllers/charts_controller.ts
+@@ -2,6 +2,7 @@ import { activeManga, activeChapter } from '#services/library_visibility'
+ import type { HttpContext } from '@adonisjs/core/http'
+ import prisma from '#start/prisma'
+ import { sliceChartValidator } from '#validators/chart'
++import { display_manga_name } from '#utils/display_name'
+ 
+ export default class ChartsController {
+   public async count({ request, response }: HttpContext) {
+@@ -110,6 +111,7 @@ export default class ChartsController {
+ 
+     const mangaRanking = await prisma.history.groupBy({
+       by: ['mangaId'],
++      where: { manga: activeManga, chapter: activeChapter },
+       _count: {
+         mangaId: true,
+       },
+@@ -121,21 +123,23 @@ export default class ChartsController {
+       take: sliceNum,
+     })
+ 
+-    // 批量查询 manga 名称
++    // 批量查询 manga 名称（过滤脏标题并在接口边界归一化）
+     const mangaIds = mangaRanking.map((m) => m.mangaId)
+     const mangas = await prisma.manga.findMany({
+-      where: { mangaId: { in: mangaIds } },
+-      select: { mangaId: true, mangaName: true },
++      where: { mangaId: { in: mangaIds }, ...activeManga },
++      select: { mangaId: true, mangaName: true, title: true, subTitle: true, mangaPath: true },
+     })
+-    const mangaMap = new Map(mangas.map((m) => [m.mangaId, m.mangaName]))
++    const mangaMap = new Map(mangas.map((m) => [m.mangaId, display_manga_name(m)]))
+ 
+     return response.json({
+       code: 200,
+-      data: mangaRanking.map((item) => ({
+-        mangaId: item.mangaId,
+-        mangaName: mangaMap.get(item.mangaId) || '',
+-        count: item._count.mangaId,
+-      })),
++      data: mangaRanking
++        .filter((item) => mangaMap.has(item.mangaId))
++        .map((item) => ({
++          mangaId: item.mangaId,
++          mangaName: mangaMap.get(item.mangaId) || '',
++          count: item._count.mangaId,
++        })),
+       message: '',
+     })
+   }
+diff --git a/app/controllers/collects_controller.ts b/app/controllers/collects_controller.ts
+index cd061d2..8f63e2e 100644
+--- a/app/controllers/collects_controller.ts
++++ b/app/controllers/collects_controller.ts
+@@ -227,6 +227,26 @@ export default class CollectsController {
+     })
+   }
+ 
++  public async uncollect_manga({ params, request, response }: HttpContext) {
++    const { userId } = request as any
++    const { mangaId } = await mangaParamCollectValidator.validate(params)
++    const deleted = await prisma.collect.deleteMany({
++      where: { userId, mangaId, collectType: 'manga' },
++    })
++    if (deleted.count > 0) invalidate_collect_counts(this.db, prisma)
++    return response.json({ code: 200, message: '取消收藏成功', data: { deleted: deleted.count } })
++  }
++
++  public async uncollect_chapter({ params, request, response }: HttpContext) {
++    const { userId } = request as any
++    const { chapterId } = await chapterParamCollectValidator.validate(params)
++    const deleted = await prisma.collect.deleteMany({
++      where: { userId, chapterId, collectType: 'chapter' },
++    })
++    if (deleted.count > 0) invalidate_collect_counts(this.db, prisma)
++    return response.json({ code: 200, message: '取消收藏成功', data: { deleted: deleted.count } })
++  }
++
+   public async collect_manga({ params, request, response }: HttpContext) {
+     const { userId } = request as any
+     const { mangaId } = await mangaParamCollectValidator.validate(params)
+@@ -333,7 +353,7 @@ export default class CollectsController {
+     if (params.mangaId !== undefined) {
+       const { mangaId } = await isCollectMangaParamValidator.validate(params)
+       const collect = await prisma.collect.findFirst({
+-        where: { mangaId, chapterId: null, userId },
++        where: { mangaId, collectType: 'manga', userId },
+       })
+       return response.json({ code: 200, message: '', data: !!collect })
+     }
+@@ -341,7 +361,7 @@ export default class CollectsController {
+     if (params.chapterId !== undefined) {
+       const { chapterId } = await isCollectChapterParamValidator.validate(params)
+       const collect = await prisma.collect.findFirst({
+-        where: { chapterId, userId },
++        where: { chapterId, collectType: 'chapter', userId },
+       })
+       return response.json({ code: 200, message: '', data: !!collect })
+     }
+diff --git a/app/controllers/histories_controller.ts b/app/controllers/histories_controller.ts
+index 1ccbce3..76e68b4 100644
+--- a/app/controllers/histories_controller.ts
++++ b/app/controllers/histories_controller.ts
+@@ -43,6 +43,12 @@ export default class HistoriesController {
+       ? await this.raw_sql_select_postgres(query)
+       : await this.raw_sql_select_mysql(query)
+ 
++    list.forEach((item: any) => {
++      for (const key of ['mangaId', 'chapterId', 'mediaId', 'userId', 'pathId']) {
++        if (item?.[key] !== undefined && item[key] !== null) item[key] = Number(item[key])
++      }
++    })
++
+     // 批量查询 latest 记录
+     const chapterIds = list.map((item: any) => Number(item.chapterId)).filter(Boolean)
+     const latests = chapterIds.length
+@@ -93,68 +99,75 @@ export default class HistoriesController {
+ 
+   private async raw_sql_select_postgres({ userId, page, pageSize, namePattern, readSince }: HistoryPageQuery) {
+     const matchingHistory = Prisma.sql`
+-      FROM "history"
+-      JOIN "manga" ON "history"."mangaId" = "manga"."mangaId"
+-      JOIN "chapter" ON "history"."chapterId" = "chapter"."chapterId"
+-      JOIN "media" ON "manga"."mediaId" = "media"."mediaId"
+-      JOIN "path" ON "manga"."pathId" = "path"."pathId"
+-      WHERE "history"."userId" = ${userId} AND "manga"."deleteFlag" = 0 AND "chapter"."deleteFlag" = 0
++      FROM "history" h
++      JOIN "manga" m ON h."mangaId" = m."mangaId"
++      JOIN "chapter" c ON h."chapterId" = c."chapterId"
++      JOIN "media" ON m."mediaId" = "media"."mediaId"
++      JOIN "path" ON m."pathId" = "path"."pathId"
++      WHERE h."userId" = ${userId} AND m."deleteFlag" = 0 AND c."deleteFlag" = 0
+         AND "media"."deleteFlag" = 0 AND "path"."deleteFlag" = 0
+-        ${namePattern ? Prisma.sql`AND LOWER("manga"."mangaName") LIKE LOWER(${namePattern}) ESCAPE '!'` : Prisma.empty}
+-        ${readSince ? Prisma.sql`AND "history"."createTime" >= ${readSince}` : Prisma.empty}
++        ${namePattern ? Prisma.sql`AND (LOWER(COALESCE(m."mangaName", '')) LIKE LOWER(${namePattern}) ESCAPE '!' OR LOWER(COALESCE(m."title", '')) LIKE LOWER(${namePattern}) ESCAPE '!')` : Prisma.empty}
++        ${readSince ? Prisma.sql`AND h."createTime" >= ${readSince}` : Prisma.empty}
+     `
+     return await Promise.all([
+-      // 使用MAX函数是为了在GROUP BY时选择非聚合列
+       this.db.$queryRaw`SELECT
+-          "history"."mangaId",
+-          MAX("history"."chapterId") AS "chapterId",
+-          MAX("history"."mediaId") AS "mediaId",
+-          MAX("history"."userId") AS "userId",
+-          MAX("chapter"."chapterName") AS "chapterName",
+-          MAX("manga"."mangaName") AS "mangaName",
+-          MAX("manga"."mangaCover") AS "chapterCover",
+-          MAX("manga"."pathId") AS "pathId",
+-          MAX("manga"."browseType") AS "browseType",
+-          MAX("history"."createTime") AS "createTime"
+-      ${matchingHistory}
+-      GROUP BY "history"."mangaId"
+-      ORDER BY MAX("history"."createTime") DESC, "history"."mangaId" DESC
++          ranked."mangaId", ranked."chapterId", ranked."mediaId", ranked."userId",
++          ranked."chapterName", ranked."mangaName", ranked."title",
++          ranked."chapterCover", ranked."mangaCover", ranked."pathId",
++          ranked."browseType", ranked."createTime"
++      FROM (
++        SELECT
++          h."mangaId", h."chapterId", h."mediaId", h."userId",
++          COALESCE(NULLIF(TRIM(c."chapterName"), ''), NULLIF(TRIM(h."chapterName"), '')) AS "chapterName",
++          m."mangaName" AS "mangaName", m."title" AS "title",
++          m."mangaCover" AS "chapterCover", m."mangaCover" AS "mangaCover",
++          m."pathId" AS "pathId", m."browseType" AS "browseType",
++          h."createTime" AS "createTime",
++          ROW_NUMBER() OVER (PARTITION BY h."mangaId" ORDER BY h."createTime" DESC, h."historyId" DESC) AS "rn"
++        ${matchingHistory}
++      ) ranked
++      WHERE ranked."rn" = 1
++      ORDER BY ranked."createTime" DESC, ranked."mangaId" DESC
+       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
+       `,
+-      this.db.$queryRaw`SELECT COUNT(DISTINCT "history"."mangaId") AS "count" ${matchingHistory}`,
++      this.db.$queryRaw`SELECT COUNT(DISTINCT h."mangaId") AS "count" ${matchingHistory}`,
+     ])
+   }
+ 
+   private async raw_sql_select_mysql({ userId, page, pageSize, namePattern, readSince }: HistoryPageQuery) {
+     const matchingHistory = Prisma.sql`
+-      FROM history
+-      JOIN manga ON history.mangaId = manga.mangaId
+-      JOIN chapter ON history.chapterId = chapter.chapterId
+-      JOIN media ON manga.mediaId = media.mediaId
+-      JOIN path ON manga.pathId = path.pathId
+-      WHERE history.userId = ${userId} AND manga.deleteFlag = 0 AND chapter.deleteFlag = 0
++      FROM history h
++      JOIN manga m ON h.mangaId = m.mangaId
++      JOIN chapter c ON h.chapterId = c.chapterId
++      JOIN media ON m.mediaId = media.mediaId
++      JOIN path ON m.pathId = path.pathId
++      WHERE h.userId = ${userId} AND m.deleteFlag = 0 AND c.deleteFlag = 0
+         AND media.deleteFlag = 0 AND path.deleteFlag = 0
+-        ${namePattern ? Prisma.sql`AND LOWER(manga.mangaName) LIKE LOWER(${namePattern}) ESCAPE '!'` : Prisma.empty}
+-        ${readSince ? Prisma.sql`AND history.createTime >= ${readSince}` : Prisma.empty}
++        ${namePattern ? Prisma.sql`AND (LOWER(COALESCE(m.mangaName, '')) LIKE LOWER(${namePattern}) ESCAPE '!' OR LOWER(COALESCE(m.title, '')) LIKE LOWER(${namePattern}) ESCAPE '!')` : Prisma.empty}
++        ${readSince ? Prisma.sql`AND h.createTime >= ${readSince}` : Prisma.empty}
+     `
+     return await Promise.all([
+       this.db.$queryRaw`SELECT
+-          history.mangaId,
+-          MAX(history.chapterId) AS chapterId,
+-          MAX(history.mediaId) AS mediaId,
+-          MAX(history.userId) AS userId,
+-          MAX(chapter.chapterName) AS chapterName,
+-          MAX(manga.mangaName) AS mangaName,
+-          MAX(manga.mangaCover) AS chapterCover,
+-          MAX(manga.pathId) AS pathId,
+-          MAX(manga.browseType) AS browseType,
+-          MAX(history.createTime) AS createTime
+-      ${matchingHistory}
+-      GROUP BY history.mangaId
+-      ORDER BY MAX(history.createTime) DESC, history.mangaId DESC
++          ranked.mangaId, ranked.chapterId, ranked.mediaId, ranked.userId,
++          ranked.chapterName, ranked.mangaName, ranked.title,
++          ranked.chapterCover, ranked.mangaCover, ranked.pathId,
++          ranked.browseType, ranked.createTime
++      FROM (
++        SELECT
++          h.mangaId, h.chapterId, h.mediaId, h.userId,
++          COALESCE(NULLIF(TRIM(c.chapterName), ''), NULLIF(TRIM(h.chapterName), '')) AS chapterName,
++          m.mangaName AS mangaName, m.title AS title,
++          m.mangaCover AS chapterCover, m.mangaCover AS mangaCover,
++          m.pathId AS pathId, m.browseType AS browseType,
++          h.createTime AS createTime,
++          ROW_NUMBER() OVER (PARTITION BY h.mangaId ORDER BY h.createTime DESC, h.historyId DESC) AS rn
++        ${matchingHistory}
++      ) ranked
++      WHERE ranked.rn = 1
++      ORDER BY ranked.createTime DESC, ranked.mangaId DESC
+       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
+       `,
+-      this.db.$queryRaw`SELECT COUNT(DISTINCT history.mangaId) AS count ${matchingHistory}`,
++      this.db.$queryRaw`SELECT COUNT(DISTINCT h.mangaId) AS count ${matchingHistory}`,
+     ])
+   }
+ 
+@@ -200,8 +213,24 @@ export default class HistoriesController {
+   public async destroy({ request, params, response }: HttpContext) {
+     const { userId } = request as any
+     const { chapterId } = await chapterParamHistoryValidator.validate(params)
+-    const data = await prisma.history.deleteMany({ where: { chapterId, userId } })
+-    return response.json({ code: 200, message: '', data })
++    const [history, latest] = await prisma.$transaction([
++      prisma.history.deleteMany({ where: { chapterId, userId } }),
++      prisma.latest.deleteMany({ where: { chapterId, userId } }),
++    ])
++    return response.json({ code: 200, message: '', data: { history: history.count, latest: latest.count } })
++  }
++
++  public async destroy_all({ request, response }: HttpContext) {
++    const { userId } = request as any
++    const [history, latest] = await prisma.$transaction([
++      prisma.history.deleteMany({ where: { userId } }),
++      prisma.latest.deleteMany({ where: { userId } }),
++    ])
++    return response.json({
++      code: 200,
++      message: '历史记录已清空',
++      data: { count: history.count, history: history.count, latest: latest.count },
++    })
+   }
+ 
+   public async destroy_batch({ request, response }: HttpContext) {
+diff --git a/app/controllers/homepage_controller.ts b/app/controllers/homepage_controller.ts
+index e411d88..766a53c 100644
+--- a/app/controllers/homepage_controller.ts
++++ b/app/controllers/homepage_controller.ts
+@@ -7,6 +7,7 @@ import { activeManga, activeChapter } from '#services/library_visibility'
+ import type { HttpContext } from '@adonisjs/core/http'
+ import env from '#start/env'
+ import prisma from '#start/prisma'
++import { clean_display_text } from '#utils/display_name'
+ 
+ export default class HomepageController {
+   /**
+@@ -98,9 +99,9 @@ export default class HomepageController {
+       today_views: todayViews,
+       week_views: weekViews,
+       // 最新入库展示
+-      latest_manga: latestManga?.mangaName || '',
++      latest_manga: clean_display_text(latestManga?.mangaName) || '',
+       latest_manga_time: latestManga?.createTime || null,
+-      latest_chapter: latestChapter?.chapterName || '',
++      latest_chapter: clean_display_text(latestChapter?.chapterName) || '',
+       latest_chapter_time: latestChapter?.createTime || null,
+       // 服务信息
+       server_time: now.toISOString(),
+diff --git a/app/controllers/latests_controller.ts b/app/controllers/latests_controller.ts
+index 74eae29..6fbddd4 100644
+--- a/app/controllers/latests_controller.ts
++++ b/app/controllers/latests_controller.ts
+@@ -41,6 +41,12 @@ export default class LatestsController {
+         WHERE latest.userId = ${userId} AND manga.deleteFlag = 0 AND chapter.deleteFlag = 0 AND media.deleteFlag = 0 AND path.deleteFlag = 0`,
+     ])
+ 
++    list.forEach((item: any) => {
++      for (const key of ['latestId', 'page', 'count', 'finish', 'mangaId', 'chapterId', 'userId', 'mediaId', 'pathId', 'chapterCount']) {
++        if (item?.[key] !== undefined && item[key] !== null) item[key] = Number(item[key])
++      }
++    })
++
+     // 批量统计未观看章节数
+     const mangaIds = list.map((m: any) => Number(m.mangaId)).filter(Boolean)
+     const [chapterCounts, historyCounts] = await Promise.all([
+@@ -249,66 +255,64 @@ export default class LatestsController {
+   }
+ 
+   private async raw_sql_select_postgres({ userId, page, pageSize }: any) {
+-    return await prisma.$queryRaw`SELECT 
+-          "latest"."mangaId",
+-          MAX("latest"."chapterId") AS "chapterId",
+-          MAX("latest"."mangaId") AS "mangaId",
+-          MAX("latest"."userId") AS "userId",
+-          MAX("manga"."mediaId") AS "mediaId",
+-          MAX("manga"."mangaName") AS "mangaName",
+-          MAX("manga"."mangaCover") AS "mangaCover",
+-          MAX("manga"."pathId") AS "pathId",
+-          MAX("manga"."chapterCount") AS "chapterCount",
+-          MAX("manga"."browseType") AS "browseType"
+-      FROM 
+-          "latest"
+-      JOIN 
+-          "manga" ON "latest"."mangaId" = "manga"."mangaId"
+-      JOIN "chapter" ON "latest"."chapterId" = "chapter"."chapterId"
+-      JOIN "media" ON "manga"."mediaId" = "media"."mediaId"
+-      JOIN "path" ON "manga"."pathId" = "path"."pathId"
+-      WHERE
+-          "latest"."userId" = ${userId} AND "manga"."deleteFlag" = 0 AND "chapter"."deleteFlag" = 0 AND "media"."deleteFlag" = 0 AND "path"."deleteFlag" = 0
+-      GROUP BY 
+-          "latest"."mangaId"
+-      ORDER BY 
+-          MAX("latest"."updateTime") DESC
+-      LIMIT 
+-          ${pageSize ? pageSize : 10}
+-      OFFSET
+-        ${(page - 1) * pageSize}
++    return await prisma.$queryRaw`SELECT
++          ranked."latestId", ranked."page", ranked."count", ranked."finish",
++          ranked."mangaId", ranked."chapterId", ranked."userId",
++          ranked."createTime", ranked."updateTime",
++          ranked."mediaId", ranked."mangaName", ranked."title", ranked."mangaCover",
++          ranked."pathId", ranked."chapterCount", ranked."browseType",
++          ranked."chapterNumber", ranked."chapterName"
++      FROM (
++        SELECT
++          l."latestId", l."page", l."count", l."finish",
++          l."mangaId", l."chapterId", l."userId", l."createTime", l."updateTime",
++          m."mediaId", m."mangaName", m."title", m."mangaCover",
++          m."pathId", m."chapterCount", m."browseType",
++          c."chapterNumber", c."chapterName",
++          ROW_NUMBER() OVER (PARTITION BY l."mangaId" ORDER BY l."updateTime" DESC, l."latestId" DESC) AS "rn"
++        FROM "latest" l
++        JOIN "manga" m ON l."mangaId" = m."mangaId"
++        JOIN "chapter" c ON l."chapterId" = c."chapterId"
++        JOIN "media" ON m."mediaId" = "media"."mediaId"
++        JOIN "path" ON m."pathId" = "path"."pathId"
++        WHERE l."userId" = ${userId} AND m."deleteFlag" = 0 AND c."deleteFlag" = 0
++          AND "media"."deleteFlag" = 0 AND "path"."deleteFlag" = 0
++      ) ranked
++      WHERE ranked."rn" = 1
++      ORDER BY ranked."updateTime" DESC, ranked."mangaId" DESC
++      LIMIT ${pageSize ? pageSize : 10}
++      OFFSET ${(page - 1) * (pageSize ? pageSize : 10)}
+       `
+   }
+ 
+   private async raw_sql_select_mysql({ userId, page, pageSize }: any) {
+-    return await prisma.$queryRaw`SELECT 
+-          latest.mangaId,
+-          MAX(latest.chapterId) AS chapterId,
+-          MAX(latest.mangaId) AS mangaId,
+-          MAX(latest.userId) AS userId,
+-          MAX(manga.mediaId) AS mediaId,
+-          MAX(manga.mangaName) AS mangaName,
+-          MAX(manga.mangaCover) AS mangaCover,
+-          MAX(manga.pathId) AS pathId,
+-          MAX(manga.chapterCount) AS chapterCount,
+-          MAX(manga.browseType) AS browseType
+-      FROM 
+-          latest
+-      JOIN 
+-          manga ON latest.mangaId = manga.mangaId
+-      JOIN chapter ON latest.chapterId = chapter.chapterId
+-      JOIN media ON manga.mediaId = media.mediaId
+-      JOIN path ON manga.pathId = path.pathId
+-      WHERE
+-          latest.userId = ${userId} AND manga.deleteFlag = 0 AND chapter.deleteFlag = 0 AND media.deleteFlag = 0 AND path.deleteFlag = 0
+-      GROUP BY 
+-          latest.mangaId
+-      ORDER BY 
+-          MAX(latest.updateTime) DESC
+-      LIMIT 
+-          ${pageSize ? pageSize : 10}
+-      OFFSET    
+-        ${(page - 1) * pageSize};
++    return await prisma.$queryRaw`SELECT
++          ranked.latestId, ranked.page, ranked.count, ranked.finish,
++          ranked.mangaId, ranked.chapterId, ranked.userId,
++          ranked.createTime, ranked.updateTime,
++          ranked.mediaId, ranked.mangaName, ranked.title, ranked.mangaCover,
++          ranked.pathId, ranked.chapterCount, ranked.browseType,
++          ranked.chapterNumber, ranked.chapterName
++      FROM (
++        SELECT
++          l.latestId, l.page, l.count, l.finish,
++          l.mangaId, l.chapterId, l.userId, l.createTime, l.updateTime,
++          m.mediaId, m.mangaName, m.title, m.mangaCover,
++          m.pathId, m.chapterCount, m.browseType,
++          c.chapterNumber, c.chapterName,
++          ROW_NUMBER() OVER (PARTITION BY l.mangaId ORDER BY l.updateTime DESC, l.latestId DESC) AS rn
++        FROM latest l
++        JOIN manga m ON l.mangaId = m.mangaId
++        JOIN chapter c ON l.chapterId = c.chapterId
++        JOIN media ON m.mediaId = media.mediaId
++        JOIN path ON m.pathId = path.pathId
++        WHERE l.userId = ${userId} AND m.deleteFlag = 0 AND c.deleteFlag = 0
++          AND media.deleteFlag = 0 AND path.deleteFlag = 0
++      ) ranked
++      WHERE ranked.rn = 1
++      ORDER BY ranked.updateTime DESC, ranked.mangaId DESC
++      LIMIT ${pageSize ? pageSize : 10}
++      OFFSET ${(page - 1) * (pageSize ? pageSize : 10)}
+       `
+   }
+ 
+@@ -321,9 +325,7 @@ export default class LatestsController {
+         mangaId,
+         chapter: activeChapter,
+       },
+-      orderBy: {
+-        updateTime: 'desc',
+-      },
++      orderBy: [{ updateTime: 'desc' }, { latestId: 'desc' }],
+       include: {
+         manga: {
+           select: {
+diff --git a/app/controllers/manga_controller.ts b/app/controllers/manga_controller.ts
+index 614114e..11810b5 100644
+--- a/app/controllers/manga_controller.ts
++++ b/app/controllers/manga_controller.ts
+@@ -9,7 +9,7 @@ import { BatchTagsError, batchMangaTags } from '#services/batch_manga_tags_servi
+ import ReloadMangaMetaJob from '#services/reload_manga_meta_job'
+ import { queueBatchMetadataRefresh } from '#services/batch_manga_metadata_service'
+ import { resolveLibraryFileRecord, resolveLibraryFiles } from '#services/library_file_response'
+-import { manga_search_conditions } from '#utils/search_conditions'
++import { extended_manga_search_conditions } from '#utils/search_conditions'
+ import { resolveReadableSource } from '#services/library_availability_service'
+ import {
+   LibraryPathContext,
+@@ -105,8 +105,8 @@ export default class MangaController {
+       }),
+       where: {
+         ...(mediaId && { mediaId }),
+-        // Issue #33: 列表关键词搜索同时匹配 mangaName/title/subTitle。
+-        ...(keyWord && { OR: manga_search_conditions(keyWord) }),
++        // Issue #33: 列表关键词搜索同时匹配漫画标题/作者/标签/分类。
++        ...(keyWord && { OR: extended_manga_search_conditions(keyWord) }),
+         ...activeManga,
+       },
+       orderBy: order_params(order, 'manga'),
+diff --git a/app/controllers/opds_controller.ts b/app/controllers/opds_controller.ts
+index 18258f6..2eb9d46 100644
+--- a/app/controllers/opds_controller.ts
++++ b/app/controllers/opds_controller.ts
+@@ -49,7 +49,8 @@ import { is_img, get_config } from '#utils/index'
+ import { mark_module_loaded, record_first_request_phase } from '#utils/request_timing'
+ import { resolveLibraryFileRecord } from '#services/library_file_response'
+ import { getPseThumbnail } from '#services/pse_cache_service'
+-import { schedule_opds_progress } from '#services/opds_progress_service'
++import { normalize_opds_progress, schedule_opds_progress, write_opds_progress } from '#services/opds_progress_service'
++import { display_chapter_name, display_manga_name, clean_display_text } from '#utils/display_name'
+ import { cached_count, clear_count_cache } from '#services/count_cache_service'
+ import {
+   create_streaming_zip_stream,
+@@ -348,15 +349,65 @@ function manga_to_entry(base: string, m: any): OpdsEntry {
+   }
+   return {
+     id: opds_url(base, `/opds/manga/${m.mangaId}`),
+-    title: m.title || m.mangaName,
++    title: display_manga_name(m),
+     updated: m.chapterUpdate || m.updateTime || m.createTime || OPDS_FALLBACK_UPDATED,
+-    authors: m.author ? [{ name: m.author }] : undefined,
+-    summary: m.describe || undefined,
++    authors: clean_display_text(m.author) ? [{ name: clean_display_text(m.author) }] : undefined,
++    summary: clean_display_text(m.describe) || undefined,
+     issued: safe_issued_date(m.publishDate),
+     links,
+   }
+ }
+ 
++/** 把章节+阅读进度映射为 OPDS acquisition entry（供历史/书签/继续阅读 feed 复用）。 */
++function chapter_progress_entry(base: string, chapter: any, latest: any, fallbackTitle?: string): OpdsEntry {
++  const chapterId = Number(chapter?.chapterId)
++  const mangaId = Number(chapter?.mangaId)
++  const links: OpdsLink[] = [
++    {
++      rel: 'http://opds-spec.org/acquisition',
++      href: opds_url(base, `/opds/chapter/${chapterId}/download`),
++      type: download_mime_for_chapter(chapter),
++      title: '下载阅读',
++    },
++    {
++      rel: 'alternate',
++      href: opds_url(base, `/opds/chapter/${chapterId}`),
++      type: OPDS_ENTRY_TYPE,
++    },
++    {
++      rel: 'subsection',
++      href: opds_url(base, `/opds/manga/${mangaId}`),
++      type: OPDS_ACQ_TYPE,
++    },
++  ]
++  if (chapter?.chapterType !== 'pdf') {
++    const pseLink: OpdsLink = {
++      rel: 'http://vaemendis.net/opds-pse/stream',
++      href: opds_url(base, `/opds/chapter/${chapterId}/page/{pageNumber}?width={maxWidth}`),
++      type: 'image/jpeg',
++    }
++    if (typeof chapter?.picNum === 'number' && chapter.picNum > 0) pseLink.pseCount = chapter.picNum
++    Object.assign(pseLink, pse_progress_attrs(latest))
++    links.push(pseLink)
++  }
++  const coverPath = chapter?.chapterCover || chapter?.mangaCover || null
++  if (coverPath) {
++    const coverHref = chapter?.chapterCover
++      ? `/opds/chapter/${chapterId}/cover`
++      : `/opds/manga/${mangaId}/cover`
++    links.push({ rel: 'http://opds-spec.org/image', href: opds_url(base, coverHref), type: image_mime(coverPath) })
++  }
++  const mangaName = clean_display_text(chapter?.mangaName) || display_manga_name(chapter)
++  const chapterName = display_chapter_name(chapter)
++  return {
++    id: opds_url(base, `/opds/chapter/${chapterId}`),
++    title: fallbackTitle ? `${mangaName} · ${chapterName}` : chapterName,
++    updated: latest?.updateTime || chapter?.updateTime || chapter?.createTime || OPDS_FALLBACK_UPDATED,
++    summary: latest?.page ? `读到第 ${Number(latest.page)} 页` : undefined,
++    links,
++  }
++}
++
+ interface PaginatedFeedArgs {
+   base: string
+   selfPath: string // 如 '/opds/latest' 或 '/opds/libraries/1'
+@@ -418,8 +469,8 @@ export default class OpdsController {
+ 
+     const feed: OpdsFeed = {
+       id: opds_url(base, '/opds'),
+-      title: 'smanga',
+-      subtitle: 'OPDS catalog',
++      title: '宇宙漫画 · Pastel Comic',
++      subtitle: 'OPDS 漫画目录',
+       kind: 'navigation',
+       updated: now,
+       links: [
+@@ -472,11 +523,50 @@ export default class OpdsController {
+             },
+           ],
+         },
++        {
++          id: opds_url(base, '/opds/history'),
++          title: '最近阅读',
++          updated: now,
++          summary: '继续阅读最近看过的章节',
++          links: [
++            {
++              rel: 'subsection',
++              href: opds_url(base, '/opds/history'),
++              type: OPDS_ACQ_TYPE,
++            },
++          ],
++        },
++        {
++          id: opds_url(base, '/opds/bookmarks'),
++          title: '我的书签',
++          updated: now,
++          summary: '按页跳转到保存的书签',
++          links: [
++            {
++              rel: 'subsection',
++              href: opds_url(base, '/opds/bookmarks'),
++              type: OPDS_ACQ_TYPE,
++            },
++          ],
++        },
++        {
++          id: opds_url(base, '/opds/tags'),
++          title: '标签',
++          updated: now,
++          summary: '按标签浏览漫画',
++          links: [
++            {
++              rel: 'subsection',
++              href: opds_url(base, '/opds/tags'),
++              type: OPDS_NAV_TYPE,
++            },
++          ],
++        },
+         {
+           id: opds_url(base, '/opds/search?q={searchTerms}'),
+           title: '搜索',
+           updated: now,
+-          summary: '搜索漫画（标题/作者/标签）',
++          summary: '搜索漫画（标题/作者/标签/分类）',
+           links: [
+             {
+               rel: 'search',
+@@ -500,8 +590,8 @@ export default class OpdsController {
+     const xml =
+       '<?xml version="1.0" encoding="UTF-8"?>\n' +
+       '<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n' +
+-      '  <ShortName>smanga</ShortName>\n' +
+-      '  <Description>Search mangas in smanga library</Description>\n' +
++      '  <ShortName>Pastel Comic</ShortName>\n' +
++      '  <Description>搜索宇宙漫画媒体库中的漫画</Description>\n' +
+       '  <InputEncoding>UTF-8</InputEncoding>\n' +
+       `  <Url type="${OPDS_ACQ_TYPE}"` +
+       `       template="${opds_url(base, '/opds/search?q={searchTerms}&amp;page={startPage?}')}"/>\n` +
+@@ -530,7 +620,10 @@ export default class OpdsController {
+       const baseWhere: any = {
+         ...activeManga,
+         ...media_where_for_user(user),
+-        OR: opds_search_conditions(q),
++        OR: [
++          ...opds_search_conditions(q),
++          { media: { mediaName: { contains: q } } },
++        ],
+       }
+       const [list, total] = await Promise.all([
+         prisma.manga.findMany({
+@@ -969,7 +1062,7 @@ export default class OpdsController {
+       }
+       return {
+         id: opds_url(base, `/opds/chapter/${c.chapterId}`),
+-        title: c.chapterName,
++        title: display_chapter_name(c),
+         updated: c.updateTime || c.createTime || OPDS_FALLBACK_UPDATED,
+         summary: c.subTitle || undefined,
+         links,
+@@ -1035,6 +1128,317 @@ export default class OpdsController {
+     return send_xml(request, response, render_feed(feed), OPDS_ACQ_TYPE)
+   }
+ 
++  /** 标签导航 feed */
++  public async tags({ request, response }: HttpContext) {
++    const base = opds_base_url(request)
++    const user = (request as any).user
++    const visibleWhere = { ...activeManga, ...media_where_for_user(user) }
++    const tags = await prisma.tag.findMany({
++      where: { mangaTags: { some: { manga: visibleWhere } } },
++      include: {
++        _count: {
++          select: { mangaTags: { where: { manga: visibleWhere } } },
++        },
++      },
++      orderBy: { tagId: 'asc' },
++    })
++    const entries: OpdsEntry[] = tags.map((tag: any) => ({
++      id: opds_url(base, `/opds/tags/${tag.tagId}`),
++      title: clean_display_text(tag.tagName) || `标签 ${tag.tagId}`,
++      updated: tag.updateTime || tag.createTime || OPDS_FALLBACK_UPDATED,
++      summary: `${tag._count?.mangaTags ?? 0} 部漫画`,
++      links: [
++        {
++          rel: 'subsection',
++          href: opds_url(base, `/opds/tags/${tag.tagId}`),
++          type: OPDS_ACQ_TYPE,
++        },
++      ],
++    }))
++    const feed: OpdsFeed = {
++      id: opds_url(base, '/opds/tags'),
++      title: '标签',
++      kind: 'navigation',
++      updated: latest_updated(entries),
++      links: [
++        { rel: 'self', href: opds_url(base, '/opds/tags'), type: OPDS_NAV_TYPE },
++        { rel: 'start', href: opds_url(base, '/opds'), type: OPDS_NAV_TYPE },
++        { rel: 'up', href: opds_url(base, '/opds'), type: OPDS_NAV_TYPE },
++      ],
++      entries,
++    }
++    return send_xml(request, response, render_feed(feed), OPDS_NAV_TYPE)
++  }
++
++  /** 按标签浏览漫画 */
++  public async tag_mangas({ request, response, params }: HttpContext) {
++    const base = opds_base_url(request)
++    const user = (request as any).user
++    const tagId = Number(params.tagId)
++    if (!Number.isSafeInteger(tagId) || tagId <= 0) return response.status(400).send('invalid tagId')
++    const tag = await prisma.tag.findUnique({ where: { tagId } })
++    if (!tag) return response.status(404).send('tag not found')
++
++    const ps = page_size()
++    const page = positive_page(request.input('page', 1))
++    const skip = (page - 1) * ps
++    const where: any = {
++      ...activeManga,
++      ...media_where_for_user(user),
++      mangaTags: { some: { tagId } },
++    }
++    const [list, count] = await Promise.all([
++      prisma.manga.findMany({
++        where,
++        skip,
++        take: ps,
++        orderBy: [{ updateTime: 'desc' }, { mangaId: 'desc' }],
++      }),
++      prisma.manga.count({ where }),
++    ])
++    const entries = list.map((m: any) => manga_to_entry(base, m))
++    const feed = make_paginated_feed({
++      base,
++      selfPath: `/opds/tags/${tagId}`,
++      upPath: '/opds/tags',
++      title: `标签：${clean_display_text(tag.tagName) || tagId}`,
++      count,
++      ps,
++      page,
++      skip,
++      entries,
++    })
++    return send_xml(request, response, render_feed(feed), OPDS_ACQ_TYPE)
++  }
++
++  /** 最近阅读 / 继续阅读 feed（与 Web latest 同一数据源） */
++  public async history({ request, response }: HttpContext) {
++    const base = opds_base_url(request)
++    const user = (request as any).user
++    const userId = Number(user?.userId)
++    if (!Number.isSafeInteger(userId) || userId <= 0) return response.status(401).send('Unauthorized')
++    const ps = page_size()
++    const page = positive_page(request.input('page', 1))
++    const skip = (page - 1) * ps
++
++    const rows = await prisma.latest.findMany({
++      where: { userId, chapter: activeChapter },
++      orderBy: [{ updateTime: 'desc' }, { latestId: 'desc' }],
++      include: {
++        chapter: true,
++        manga: { select: { mangaId: true, mangaName: true, title: true, subTitle: true, mangaPath: true, author: true, mangaCover: true, mediaId: true } },
++      },
++    })
++    const deduped = new Map<number, any>()
++    for (const row of rows) {
++      const mangaId = Number(row.mangaId)
++      if (!deduped.has(mangaId)) deduped.set(mangaId, row)
++    }
++    const ordered = [...deduped.values()]
++    const count = ordered.length
++    const pageRows = ordered.slice(skip, skip + ps)
++    const entries: OpdsEntry[] = pageRows.map((row: any) => {
++      const chapter = {
++        ...row.chapter,
++        mangaName: row.manga?.mangaName,
++        title: row.manga?.title,
++        subTitle: row.manga?.subTitle,
++        mangaPath: row.manga?.mangaPath,
++        mangaCover: row.manga?.mangaCover,
++        author: row.manga?.author,
++      }
++      return chapter_progress_entry(base, chapter, row, 'history')
++    })
++    const feed = make_paginated_feed({
++      base,
++      selfPath: '/opds/history',
++      upPath: '/opds',
++      title: '最近阅读',
++      count,
++      ps,
++      page,
++      skip,
++      entries,
++    })
++    return send_xml(request, response, render_feed(feed), OPDS_ACQ_TYPE)
++  }
++
++  /** 我的书签 feed（与 Web bookmark 同一数据源） */
++  public async bookmarks({ request, response }: HttpContext) {
++    const base = opds_base_url(request)
++    const user = (request as any).user
++    const userId = Number(user?.userId)
++    if (!Number.isSafeInteger(userId) || userId <= 0) return response.status(401).send('Unauthorized')
++    const ps = page_size()
++    const page = positive_page(request.input('page', 1))
++    const skip = (page - 1) * ps
++    const where = { userId, chapter: activeChapter }
++    const [rows, count] = await Promise.all([
++      prisma.bookmark.findMany({
++        where,
++        orderBy: [{ createTime: 'desc' }, { bookmarkId: 'desc' }],
++        skip,
++        take: ps,
++        include: {
++          chapter: true,
++          manga: { select: { mangaId: true, mangaName: true, title: true, subTitle: true, mangaPath: true, author: true, mangaCover: true } },
++        },
++      }),
++      prisma.bookmark.count({ where }),
++    ])
++    const entries: OpdsEntry[] = rows.map((row: any) => {
++      const chapterId = Number(row.chapterId)
++      const pageNo = Math.max(1, Number(row.page) || 1)
++      const pageIndex = pageNo - 1
++      const chapter: any = {
++        ...row.chapter,
++        mangaName: row.manga?.mangaName,
++        title: row.manga?.title,
++        subTitle: row.manga?.subTitle,
++        mangaPath: row.manga?.mangaPath,
++        mangaCover: row.manga?.mangaCover,
++        author: row.manga?.author,
++      }
++      const links: OpdsLink[] = [
++        {
++          rel: 'http://vaemendis.net/opds-pse/stream',
++          href: opds_url(base, `/opds/chapter/${chapterId}/page/${pageIndex}?width={maxWidth}`),
++          type: 'image/jpeg',
++          pseCount: typeof chapter.picNum === 'number' && chapter.picNum > 0 ? chapter.picNum : undefined,
++          pseLastRead: pageNo,
++          pseLastReadDate: (row.updateTime || row.createTime || OPDS_FALLBACK_UPDATED) instanceof Date
++            ? (row.updateTime || row.createTime).toISOString()
++            : new Date(row.updateTime || row.createTime || OPDS_FALLBACK_UPDATED).toISOString(),
++        },
++        {
++          rel: 'http://opds-spec.org/acquisition',
++          href: opds_url(base, `/opds/chapter/${chapterId}/download`),
++          type: download_mime_for_chapter(chapter),
++          title: '下载阅读',
++        },
++        {
++          rel: 'alternate',
++          href: opds_url(base, `/opds/chapter/${chapterId}`),
++          type: OPDS_ENTRY_TYPE,
++        },
++      ]
++      return {
++        id: opds_url(base, `/opds/chapter/${chapterId}?bookmark=${row.bookmarkId}`),
++        title: `${display_manga_name(chapter)} · ${display_chapter_name(chapter)} · 第 ${pageNo} 页`,
++        updated: row.updateTime || row.createTime || OPDS_FALLBACK_UPDATED,
++        summary: `书签页码：${pageNo}`,
++        links,
++      }
++    })
++    const feed = make_paginated_feed({
++      base,
++      selfPath: '/opds/bookmarks',
++      upPath: '/opds',
++      title: '我的书签',
++      count,
++      ps,
++      page,
++      skip,
++      entries,
++    })
++    return send_xml(request, response, render_feed(feed), OPDS_ACQ_TYPE)
++  }
++
++  /** OPDS 阅读进度/书签回写：支持 JSON page/pageIndex/lastPage/finish/bookmark。 */
++  public async progress({ request, response, params }: HttpContext) {
++    const user = (request as any).user
++    const userId = Number(user?.userId)
++    if (!Number.isSafeInteger(userId) || userId <= 0) return response.status(401).json({ code: 401, message: 'Unauthorized' })
++    const input: any = typeof request.all === 'function' ? request.all() : {}
++    const chapterId = Number(params?.chapterId ?? input.chapterId)
++    if (!Number.isSafeInteger(chapterId) || chapterId <= 0) {
++      return response.status(400).json({ code: 400, message: 'invalid chapterId' })
++    }
++    const chapter: any = await prisma.chapter.findUnique({
++      where: { chapterId, ...activeChapter },
++      include: { manga: { select: { mangaName: true, title: true, subTitle: true, mangaPath: true } } },
++    })
++    if (!chapter) return response.status(404).json({ code: 404, message: '章节不存在' })
++    if (!user_can_access_media(user, chapter.mediaId)) {
++      return response.status(403).json({ code: 403, message: 'Forbidden' })
++    }
++
++    const toPositiveInt = (value: unknown): number | null => {
++      if (value === undefined || value === null || value === '') return null
++      const n = Number(value)
++      return Number.isSafeInteger(n) && n > 0 ? n : null
++    }
++    let page: number | null = null
++    if (input.pageIndex !== undefined || input.pse !== undefined) {
++      const rawIndex = Number(input.pageIndex ?? input.pse)
++      if (Number.isSafeInteger(rawIndex) && rawIndex >= 0) page = rawIndex + 1
++    } else if (input.page !== undefined || input.lastPage !== undefined) {
++      page = toPositiveInt(input.page ?? input.lastPage)
++    }
++    if (page === null) page = toPositiveInt(input.pageNumber) ?? 1
++    const pageCount = toPositiveInt(input.count ?? input.pageCount ?? input.pageTotal ?? chapter.picNum)
++    let finishOverride: boolean | undefined
++    const rawFinish = input.finish ?? input.completed ?? input.isFinished
++    if (rawFinish !== undefined) {
++      finishOverride = rawFinish === true || rawFinish === 1 || rawFinish === '1' || rawFinish === 'true'
++    }
++    const written = await write_opds_progress(prisma, {
++      userId,
++      chapterId,
++      mangaId: Number(chapter.mangaId),
++      mediaId: Number(chapter.mediaId),
++      mangaName: display_manga_name(chapter.manga),
++      chapterName: display_chapter_name(chapter),
++      chapterPath: chapter.chapterPath,
++      pageIndex: page - 1,
++      pageCount: pageCount ?? null,
++      finishOverride,
++    })
++    if (!written) return response.status(400).json({ code: 400, message: '无效的阅读进度参数' })
++
++    let bookmarked = false
++    const bookmarkFlag = input.bookmark ?? input.bookmarked
++    if (bookmarkFlag === true || bookmarkFlag === 1 || bookmarkFlag === '1' || bookmarkFlag === 'true') {
++      const existing = await prisma.bookmark.findFirst({ where: { userId, chapterId, page } })
++      if (!existing) {
++        await prisma.bookmark.create({
++          data: {
++            userId,
++            mediaId: Number(chapter.mediaId),
++            mangaId: Number(chapter.mangaId),
++            chapterId,
++            page,
++            browseType: chapter.browseType || 'flow',
++            pageImage: '',
++          },
++        })
++      }
++      bookmarked = true
++    } else if (input.removeBookmark === true || input.removeBookmark === 'true') {
++      await prisma.bookmark.deleteMany({ where: { userId, chapterId, page } })
++    }
++    const normalized = normalize_opds_progress({
++      userId,
++      chapterId,
++      mangaId: Number(chapter.mangaId),
++      mediaId: Number(chapter.mediaId),
++      pageIndex: page - 1,
++      pageCount: pageCount ?? null,
++      finishOverride,
++    })
++    return response.json({
++      code: 200,
++      message: '阅读进度已同步',
++      data: {
++        chapterId,
++        page: normalized?.page ?? page,
++        count: normalized?.count ?? pageCount,
++        finish: normalized?.finish ?? (finishOverride ? 1 : 0),
++        bookmarked,
++      },
++    })
++  }
++
+   /** 单章节 entry */
+   public async chapter_entry({ request, response, params }: HttpContext) {
+     const base = opds_base_url(request)
+@@ -1098,7 +1502,7 @@ export default class OpdsController {
+ 
+     const entry: OpdsEntry = {
+       id: opds_url(base, `/opds/chapter/${chapterId}`),
+-      title: chapter.chapterName,
++      title: display_chapter_name(chapter),
+       updated: chapter.updateTime || chapter.createTime || OPDS_FALLBACK_UPDATED,
+       summary: chapter.subTitle || undefined,
+       links,
+diff --git a/app/controllers/searches_controller.ts b/app/controllers/searches_controller.ts
+index 8b6191e..ee1a9c6 100644
+--- a/app/controllers/searches_controller.ts
++++ b/app/controllers/searches_controller.ts
+@@ -5,11 +5,11 @@ import { resolveLibraryFiles } from '#services/library_file_response'
+ import { chapter_order_params, chapter_order_number_direction, order_params } from '../utils/index.js'
+ import { sort_chapter_rows } from '#utils/chapter_order'
+ import { searchMangaValidator, searchChapterValidator } from '#validators/search'
+-import { chapter_search_conditions, manga_search_conditions } from '#utils/search_conditions'
++import { extended_chapter_search_conditions, extended_manga_search_conditions } from '#utils/search_conditions'
+ 
+ export default class SearchesController {
+   public async mangas({ request, response }: HttpContext) {
+-    const { searchText, page, pageSize, order } = await searchMangaValidator.validate(
++    const { searchText, page, pageSize, order, mediaId } = await searchMangaValidator.validate(
+       request.qs()
+     )
+ 
+@@ -27,16 +27,25 @@ export default class SearchesController {
+         select: { mediaId: true },
+       })) || []
+ 
++    const permittedMediaIds = mediaPermissons.map((item: any) => Number(item.mediaId))
++    if (mediaId !== undefined && !isAdmin && !permittedMediaIds.includes(Number(mediaId))) {
++      return response.status(403).json({ code: 403, message: '无权限访问该媒体库', status: 'no permission' })
++    }
++    const primaryOrder = order_params(order, 'manga') as any
++    const orderBy = Object.keys(primaryOrder).length
++      ? [primaryOrder, { mangaId: 'desc' as const }]
++      : [{ updateTime: 'desc' as const }, { mangaId: 'desc' as const }]
+     const quertParams = {
+       where: {
+         ...activeManga,
+-        // Issue #33: 同时匹配 mangaName/title/subTitle，避免空的或旧的 subTitle 让搜索失效。
+-        OR: manga_search_conditions(searchText),
+-        ...(!isAdmin && { mediaId: { in: mediaPermissons.map((item) => item.mediaId) } }),
++        // Issue #33: 同时匹配 mangaName/title/subTitle，并扩展作者/标签/分类。
++        OR: extended_manga_search_conditions(searchText),
++        ...(mediaId !== undefined && { mediaId: Number(mediaId) }),
++        ...(!isAdmin && { mediaId: { in: permittedMediaIds } }),
+       },
+       skip: (page - 1) * pageSize,
+       take: pageSize,
+-      orderBy: order_params(order, 'manga'),
++      orderBy,
+     }
+ 
+     const [list, count] = await Promise.all([
+@@ -76,7 +85,7 @@ export default class SearchesController {
+   }
+ 
+   public async chapters({ request, response }: HttpContext) {
+-    const { searchText, page, pageSize, order } = await searchChapterValidator.validate(
++    const { searchText, page, pageSize, order, mediaId } = await searchChapterValidator.validate(
+       request.qs()
+     )
+ 
+@@ -94,11 +103,16 @@ export default class SearchesController {
+         select: { mediaId: true },
+       })) || []
+ 
++    const permittedMediaIds = mediaPermissons.map((item: any) => Number(item.mediaId))
++    if (mediaId !== undefined && !isAdmin && !permittedMediaIds.includes(Number(mediaId))) {
++      return response.status(403).json({ code: 403, message: '无权限访问该媒体库', status: 'no permission' })
++    }
+     const where = {
+       ...activeChapter,
+-      // Issue #33: 历史 chapter.subTitle 大量为空，章节搜索同时匹配 chapterName。
+-      OR: chapter_search_conditions(searchText),
+-      ...(!isAdmin && { mediaId: { in: mediaPermissons.map((item) => item.mediaId) } }),
++      // Issue #33: 历史 chapter.subTitle 大量为空，章节搜索同时匹配 chapterName 及漫画信息。
++      OR: extended_chapter_search_conditions(searchText),
++      ...(mediaId !== undefined && { mediaId: Number(mediaId) }),
++      ...(!isAdmin && { mediaId: { in: permittedMediaIds } }),
+     }
+     const numberDirection = chapter_order_number_direction(order)
+ 
+diff --git a/app/controllers/tags_controller.ts b/app/controllers/tags_controller.ts
+index d095d4b..4bae031 100644
+--- a/app/controllers/tags_controller.ts
++++ b/app/controllers/tags_controller.ts
+@@ -61,7 +61,7 @@ export default class TagsController {
+   }
+ 
+   public async index({ request, response }: HttpContext) {
+-    const { page, pageSize = 10, nopage, includeReadCount } = await listTagValidator.validate(request.qs())
++    const { page, pageSize = 10, nopage, includeReadCount, keyword } = await listTagValidator.validate(request.qs())
+     const visible = await this.visibleManga((request as any).userId)
+     if (visible === undefined) {
+       return response.status(401).json({ code: 401, message: '用户不存在', status: 'token error' })
+@@ -69,9 +69,22 @@ export default class TagsController {
+     if (!visible) return response.json({ code: 200, message: '', list: [], count: 0 })
+ 
+     const eligible = { manga: visible }
+-    const where: Prisma.tagWhereInput = visible.mediaId
++    const visibilityWhere: Prisma.tagWhereInput = visible.mediaId
+       ? { OR: [{ mangaTags: { none: {} } }, { mangaTags: { some: eligible } }] }
+       : {}
++    const where: Prisma.tagWhereInput = keyword
++      ? {
++          AND: [
++            visibilityWhere,
++            {
++              OR: [
++                { tagName: { contains: keyword } },
++                { description: { contains: keyword } },
++              ],
++            },
++          ],
++        }
++      : visibilityWhere
+     const paginated = page && !nopage
+     const query = {
+       where,
+diff --git a/app/middleware/auth_middleware.ts b/app/middleware/auth_middleware.ts
+index 92d16e6..c2fcf00 100644
+--- a/app/middleware/auth_middleware.ts
++++ b/app/middleware/auth_middleware.ts
+@@ -150,10 +150,14 @@ export default class AuthMiddleware {
+       }
+     }
+ 
+-    // 检验method为delete
+-    // The batch bookmark controller limits every ID to the authenticated owner.
+-    const isOwnBookmarkBatch = /^\/bookmark\/\d+(?:(?:,|%2c)\d+)*\/batch$/i.test(url)
+-    if (request.method() === 'DELETE' && user.role !== 'admin' && !isOwnBookmarkBatch) {
++    // DELETE 默认要求管理员；个人阅读数据（书签/历史/最近阅读/收藏）的控制器
++    // 已按 userId 做归属校验，允许普通用户删除自己的记录。
++    const isOwnScopedDelete = /^\/bookmark\/\d+(?:(?:,|%2c)\d+)*(?:\/batch)?$/i.test(url)
++      || /^\/history(?:\/\d+)?$/i.test(url)
++      || /^\/latest\/\d+$/i.test(url)
++      || /^\/collect\/\d+$/i.test(url)
++      || /^\/collect-(?:manga|chapter)\/\d+$/i.test(url)
++    if (request.method() === 'DELETE' && user.role !== 'admin' && !isOwnScopedDelete) {
+       return response
+         .status(401)
+         .json(new SResponse({ code: 1, message: '无权限操作', status: 'permisson error' }))
+diff --git a/app/services/library_file_response.ts b/app/services/library_file_response.ts
+index 269a922..5fc26ea 100644
+--- a/app/services/library_file_response.ts
++++ b/app/services/library_file_response.ts
+@@ -5,6 +5,7 @@ import {
+   LibraryPathError,
+   type PathWithStorageRoot,
+ } from './library_path_service.js'
++import { normalize_display_record } from '#utils/display_name'
+ 
+ type FileFields = {
+   mangaCover?: string | null
+@@ -54,7 +55,7 @@ export async function resolveLibraryFiles<T extends LibraryFileRecord | null>(
+       pathIds.add(Number(record.pathId))
+     }
+   }
+-  if (!pathIds.size) return [...records]
++  if (!pathIds.size) return records.map((record) => normalize_display_record(record))
+ 
+   const paths = await readPaths([...pathIds])
+   const roots = new Map<number | null, LibraryPathContext | null>()
+@@ -73,7 +74,7 @@ export async function resolveLibraryFiles<T extends LibraryFileRecord | null>(
+   }
+ 
+   return records.map((record) => {
+-    if (!record?.pathId) return record
++    if (!record?.pathId) return normalize_display_record(record)
+ 
+     const context = contexts.get(Number(record.pathId))
+     const resolveFile = (file: string | null | undefined) => {
+@@ -97,7 +98,7 @@ export async function resolveLibraryFiles<T extends LibraryFileRecord | null>(
+         metaFile: resolveFile(meta.metaFile),
+       }))
+     }
+-    return resolved
++    return normalize_display_record(resolved)
+   })
+ }
+ 
+diff --git a/app/services/opds_progress_service.ts b/app/services/opds_progress_service.ts
+index efc7368..65a8b00 100644
+--- a/app/services/opds_progress_service.ts
++++ b/app/services/opds_progress_service.ts
+@@ -21,6 +21,8 @@ export type OpdsProgressUpdate = {
+   pageIndex: number
+   /** 章节真实页数；缺失时 latest.count 写 NULL */
+   pageCount?: number | null
++  /** 显式指定读完状态；缺省按 page >= pageCount 计算 */
++  finishOverride?: boolean
+ }
+ 
+ export type NormalizedOpdsProgress = {
+@@ -87,11 +89,13 @@ export function normalize_opds_progress(update: OpdsProgressUpdate): NormalizedO
+   const page = pageIndex + 1
+   if (!Number.isSafeInteger(page)) return null
+   const count = positive_safe_integer(update.pageCount)
+-  const finish = count !== null && page >= count ? 1 : 0
++  const finish = typeof update.finishOverride === 'boolean'
++    ? (update.finishOverride ? 1 : 0)
++    : (count !== null && page >= count ? 1 : 0)
+   return { userId, chapterId, mangaId, mediaId, page, count, finish }
+ }
+ 
+-async function write_opds_progress(db: any, update: OpdsProgressUpdate) {
++export async function write_opds_progress(db: any, update: OpdsProgressUpdate) {
+   const normalized = normalize_opds_progress(update)
+   if (!normalized) return false
+ 
+@@ -119,6 +123,14 @@ async function write_opds_progress(db: any, update: OpdsProgressUpdate) {
+         browseType: 'flow',
+       },
+     })
++  } else if (typeof db.history.updateMany === 'function') {
++    const refresh: Record<string, unknown> = {}
++    if (update.chapterName) refresh.chapterName = update.chapterName
++    if (update.chapterPath) refresh.chapterPath = update.chapterPath
++    if (update.mangaName) refresh.mangaName = update.mangaName
++    if (Object.keys(refresh).length) {
++      await db.history.updateMany({ where: { userId, chapterId }, data: refresh })
++    }
+   }
+   return true
+ }
+diff --git a/app/utils/display_name.ts b/app/utils/display_name.ts
+new file mode 100644
+index 0000000..9cbe4d8
+--- /dev/null
++++ b/app/utils/display_name.ts
+@@ -0,0 +1,79 @@
++const INVALID_DISPLAY_TEXT = /^(?:null|undefined|nan|\[object object\])$/i
++
++export function clean_display_text(value: unknown): string {
++  if (value === null || value === undefined) return ''
++  const text = String(value).replace(/\u0000/g, '').trim()
++  if (!text || INVALID_DISPLAY_TEXT.test(text)) return ''
++  return text
++}
++
++function path_basename(raw: unknown): string {
++  const text = clean_display_text(raw).replace(/\\/g, '/')
++  const segment = text.split('/').filter(Boolean).pop() || ''
++  return clean_display_text(segment)
++}
++
++export function display_manga_name(record: any, fallback = '未命名漫画'): string {
++  if (!record) return fallback
++  if (typeof record === 'string') return clean_display_text(record) || fallback
++  const subtitle = clean_display_text(record.subTitle)
++    .split('/')
++    .map((part) => clean_display_text(part))
++    .find(Boolean)
++  const name = clean_display_text(record.mangaName)
++    || clean_display_text(record.title)
++    || subtitle
++    || path_basename(record.mangaPath)
++    || path_basename(record.parentPath)
++  if (name) return name
++  const mangaId = Number(record.mangaId)
++  return Number.isSafeInteger(mangaId) && mangaId > 0 ? `${fallback} ${mangaId}` : fallback
++}
++
++export function display_chapter_name(record: any, fallback = '未命名章节'): string {
++  if (!record) return fallback
++  if (typeof record === 'string') return clean_display_text(record) || fallback
++  const subtitle = clean_display_text(record.subTitle)
++    .split('/')
++    .map((part) => clean_display_text(part))
++    .find(Boolean)
++  const name = clean_display_text(record.chapterName)
++    || subtitle
++    || path_basename(record.chapterPath)
++  if (name) return name
++  const chapterId = Number(record.chapterId)
++  return Number.isSafeInteger(chapterId) && chapterId > 0 ? `${fallback} ${chapterId}` : fallback
++}
++
++/**
++ * Normalize dirty legacy display names (`NULL`, empty strings, etc.) at API
++ * response boundaries without mutating database rows.
++ */
++export function normalize_display_record<T>(record: T): T {
++  if (!record || typeof record !== 'object' || Array.isArray(record)) return record
++  const source = record as any
++  let changed = false
++  const next: any = { ...source }
++  if ('mangaName' in source) {
++    const normalized = display_manga_name(source, '未命名漫画')
++    if (normalized !== source.mangaName) {
++      next.mangaName = normalized
++      changed = true
++    }
++  }
++  if ('title' in source && source.title !== null && source.title !== undefined) {
++    const normalizedTitle = clean_display_text(source.title)
++    if (normalizedTitle !== source.title) {
++      next.title = normalizedTitle || null
++      changed = true
++    }
++  }
++  if ('chapterName' in source) {
++    const normalized = display_chapter_name(source, '未命名章节')
++    if (normalized !== source.chapterName) {
++      next.chapterName = normalized
++      changed = true
++    }
++  }
++  return changed ? next : source
++}
+diff --git a/app/utils/search_conditions.ts b/app/utils/search_conditions.ts
+index 833343f..6e1cefe 100644
+--- a/app/utils/search_conditions.ts
++++ b/app/utils/search_conditions.ts
+@@ -14,6 +14,33 @@ export function manga_search_conditions(keyword: string | null | undefined) {
+   ]
+ }
+ 
++/**
++ * Web 搜索扩展条件：在标题/副标题之外支持作者、标签名与媒体库分类名称。
++ * 原有 manga_search_conditions 保持不变，兼容已有调用方与单元测试。
++ */
++export function extended_manga_search_conditions(keyword: string | null | undefined) {
++  const q = String(keyword ?? '')
++  return [
++    ...manga_search_conditions(q),
++    { author: { contains: q } },
++    { mangaTags: { some: { tag: { tagName: { contains: q } } } } },
++    { media: { mediaName: { contains: q } } },
++  ]
++}
++
++/** 章节搜索扩展条件：章节名/副标题，加上所属漫画名、标题、作者、标签与分类。 */
++export function extended_chapter_search_conditions(keyword: string | null | undefined) {
++  const q = String(keyword ?? '')
++  return [
++    ...chapter_search_conditions(q),
++    { manga: { mangaName: { contains: q } } },
++    { manga: { title: { contains: q } } },
++    { manga: { author: { contains: q } } },
++    { manga: { mangaTags: { some: { tag: { tagName: { contains: q } } } } } },
++    { manga: { media: { mediaName: { contains: q } } } },
++  ]
++}
++
+ /** Issue #33：章节搜索 OR 条件（chapterName 与 subTitle 任一命中）。 */
+ export function chapter_search_conditions(keyword: string | null | undefined) {
+   const q = String(keyword ?? '')
+diff --git a/app/validators/search.ts b/app/validators/search.ts
+index 34e31ef..f6b873b 100644
+--- a/app/validators/search.ts
++++ b/app/validators/search.ts
+@@ -7,6 +7,7 @@ export const searchMangaValidator = vine.compile(
+     page: vine.number().positive(),
+     pageSize: vine.number().positive(),
+     order: vine.any().optional(),
++    mediaId: vine.number().positive().optional(),
+   })
+ )
+ 
+@@ -16,5 +17,6 @@ export const searchChapterValidator = vine.compile(
+     page: vine.number().positive(),
+     pageSize: vine.number().positive(),
+     order: vine.any().optional(),
++    mediaId: vine.number().positive().optional(),
+   })
+ )
+diff --git a/app/validators/tag.ts b/app/validators/tag.ts
+index 5a0fdd9..9276744 100644
+--- a/app/validators/tag.ts
++++ b/app/validators/tag.ts
+@@ -9,6 +9,7 @@ export const listTagValidator = vine.compile(
+     ...paginationFields,
+     nopage: vine.boolean().optional(),
+     includeReadCount: vine.boolean().optional(),
++    keyword: vine.string().trim().maxLength(100).optional(),
+   })
+ )
+ 
+diff --git a/docs/openapi/openapi.yaml b/docs/openapi/openapi.yaml
+index e3be65f..1d0f375 100644
+--- a/docs/openapi/openapi.yaml
++++ b/docs/openapi/openapi.yaml
+@@ -2225,6 +2225,25 @@ paths:
+                       data: { $ref: "#/components/schemas/Collection" }
+         "401": { $ref: "#/components/responses/Unauthorized" }
+         "422": { $ref: "#/components/responses/ValidationFailed" }
++    delete:
++      operationId: deleteCollectMangaMangaId
++      tags: [ 收藏 ]
++      summary: 取消收藏漫画
++      parameters:
++        - { name: mangaId, in: path, required: true, schema: { type: integer, minimum: 1 } }
++      responses:
++        "200":
++          description: 请求成功。
++          content:
++            application/json:
++              schema:
++                type: object
++                properties:
++                  code: { type: integer }
++                  message: { type: string }
++                  data: { type: object }
++        "401": { $ref: "#/components/responses/Unauthorized" }
++        "422": { $ref: "#/components/responses/ValidationFailed" }
+ 
+   /api/manga-iscollect/{mangaId}:
+     get:
+@@ -2276,6 +2295,25 @@ paths:
+                       data: { $ref: "#/components/schemas/Collection" }
+         "401": { $ref: "#/components/responses/Unauthorized" }
+         "422": { $ref: "#/components/responses/ValidationFailed" }
++    delete:
++      operationId: deleteCollectChapterChapterId
++      tags: [ 收藏 ]
++      summary: 取消收藏章节
++      parameters:
++        - { name: chapterId, in: path, required: true, schema: { type: integer, minimum: 1 } }
++      responses:
++        "200":
++          description: 请求成功。
++          content:
++            application/json:
++              schema:
++                type: object
++                properties:
++                  code: { type: integer }
++                  message: { type: string }
++                  data: { type: object }
++        "401": { $ref: "#/components/responses/Unauthorized" }
++        "422": { $ref: "#/components/responses/ValidationFailed" }
+ 
+   /api/chapter-iscollect/{chapterId}:
+     get:
+@@ -2804,6 +2842,22 @@ paths:
+                       data: { $ref: "#/components/schemas/ReadingHistory" }
+         "401": { $ref: "#/components/responses/Unauthorized" }
+         "422": { $ref: "#/components/responses/ValidationFailed" }
++    delete:
++      operationId: deleteHistory
++      tags: [ 阅读历史 ]
++      summary: 清空当前用户的历史与继续阅读进度
++      responses:
++        "200":
++          description: 请求成功。
++          content:
++            application/json:
++              schema:
++                type: object
++                properties:
++                  code: { type: integer }
++                  message: { type: string }
++                  data: { type: object }
++        "401": { $ref: "#/components/responses/Unauthorized" }
+ 
+   /api/history/{id}:
+     get:
+@@ -9613,6 +9667,198 @@ paths:
+                   status: { type: string }
+                 required: [ code, message, status ]
+ 
++  /api/opds/tags:
++    get:
++      operationId: listOpdsTags
++      tags: [OPDS]
++      summary: 标签导航目录
++      security: [{ OpdsBasic: [] }]
++      responses:
++        '200': { $ref: '#/components/responses/OpdsNavigationFeed' }
++        '401': { $ref: '#/components/responses/OpdsUnauthorized' }
++
++  /api/opds/tags/{tagId}:
++    get:
++      operationId: listOpdsTagMangas
++      tags: [OPDS]
++      summary: 按标签浏览漫画
++      security: [{ OpdsBasic: [] }]
++      parameters:
++        - name: tagId
++          in: path
++          required: true
++          schema: { type: integer, minimum: 1 }
++        - $ref: '#/components/parameters/OpdsPage'
++      responses:
++        '200': { $ref: '#/components/responses/OpdsAcquisitionFeed' }
++        '401': { $ref: '#/components/responses/OpdsUnauthorized' }
++        '404': { $ref: '#/components/responses/OpdsNotFound' }
++
++  /api/opds/history:
++    get:
++      operationId: listOpdsHistory
++      tags: [OPDS]
++      summary: 最近阅读与继续阅读
++      security: [{ OpdsBasic: [] }]
++      parameters:
++        - $ref: '#/components/parameters/OpdsPage'
++      responses:
++        '200': { $ref: '#/components/responses/OpdsAcquisitionFeed' }
++        '401': { $ref: '#/components/responses/OpdsUnauthorized' }
++
++  /api/opds/recent:
++    get:
++      operationId: listOpdsRecent
++      tags: [OPDS]
++      summary: 最近阅读别名
++      security: [{ OpdsBasic: [] }]
++      parameters:
++        - $ref: '#/components/parameters/OpdsPage'
++      responses:
++        '200': { $ref: '#/components/responses/OpdsAcquisitionFeed' }
++        '401': { $ref: '#/components/responses/OpdsUnauthorized' }
++
++  /api/opds/bookmarks:
++    get:
++      operationId: listOpdsBookmarks
++      tags: [OPDS]
++      summary: 我的书签
++      security: [{ OpdsBasic: [] }]
++      parameters:
++        - $ref: '#/components/parameters/OpdsPage'
++      responses:
++        '200': { $ref: '#/components/responses/OpdsAcquisitionFeed' }
++        '401': { $ref: '#/components/responses/OpdsUnauthorized' }
++
++  /api/opds/progress:
++    post:
++      operationId: syncOpdsProgress
++      tags: [OPDS]
++      summary: 回写 OPDS 阅读进度
++      description: 支持 page、pageIndex、lastPage、count、finish 与 bookmark 字段，写入与 Web 共享的 latest/history/bookmark 数据。
++      security: [{ OpdsBasic: [] }]
++      requestBody:
++        content:
++          application/json:
++            schema:
++              type: object
++              properties:
++                chapterId: { type: integer, minimum: 1 }
++                page: { type: integer, minimum: 1 }
++                pageIndex: { type: integer, minimum: 0 }
++                lastPage: { type: integer, minimum: 1 }
++                count: { type: integer, minimum: 1 }
++                finish: { type: boolean }
++                bookmark: { type: boolean }
++                removeBookmark: { type: boolean }
++      responses:
++        '200':
++          description: 进度已同步。
++          content:
++            application/json:
++              schema:
++                type: object
++                properties:
++                  code: { type: integer }
++                  message: { type: string }
++                  data: { type: object }
++        '400': { $ref: '#/components/responses/OpdsBadRequest' }
++        '401': { $ref: '#/components/responses/OpdsUnauthorized' }
++        '403': { $ref: '#/components/responses/OpdsForbidden' }
++        '404': { $ref: '#/components/responses/OpdsNotFound' }
++
++  /api/opds/chapter/{chapterId}/progress:
++    post:
++      operationId: syncOpdsChapterProgress
++      tags: [OPDS]
++      summary: 按章节回写 OPDS 阅读进度
++      security: [{ OpdsBasic: [] }]
++      parameters:
++        - $ref: '#/components/parameters/ChapterId'
++      requestBody:
++        content:
++          application/json:
++            schema:
++              type: object
++              properties:
++                page: { type: integer, minimum: 1 }
++                pageIndex: { type: integer, minimum: 0 }
++                lastPage: { type: integer, minimum: 1 }
++                count: { type: integer, minimum: 1 }
++                finish: { type: boolean }
++                bookmark: { type: boolean }
++      responses:
++        '200':
++          description: 进度已同步。
++          content:
++            application/json:
++              schema:
++                type: object
++                properties:
++                  code: { type: integer }
++                  message: { type: string }
++                  data: { type: object }
++        '400': { $ref: '#/components/responses/OpdsBadRequest' }
++        '401': { $ref: '#/components/responses/OpdsUnauthorized' }
++        '403': { $ref: '#/components/responses/OpdsForbidden' }
++        '404': { $ref: '#/components/responses/OpdsNotFound' }
++
++  /api/chapter/download:
++    post:
++      operationId: postChapterDownloadLegacy
++      tags: [章节]
++      summary: 获取章节下载信息（兼容接口）
++      requestBody:
++        content:
++          application/json:
++            schema:
++              type: object
++              properties:
++                chapterId: { type: integer, minimum: 1 }
++      responses:
++        '200':
++          description: 请求成功。
++          content:
++            application/json:
++              schema:
++                type: object
++        '401': { $ref: '#/components/responses/Unauthorized' }
++        '404': { $ref: '#/components/responses/ResourceNotFound' }
++
++  /api/chapter/{chapterId}/download:
++    get:
++      operationId: downloadChapterFile
++      tags: [章节]
++      summary: 下载章节文件
++      parameters:
++        - $ref: '#/components/parameters/ChapterId'
++      responses:
++        '200':
++          description: 章节文件流（目录章节为 CBZ）。
++          content:
++            application/octet-stream:
++              schema: { $ref: '#/components/schemas/BinaryFile' }
++        '401': { $ref: '#/components/responses/Unauthorized' }
++        '403': { $ref: '#/components/responses/Forbidden' }
++        '404': { $ref: '#/components/responses/ResourceNotFound' }
++
++  /api/download/chapter/{chapterId}:
++    get:
++      operationId: downloadChapterFileAlias
++      tags: [章节]
++      summary: 下载章节文件（下载中心路径）
++      parameters:
++        - $ref: '#/components/parameters/ChapterId'
++      responses:
++        '200':
++          description: 章节文件流（目录章节为 CBZ）。
++          content:
++            application/octet-stream:
++              schema: { $ref: '#/components/schemas/BinaryFile' }
++        '401': { $ref: '#/components/responses/Unauthorized' }
++        '403': { $ref: '#/components/responses/Forbidden' }
++        '404': { $ref: '#/components/responses/ResourceNotFound' }
++
+ components:
+   securitySchemes:
+     UserToken:
+diff --git a/start/routes.ts b/start/routes.ts
+index 3c6d40f..1327a45 100644
+--- a/start/routes.ts
++++ b/start/routes.ts
+@@ -126,8 +126,10 @@ router.put('/collect/:collectId', [CollectsController, 'update'])
+ router.delete('/collect/:collectId', [CollectsController, 'destroy'])
+ router.post('/collect/batch-delete', [CollectsController, 'destroy_batch'])
+ router.post('/collect-manga/:mangaId', [CollectsController, 'collect_manga'])
++router.delete('/collect-manga/:mangaId', [CollectsController, 'uncollect_manga'])
+ router.get('/manga-iscollect/:mangaId', [CollectsController, 'is_collect'])
+ router.post('/collect-chapter/:chapterId', [CollectsController, 'collect_chapter'])
++router.delete('/collect-chapter/:chapterId', [CollectsController, 'uncollect_chapter'])
+ router.get('/chapter-iscollect/:chapterId', [CollectsController, 'is_collect'])
+ 
+ // 书签
+@@ -151,6 +153,7 @@ router.delete('/compress-clear', [CompressesController, 'clear'])
+ 
+ // 历史记录模块 history
+ router.get('/history', [HistoriesController, 'index'])
++router.delete('/history', [HistoriesController, 'destroy_all'])
+ router.get('/history/:historyId', [HistoriesController, 'show'])
+ router.post('/history', [HistoriesController, 'create'])
+ router.put('/history/:chapterId', [HistoriesController, 'update'])
+@@ -280,6 +283,9 @@ router.delete('/chapter/:chapterIds/batch', [chaptersController, 'destroy_batch'
+ router.get('/chapter-images/:chapterId', [chaptersController, 'images'])
+ router.get('/chapter-first', [chaptersController, 'first'])
+ router.delete('/chapter/:chapterId/compress', [chaptersController, 'compress_delete'])
++router.post('/chapter/download', [chaptersController, 'download'])
++router.get('/chapter/:chapterId/download', [OpdsController, 'chapter_download'])
++router.get('/download/chapter/:chapterId', [OpdsController, 'chapter_download'])
+ 
+ // 用户
+ router.get('/user', [UsersController, 'index'])
+@@ -413,6 +419,13 @@ router.get('/opds/opensearch.xml', [OpdsController, 'opensearch'])
+ router.get('/opds/search', [OpdsController, 'search'])
+ router.get('/opds/latest', [OpdsController, 'latest'])
+ router.get('/opds/collects', [OpdsController, 'collects'])
++router.get('/opds/tags', [OpdsController, 'tags'])
++router.get('/opds/tags/:tagId', [OpdsController, 'tag_mangas'])
++router.get('/opds/history', [OpdsController, 'history'])
++router.get('/opds/recent', [OpdsController, 'history'])
++router.get('/opds/bookmarks', [OpdsController, 'bookmarks'])
++router.post('/opds/progress', [OpdsController, 'progress'])
++router.post('/opds/chapter/:chapterId/progress', [OpdsController, 'progress'])
+ router.get('/opds/libraries', [OpdsController, 'libraries'])
+ router.get('/opds/libraries/:mediaId', [OpdsController, 'library_mangas'])
+ router.get('/opds/manga/:mangaId', [OpdsController, 'manga_chapters'])

@@ -53,7 +53,7 @@
             :cover-version="item.updateTime"
             fit="cover"
           />
-          <div class="collect-name">{{ item.mangaName }}</div>
+          <div class="collect-name">{{ displayMangaName(item) }}</div>
         </div>
       </div>
 
@@ -63,8 +63,8 @@
           :key="item.collectId"
           :item="item"
           :variant="variant"
-          :title="variant === 'A' ? undefined : item.mangaName || '未知漫画'"
-          :sub="variant === 'A' ? undefined : item.chapterName || '未知章节'"
+          :title="variant === 'A' ? undefined : displayMangaName(item)"
+          :sub="variant === 'A' ? undefined : displayChapterName(item)"
           @click="goRead(item)"
           @contextmenu="openThemeContextMenu($event, 'chapter', item)"
         />
@@ -72,15 +72,21 @@
       <ListSkeleton v-if="loading" />
     </div>
 
+    <PastelErrorState
+      v-if="!loading && error"
+      title="收藏加载失败"
+      :description="errorMessage || '请检查网络后重试'"
+      @retry="retry"
+    />
     <MediaPager
-      v-if="!loading && count > 0"
+      v-else-if="!loading && count > 0"
       :page="page"
       :page-size="pageSize"
       :count="count"
       :page-size-config="pageSizes"
       @page-change="pageChange"
     />
-    <p v-if="!loading && !list.length" class="collect-empty">暂无收藏</p>
+    <p v-if="!loading && !error && !list.length" class="collect-empty">暂无收藏</p>
   </ListPageControls>
 </template>
 
@@ -93,6 +99,7 @@ import MediaPager from '@/components/media-pager.vue'
 import { userConfig } from '@/store'
 import ChapterItem from '@/views/components/chapter-item.vue'
 import ListPageControls from '@/views/components/list-page-controls.vue'
+import PastelErrorState from '@/components/pastel-error-state.vue'
 import MediaCover from '@/views/components/media-cover.vue'
 import SortSelector from '@/views/components/sort-selector.vue'
 import TabsSwitcher from '@/views/components/tabs-switcher.vue'
@@ -101,6 +108,8 @@ import { refreshBatchPage, useBatchSelection } from '@/views/composables/use-bat
 import { collectionTabKey, type CollectionTab } from '@/views/composables/use-collection-tab'
 import { openThemeContextMenu } from '@/views/context-menu'
 import { themeState } from '@/views/store'
+import { themeListKeys } from '@/views/stores/list-state'
+import { displayChapterName, displayMangaName } from '@/utils/display'
 
 const tabs = [
   { label: '漫画', value: 'manga' },
@@ -121,8 +130,10 @@ const orderBy = computed(() => tab.value === 'manga' ? userConfig.order : userCo
 const batch = useBatchSelection()
 const { goRead } = useGoRead()
 
-const { page, pageSize, list, count, loading, pageSizes, pageChange } = useListPage({
+const cacheKey = computed(() => themeListKeys.route('t-collect', tab.value))
+const { page, pageSize, list, count, loading, error, errorMessage, retry, pageSizes, pageChange, reset } = useListPage({
   kind: tab,
+  cacheKey,
   container: listRef,
   layoutHeader: listStart,
   useItemEstimate: true,
@@ -132,7 +143,7 @@ const { page, pageSize, list, count, loading, pageSizes, pageChange } = useListP
     return { list: result?.list || [], count: Number(result?.count || 0) }
   },
 })
-useCollectionListSync(list, count, () => tab.value)
+useCollectionListSync(list, count, () => tab.value, () => { void reset() })
 
 function selectSort(value: string, closeFilter: () => void) {
   if (tab.value === 'manga') userConfig.order = value

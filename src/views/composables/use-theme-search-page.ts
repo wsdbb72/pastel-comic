@@ -25,6 +25,10 @@ export function useThemeSearchPage() {
   const route = useRoute()
   const listState = useThemeListStateStore()
   const queryKeyword = computed(() => String(route.query.q || '').trim())
+  const queryMediaId = computed(() => {
+    const n = Number(route.query.mediaId)
+    return Number.isSafeInteger(n) && n > 0 ? n : undefined
+  })
   const saved = listState.search
   const restore = Boolean(queryKeyword.value && saved.searched && saved.keyword === queryKeyword.value)
   const tab = ref(restore ? saved.tab : 'manga')
@@ -40,6 +44,8 @@ export function useThemeSearchPage() {
   const count = ref(0)
   const loading = ref(Boolean(keyword.value))
   const searched = ref(Boolean(keyword.value))
+  const error = ref(false)
+  const errorMessage = ref('')
   const listRef = ref<HTMLElement | null>(null)
   const listStart = ref<HTMLElement | null>(null)
   const { autoPageSize, measurementReady } = useAutoPageSize(listRef, {
@@ -65,6 +71,8 @@ export function useThemeSearchPage() {
     list.value = []
     searched.value = Boolean(q)
     loading.value = Boolean(q)
+    error.value = false
+    errorMessage.value = ''
     page.value = position.page
     activePageSize.value = position.pageSize
     pendingRequest = null
@@ -89,21 +97,55 @@ export function useThemeSearchPage() {
     savePosition()
 
     try {
-      let result = await searchApi.get(q, kind, target, size, order)
+      const runSearch = (pageNo: number) => searchApi.get(q, kind, pageNo, size, order, queryMediaId.value)
+      const isCanceled = (err: any) => err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError'
+      const isTransient = (err: any) => {
+        const status = Number(err?.response?.status || 0)
+        return status === 0 || status === 408 || status === 429 || status >= 500
+      }
+      let result: any
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          result = await runSearch(target)
+          break
+        } catch (err: any) {
+          if (sequence !== searchSequence || isCanceled(err)) return
+          if (attempt === 0 && isTransient(err)) {
+            await new Promise<void>(resolve => window.setTimeout(resolve, 320))
+            if (sequence !== searchSequence) return
+            continue
+          }
+          throw err
+        }
+      }
       if (sequence !== searchSequence) return
+      if (!result) throw new Error('搜索请求失败')
       const total = Number(result?.count || 0)
       const actualPage = Math.min(target, Math.max(1, Math.ceil(total / size)))
       if (actualPage < target && total > 0) {
-        result = await searchApi.get(q, kind, actualPage, size, order)
+        try {
+          result = await runSearch(actualPage)
+        } catch (err: any) {
+          if (sequence !== searchSequence || isCanceled(err)) return
+          throw err
+        }
         if (sequence !== searchSequence) return
       }
       page.value = actualPage
       list.value = result?.list || []
       count.value = Number(result?.count || 0)
+      error.value = false
+      errorMessage.value = ''
       savePosition()
-    } catch {
+    } catch (err: any) {
       if (sequence !== searchSequence) return
+      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError') return
       count.value = 0
+      error.value = true
+      const status = Number(err?.response?.status || 0)
+      errorMessage.value = status === 0
+        ? '网络连接不稳定，请检查网络后重试'
+        : String(err?.response?.data?.message || err?.message || '搜索失败，请稍后重试')
     } finally {
       if (sequence === searchSequence) loading.value = false
     }
@@ -131,6 +173,10 @@ export function useThemeSearchPage() {
     )
   }
 
+  function retrySearch() {
+    return load({ page: page.value, pageSize: activePageSize.value })
+  }
+
   function go_manga(item: { mangaId?: number }) {
     if (item.mangaId) return router.push(`/manga/${item.mangaId}`)
   }
@@ -141,6 +187,11 @@ export function useThemeSearchPage() {
     batchKeyword.value = q
     followsAutomaticPageSize = true
     void load({ page: 1, pageSize: 0 })
+  })
+
+  watch(queryMediaId, () => {
+    if (route.name !== 't-search' || !batchKeyword.value) return
+    void load({ page: 1, pageSize: activePageSize.value })
   })
 
   watch([tab, orderBy], ([kind], [previousKind]) => {
@@ -167,8 +218,8 @@ export function useThemeSearchPage() {
   onBeforeUnmount(() => { searchSequence++ })
 
   return {
-    tab, keyword, batchKeyword, list, page, count, loading, searched, listRef, listStart,
-    activePageSize, pageSizes, defaultPageSize, batch, submitSearch, page_change,
-    refreshBatch, go_manga, go_read: goRead,
+    tab, keyword, batchKeyword, list, page, count, loading, searched, error, errorMessage,
+    listRef, listStart, activePageSize, pageSizes, defaultPageSize, batch, submitSearch,
+    page_change, refreshBatch, retrySearch, go_manga, go_read: goRead,
   }
 }

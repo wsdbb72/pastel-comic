@@ -7,7 +7,7 @@
 				<div class="sb-hero-title">你的漫画世界，<br />等你翻开下一页 ✨</div>
 				<div class="sb-hero-meta">
 					<span class="sb-hero-chip">📖 今日 {{ statsData.readToday.toLocaleString() }} 章</span>
-					<span class="sb-hero-chip">🔥 连续 23 天</span>
+					<span class="sb-hero-chip">🔥 本周 {{ statsData.readThisWeek.toLocaleString() }} 章</span>
 					<span class="sb-hero-chip">⭐ 收藏 {{ statsData.mangaCount.toLocaleString() || 0 }}</span>
 				</div>
 			</div>
@@ -71,6 +71,7 @@ import TMangaCard from '@/views/components/manga-card.vue'
 import TContinueItem from '@/views/components/continue-item.vue'
 import { openThemeContextMenu } from '@/views/context-menu'
 import { useGoRead } from '@/views/composables'
+import { displayMangaName } from '@/utils/display'
 
 const router = useRouter()
 const { goRead } = useGoRead({ withPageJump: true, syncGlobalNames: true })

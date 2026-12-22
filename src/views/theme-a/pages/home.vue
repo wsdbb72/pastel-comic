@@ -137,7 +137,7 @@
 						<span class="pa-today-flame" aria-hidden="true">🔥</span>
 						<span>今日推荐</span>
 					</div>
-					<button type="button" class="pa-today-more" @click="router.push('/media')">
+					<button type="button" class="pa-today-more" @click="goHotMore">
 						更多 <PastelIcon name="chevron-right" :size="12" />
 					</button>
 				</header>
@@ -224,7 +224,7 @@
 		</div>
 
 		<!-- 继续阅读 -->
-		<section v-if="continueList.length" class="pa-section">
+		<section v-if="continueList.length || continueLoading || continueError" class="pa-section">
 			<div class="pa-section-head">
 				<div class="pa-section-title">
 					<span class="pa-section-bar is-pink" />
@@ -232,7 +232,11 @@
 				</div>
 				<button type="button" class="pa-more-link" @click="router.push('/history')">查看全部 <PastelIcon name="chevron-right" :size="14" /></button>
 			</div>
-			<div class="pa-continue-grid">
+			<div v-if="continueLoading && !continueList.length" class="pa-skeleton-grid">
+				<PastelSkeleton variant="card" :count="3" />
+			</div>
+			<PastelErrorState v-else-if="continueError" title="继续阅读加载失败" description="网络不稳定，请稍后重试" @retry="retryContinue" />
+			<div v-else class="pa-continue-grid">
 				<TContinueItem
 					v-for="item in continueList"
 					:key="`${item.mangaId}-${item.chapterId}`"
@@ -273,7 +277,7 @@
 		</section>
 
 		<!-- 精选书架（基于真实收藏数据，无收藏时不展示假排行） -->
-		<section v-if="loadingShelf || shelfList.length" class="pa-section">
+		<section v-if="loadingShelf || shelfError || shelfList.length" class="pa-section">
 			<div class="pa-section-head">
 				<div class="pa-section-title">
 					<span class="pa-section-bar is-purple" />
@@ -285,6 +289,7 @@
 			<div v-if="loadingShelf" class="pa-skeleton-grid">
 				<PastelSkeleton variant="card" :count="hotSkeletonCount" />
 			</div>
+			<PastelErrorState v-else-if="shelfError" title="书架加载失败" description="收藏列表暂时无法读取" @retry="retryShelf" />
 			<div v-else class="pa-manga-grid">
 				<PastelMangaCard
 					v-for="item in shelfList"
@@ -347,6 +352,7 @@ import { useGoRead } from '@/views/composables'
 import { useCollectionStatusStore } from '@/views/stores/collection-status'
 import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state'
 import { getServerKey, readScopedCookie } from '@/utils/persistence'
+import { cleanDisplayText, displayMangaName } from '@/utils/display'
 
 const router = useRouter()
 const listState = useThemeListStateStore()
@@ -443,13 +449,13 @@ function shuffle<T>(list: T[]): T[] {
 function asText(value: any): string {
 	if (typeof value === 'string') {
 		const text = value.trim()
-		return text && text !== 'null' && text !== 'undefined' ? text : ''
+		return text && cleanDisplayText(text) ? text : ''
 	}
-	if (typeof value === 'number') return String(value)
+	if (typeof value === 'number') return Number.isFinite(value) ? String(value) : ''
 	if (Array.isArray(value)) {
 		return value
 			.map((entry: any) => (typeof entry === 'string' ? entry : entry?.name || entry?.tagName || entry?.authorName || ''))
-			.map((entry: string) => entry.trim())
+			.map((entry: string) => cleanDisplayText(entry))
 			.filter(Boolean)
 			.join('、')
 	}
@@ -578,7 +584,7 @@ function buildHeroSlide(
 ): HeroSlide {
 	const merged = mergeItemWithInfo(item, info)
 	const mangaId = Number(merged.mangaId)
-	const title = asText(merged.mangaName || merged.title || merged.name) || `未命名漫画 ${mangaId}`
+	const title = asText(merged.mangaName || merged.title || merged.name) || displayMangaName({ ...merged, mangaId })
 	const cont = continueById.get(mangaId)
 	const mediaId = Number(merged.mediaId)
 	const author = asText(
@@ -874,9 +880,12 @@ watch(currentSlide, () => {
 })
 
 const continueList = ref<any[]>([])
+const continueLoading = ref(true)
+const continueError = ref(false)
 const latestList = ref<any[]>([])
 const mediaList = ref<any[]>([])
 const shelfList = ref<any[]>([])
+const shelfError = ref(false)
 const hotList = ref<any[]>([])
 const loadingLatest = ref(true)
 const latestError = ref(false)
@@ -895,14 +904,38 @@ function syncViewportWidth() {
 }
 let active = true
 
+async function waitRetry(ms = 320) {
+	return new Promise<void>((resolve) => window.setTimeout(resolve, ms))
+}
+
 async function loadContinue() {
+	continueLoading.value = true
+	continueError.value = false
 	try {
-		const list = await latestApi.get_progress(1, 6)
+		let list: any
+		try {
+			list = await latestApi.get_progress(1, 6)
+		} catch (firstError) {
+			if (!active) return
+			await waitRetry()
+			if (!active) return
+			list = await latestApi.get_progress(1, 6)
+			void firstError
+		}
 		if (!active) return
 		continueList.value = Array.isArray(list) ? list : []
 	} catch {
-		if (active) continueList.value = []
+		if (active) {
+			continueList.value = []
+			continueError.value = true
+		}
+	} finally {
+		if (active) continueLoading.value = false
 	}
+}
+
+function retryContinue() {
+	void loadContinue()
 }
 
 let latestRequestSeq = 0
@@ -1086,16 +1119,33 @@ async function loadLibraries() {
 
 async function loadShelf() {
 	loadingShelf.value = true
+	shelfError.value = false
 	try {
-		const res = await collectApi.get('manga', 1, 10, 'updateTimeDesc')
+		let res: any
+		try {
+			res = await collectApi.get('manga', 1, 10, 'updateTimeDesc')
+		} catch (firstError) {
+			if (!active) return
+			await waitRetry()
+			if (!active) return
+			res = await collectApi.get('manga', 1, 10, 'updateTimeDesc')
+			void firstError
+		}
 		if (!active) return
 		const list = res?.list || res?.data?.list || (Array.isArray(res) ? res : [])
 		shelfList.value = (Array.isArray(list) ? list : []).slice(0, 10)
 	} catch {
-		if (active) shelfList.value = []
+		if (active) {
+			shelfList.value = []
+			shelfError.value = true
+		}
 	} finally {
 		if (active) loadingShelf.value = false
 	}
+}
+
+function retryShelf() {
+	void loadShelf()
 }
 
 async function loadHot() {
@@ -1179,7 +1229,7 @@ function timeValue(raw: any): number {
 const sortedLatest = computed(() => {
 	const list = [...filteredLatest.value]
 	if (sortMode.value === 'name') {
-		return list.sort((a, b) => asText(a?.mangaName || a?.title).localeCompare(asText(b?.mangaName || b?.title), 'zh-Hans-CN'))
+		return list.sort((a, b) => displayMangaName(a).localeCompare(displayMangaName(b), 'zh-Hans-CN'))
 	}
 	return sortLatestItems(list)
 })
@@ -1228,7 +1278,7 @@ const todayPicks = computed(() => {
 })
 
 function todayName(item: any) {
-	return asText(item?.mangaName || item?.title || item?.name) || `未命名漫画 ${Number(item?.mangaId) || ''}`.trim()
+	return asText(item?.mangaName || item?.title || item?.name) || displayMangaName(item)
 }
 
 function relativeUpdate(raw: any): string {

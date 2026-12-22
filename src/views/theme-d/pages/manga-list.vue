@@ -75,8 +75,9 @@
             @contextmenu="openThemeContextMenu($event, 'manga', m)"
           />
         </div>
-        <list-skeleton v-if="loading" />
-        <div class="td-empty" v-if="!list.length && !loading">暂无数据</div>
+        <PastelErrorState v-if="!loading && loadError" title="漫画列表加载失败" description="网络不稳定，请稍后重试" @retry="retryLoad" />
+        <list-skeleton v-else-if="loading" />
+        <div class="td-empty" v-else-if="!list.length && !loading && !loadError">暂无数据</div>
         <div ref="gridEnd" class="manga-list-pagination">
           <media-pager
             v-if="!loading"
@@ -101,6 +102,7 @@ import mangaApi from '@/api/manga'
 import { userConfig } from '@/store'
 import TMangaCard from '@/views/components/manga-card.vue'
 import ListSkeleton from '@/components/list-skeleton.vue'
+import PastelErrorState from '@/components/pastel-error-state.vue'
 import MediaPager from '@/components/media-pager.vue'
 import { openThemeContextMenu } from '@/views/context-menu'
 import { useMangaListPagination } from '@/views/composables/use-manga-list-pagination'
@@ -122,6 +124,7 @@ const total = ref(0)
 const keyword = ref('')
 const appliedKeyword = ref('')
 const loading = ref(true)
+const loadError = ref(false)
 
 // order 桥接全局 userConfig.order,以保留原来的联动
 const order = computed<string>({
@@ -171,10 +174,15 @@ function pageChange(nextPage = 1, nextPageSize = pageSize.value) {
   loadData()
 }
 
+function retryLoad() {
+  return performLoad()
+}
+
 async function performLoad() {
   if (continuous.value) return
   const sequence = ++loadSequence
   loading.value = true
+  loadError.value = false
   list.value = []
   try {
     const r = await mangaApi.get(mediaId.value, page.value, pageSize.value, order.value, appliedKeyword.value)
@@ -182,7 +190,9 @@ async function performLoad() {
     list.value = r?.list || r?.data?.list || []
     total.value = r?.count || r?.data?.total || 0
     mediaName.value = r?.mediaName || r?.data?.mediaName || ''
-  } catch {}
+  } catch {
+    if (sequence === loadSequence) loadError.value = true
+  }
   if (sequence === loadSequence) loading.value = false
 }
 

@@ -34,6 +34,7 @@
           <span class="batch-read-label">{{ $t('option.markAsRead') }}</span>
           <span class="batch-read-short">{{ $t('option.markAsReadShort') }}</span>
         </button>
+        <button v-if="canDownload" type="button" :class="actionClass" :disabled="actionsDisabled || disabled" @click="downloadSelected">⬇ 下载</button>
         <button type="button" :class="hasPanel ? [actionClass, 'list-page-action--danger'] : 'batch-toolbar-danger'" :disabled="actionsDisabled" @click="openDelete">{{ hasPanel && kind !== 'collect' ? deleteVerb : deleteLabel }}</button>
       </div>
     </Teleport>
@@ -60,6 +61,7 @@
         <span class="batch-read-label">{{ $t('option.markAsRead') }}</span>
         <span class="batch-read-short">{{ $t('option.markAsReadShort') }}</span>
       </button>
+      <button v-if="canDownload" type="button" :disabled="actionsDisabled || disabled" @click="downloadSelected">⬇ 下载</button>
       <button type="button" class="batch-toolbar-danger" :disabled="actionsDisabled" @click="openDelete">{{ isLibraryItem ? '删除' : deleteLabel }}</button>
     </div>
   </Teleport>
@@ -99,6 +101,7 @@ import { batchError, batchRowId, refreshBatchList, type BatchKind, type BatchRow
 import { useBatchMarquee } from '@/views/composables/use-batch-marquee'
 import { useColorTheme } from '@/views/composables/use-color-theme'
 import BatchTagDialog from './batch-tag-dialog.vue'
+import { useDownloadsStore } from '@/store/downloads'
 import { showThemeConfirm } from './theme-alert'
 import './list-page-actions.css'
 
@@ -149,6 +152,11 @@ const selectPageLabel = computed(() => hasPanel.value
   : (allPage.value ? '取消全选当前页' : '全选当前页'))
 const modeLabel = computed(() => props.batch.active.value ? '退出' : '多选')
 const actionsDisabled = computed(() => !count.value || props.batch.locked.value)
+const canDownload = computed(() =>
+  props.kind === 'chapter' ||
+  props.kind === 'manga' ||
+  (props.kind === 'collect' && (props.collectionType === 'chapter' || props.collectionType === 'manga'))
+)
 const readTarget = computed<BatchReadTarget | undefined>(() => {
   if (props.kind === 'media') return undefined
   if (props.kind === 'collect') return props.collectionType
@@ -206,6 +214,31 @@ function openTags() {
     return
   }
   tagOpen.value = true
+}
+
+async function downloadSelected() {
+  if (!canDownload.value || actionsDisabled.value) return
+  const downloads = useDownloadsStore()
+  const rows = [...props.batch.selected.values()]
+  let count = 0
+  if (props.kind === 'manga' || (props.kind === 'collect' && props.collectionType === 'manga')) {
+    for (const row of rows) {
+      try {
+        count += await downloads.enqueueManga({ mangaId: Number(row.mangaId), mangaName: row.mangaName })
+      } catch {
+        /* 单个漫画失败继续处理其它项 */
+      }
+    }
+  } else {
+    count = downloads.enqueueChapters(rows.map((row) => ({
+      chapterId: Number(row.chapterId),
+      chapterName: row.chapterName,
+      mangaId: Number(row.mangaId) || 0,
+      mangaName: row.mangaName || '',
+    })))
+  }
+  if (count > 0) ElMessage.success(`已加入 ${count} 个下载任务`)
+  else ElMessage.warning('所选项目暂无可下载章节')
 }
 
 function openDelete() {

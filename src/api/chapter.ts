@@ -127,6 +127,29 @@ const chapterApi = {
     const res = ajax.delete(`chapter/${chapterId}/compress`, {data: {chapterId}});
     return (await res).data;
   },
+
+  /**
+   * 下载章节：目录型章节由服务端即时打包为 CBZ，压缩包/PDF 直接流式返回。
+   */
+  async download_chapter(
+    chapterId: number,
+    options: {
+      signal?: AbortSignal;
+      onProgress?: (loaded: number, total: number) => void;
+    } = {}
+  ) {
+    const res = await ajax.get(`download/chapter/${chapterId}`, {
+      responseType: 'blob',
+      timeout: 0,
+      signal: options.signal,
+      onDownloadProgress: (event) => {
+        const total = Number(event.total || 0);
+        const loaded = Number(event.loaded || 0);
+        options.onProgress?.(loaded, total);
+      },
+    });
+    return res;
+  },
 };
 
 type chapterGetFormatType = {

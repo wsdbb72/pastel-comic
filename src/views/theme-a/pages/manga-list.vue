@@ -87,8 +87,9 @@
             @contextmenu="openThemeContextMenu($event, 'manga', m)"
           />
         </div>
-        <list-skeleton v-if="loading" />
-        <div v-if="list.length === 0 && !loading" class="ta-empty">暂无漫画</div>
+        <PastelErrorState v-if="!loading && loadError" title="漫画列表加载失败" description="网络不稳定，请稍后重试" @retry="retryLoad" />
+        <list-skeleton v-else-if="loading" />
+        <div v-if="list.length === 0 && !loading && !loadError" class="ta-empty">暂无漫画</div>
         <div ref="gridEnd" class="manga-list-pagination">
           <media-pager
             v-if="!loading"
@@ -113,6 +114,7 @@ import mangaApi from '@/api/manga'
 import { userConfig } from '@/store'
 import TMangaCard from '@/views/components/manga-card.vue'
 import ListSkeleton from '@/components/list-skeleton.vue'
+import PastelErrorState from '@/components/pastel-error-state.vue'
 import MediaPager from '@/components/media-pager.vue'
 import { openThemeContextMenu } from '@/views/context-menu'
 import { useMangaListPagination } from '@/views/composables/use-manga-list-pagination'
@@ -135,6 +137,7 @@ const order = computed({ get: () => userConfig.order, set: (v) => { userConfig.o
 const { page, pageSize, pageSizes, setPage, measurementReady, automaticTitleLines } = useMangaListPagination(mediaId, gridRef, gridStart, gridEnd)
 const total = ref(0)
 const loading = ref(true)
+const loadError = ref(false)
 const mediaName = ref('')
 
 const sortOptions = [
@@ -193,10 +196,15 @@ function pageChange(nextPage = 1, nextPageSize = pageSize.value) {
   loadData()
 }
 
+function retryLoad() {
+  return performLoad()
+}
+
 async function performLoad() {
   if (continuous.value) return
   const sequence = ++loadSequence
   loading.value = true
+  loadError.value = false
   list.value = []
   try {
     const res = await mangaApi.get(mediaId.value, page.value, pageSize.value, order.value, appliedKeyword.value)
@@ -204,7 +212,9 @@ async function performLoad() {
     list.value = res?.list || res?.data?.list || []
     total.value = res?.count || res?.data?.count || 0
     mediaName.value = res?.mediaName || res?.data?.mediaName || mediaName.value
-  } catch (e) { /* empty */ }
+  } catch {
+    if (sequence === loadSequence) loadError.value = true
+  }
   if (sequence === loadSequence) loading.value = false
 }
 

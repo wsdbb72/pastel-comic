@@ -19,12 +19,8 @@ const historyApi = {
 	 * @return {*}
 	 */
 	async get_latest(mangaId: number) {
-		const res = await ajax({
-			url: 'history/get_latest',
-			data: { mangaId },
-		});
-
-		return res.data?.info || false;
+		const info = await latestApi.get_latest(mangaId);
+		return info || false;
 	},
 
 	/**
@@ -67,6 +63,11 @@ const historyApi = {
 		const http = await ajax.delete(`history/${chapterId}`);
 		const response = http.data;
 		return response
+	},
+
+	async clear() {
+		const http = await ajax.delete('history');
+		return http.data;
 	},
 
 	/**

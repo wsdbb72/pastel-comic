@@ -36,7 +36,7 @@
 		<div class="sb-card-hint">
 			<div class="sb-card-hint-title">今日推荐 🎁</div>
 			<div class="sb-card-hint-desc">打开盲盒，发现新漫画</div>
-			<button class="sb-card-hint-btn" @click="go('/media')">去看看</button>
+			<button class="sb-card-hint-btn" @click="go('/ranking')">去看看</button>
 		</div>
 	</aside>
 </template>
@@ -60,8 +60,8 @@ const navItems = [
 	{ key: 'collect', label: '收藏', icon: '⭐', path: '/collect' },
 	{ key: 'search', label: '搜索', icon: '🔍', path: '/search' },
 	{ key: 'tag', label: '标签', icon: '🏷️', path: '/tags' },
+	{ key: 'download', label: '下载', icon: '⬇️', path: '/download' },
 	{ key: 'media', label: '媒体库', icon: '📁', path: '/media' },
-	{ key: 'manga-browser', label: '目录浏览', icon: '🗂️', path: '/manga-browser' },
 	{ key: 'setting', label: '设置', icon: '🔧', path: '/setting/user' },
 	{ key: 'wiki', label: '帮助文档', icon: '📖', path: '/wiki' },
 ]
@@ -86,12 +86,7 @@ const adminNavItems = [
 
 const menu = computed(() => manageMode.value ? adminNavItems : navItems)
 
-const mediaList = ref([
-	{ id: 1, name: '少年漫画', icon: '📚', count: 128 },
-	{ id: 2, name: '少女漫画', icon: '🌸', count: 64 },
-	{ id: 3, name: '青年漫画', icon: '📖', count: 96 },
-	{ id: 4, name: '同人本', icon: '🎨', count: 32 },
-])
+const mediaList = ref<Array<{ id: number; name: string; icon: string; count: number }>>([])
 
 const router = useRouter()
 const route = useRoute()

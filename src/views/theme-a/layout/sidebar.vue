@@ -299,17 +299,16 @@ const currentMediaId = computed(() => Number(route.params.mediaId) || 0)
 
 const mainNav = [
 	{ path: '/', label: '首页', icon: 'home', exact: true },
-	{ path: '/collect', label: '收藏', icon: 'heart' },
 	{ path: '/history', label: '最近阅读', icon: 'history' },
-	{ path: '/manage/jobs', label: '下载 / 任务', icon: 'download' },
+	{ path: '/collect', label: '收藏', icon: 'heart' },
+	{ path: '/download', label: '下载', icon: 'download' },
 ]
 
 const contentNav = [
-	{ path: '/media', label: '媒体库分类', icon: 'library' },
 	{ path: '/search', label: '发现 / 搜索', icon: 'compass' },
 	{ path: '/tags', label: '标签', icon: 'tags' },
 	{ path: '/bookmark', label: '书签', icon: 'bookmark' },
-	{ path: '/manga-browser', label: '目录浏览', icon: 'layers' },
+	{ path: '/media', label: '媒体库', icon: 'library' },
 ]
 
 const pathIcons: Record<string, string> = {

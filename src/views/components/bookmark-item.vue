@@ -28,6 +28,7 @@
 import { computed } from 'vue'
 import TCover from './media-cover.vue'
 import { openThemeActionSheet } from '@/views/context-menu'
+import { cleanDisplayText, displayChapterName, displayMangaName } from '@/utils/display'
 
 const props = withDefaults(
 	defineProps<{
@@ -45,11 +46,11 @@ const emit = defineEmits<{
 }>()
 
 const variant = computed(() => props.variant)
-const title = computed(() => String(props.item?.mangaName || '未知漫画'))
+const title = computed(() => displayMangaName(props.item))
 const subTitle = computed(() => {
-	const chapter = String(props.item?.chapterName || '未知章节')
+	const chapter = displayChapterName(props.item)
 	const p = Number(props.item?.page || 1)
-	return `${chapter} · 第 ${p} 页`
+	return `${chapter} · 第 ${Number.isFinite(p) && p > 0 ? p : 1} 页`
 })
 
 const pageText = computed(() => {
@@ -59,14 +60,13 @@ const pageText = computed(() => {
 
 const coverFile = computed(() => {
 	const i: any = props.item || {}
-	return (
+	return cleanDisplayText(
 		i.pageImage ||
 		i.page_image ||
 		i.chapterCover ||
 		i.chapter_cover ||
 		i.mangaCover ||
-		i.manga_cover ||
-		''
+		i.manga_cover
 	)
 })
 
