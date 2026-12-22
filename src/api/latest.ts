@@ -46,16 +46,22 @@ const latestApi = {
 	 * @return {*}
 	 */
 	async add({ chapterId, mangaId, page, count, finish }: { chapterId: number; mangaId: number; page: number; count: number; finish: boolean }) {
-		const res = await ajax<{ data: latestType }>({
+		const res = await ajax<{ code: number; message?: string; data: latestType }>({
 			url: 'latest',
 			method: 'post',
 			data: { page, count, chapterId, mangaId, finish: Number(finish) },
 		});
+		if (Number(res.data?.code) !== 200) {
+			throw new Error(res.data?.message || '更新阅读进度失败');
+		}
 		return res.data.data;
 	},
 
 	async delete(chapterId: number) {
 		const http = await ajax.delete(`latest/${chapterId}`);
+		if (Number(http.data?.code) !== 200) {
+			throw new Error(http.data?.message || '删除阅读进度失败');
+		}
 		return http.data;
 	},
 

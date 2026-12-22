@@ -21,6 +21,8 @@ export const useThemeUiStore = defineStore('theme-ui', {
 		lastChangedTarget: null as ThemeContextTarget | null,
 		chapterReadRevision: 0,
 		lastReadChapterId: 0,
+		historyRemovalRevision: 0,
+		lastRemovedHistoryChapterId: 0,
 	}),
 
 	actions: {
@@ -32,6 +34,11 @@ export const useThemeUiStore = defineStore('theme-ui', {
 		notifyChapterReadChanged(chapterId: number) {
 			this.lastReadChapterId = chapterId
 			this.chapterReadRevision += 1
+		},
+
+		notifyHistoryRemoved(chapterId: number) {
+			this.lastRemovedHistoryChapterId = chapterId
+			this.historyRemovalRevision += 1
 		},
 	},
 })

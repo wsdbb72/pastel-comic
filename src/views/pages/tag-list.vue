@@ -253,11 +253,11 @@ const { list: mangaList, count: total, page, pageSize, pageSizes, loading, error
   layoutHeader: headerRef,
   useItemEstimate: true,
   immediate: Boolean(selectedTagIds.value.length),
-  loader: async ({ pageSize }) => {
+  loader: async ({ pageSize, signal }) => {
     // Validate restored IDs before querying, even when the page size is fixed.
     await initialTags
     if (!active || !tagIds.value) return { list: [], count: 0 }
-    return tagApi.get_manga_by_tags(tagIds.value, page.value, pageSize, orderBy.value, matchMode.value)
+    return tagApi.get_manga_by_tags(tagIds.value, page.value, pageSize, orderBy.value, matchMode.value, signal)
   },
 })
 
@@ -304,6 +304,7 @@ async function loadTags() {
     const validIds = selectedTagIds.value.filter(id => available.has(id))
     if (validIds.length === selectedTagIds.value.length) return false
     listState.setTagFilter(validIds, orderBy.value)
+    await reset(true)
     return true
   } catch {
     if (active) {
@@ -316,9 +317,8 @@ async function loadTags() {
 
 async function retryTags() {
   tagsReady.value = false
-  const changed = await loadTags()
+  await loadTags()
   tagsReady.value = true
-  if (changed) await load()
 }
 
 async function openCreate() {
@@ -344,7 +344,7 @@ async function createTag() {
     await tagApi.add(tagName, createForm.value.tagColor, createForm.value.description.trim())
     invalidateTagCache()
     createDialogVisible.value = false
-    if (await loadTags()) await load()
+    await loadTags()
     toast.success('标签新增成功')
   } catch (error: any) {
     toast.error(error?.response?.data?.message || error?.message || '标签新增失败')

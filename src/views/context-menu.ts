@@ -39,3 +39,7 @@ export function notifyThemeContextMenuChanged(target: ThemeContextTarget) {
 export function notifyThemeChapterReadChanged(chapterId: number) {
   themeUiStore.notifyChapterReadChanged(chapterId)
 }
+
+export function notifyThemeHistoryRemoved(chapterId: number) {
+  themeUiStore.notifyHistoryRemoved(chapterId)
+}

@@ -25,6 +25,13 @@ type TagListItem = Pick<ApiTag, 'tagId' | 'tagName' | 'tagColor' | 'description'
 
 export { tagParams, tagItemType, TagListItem };
 
+function ensureSuccess(response: any, fallback = '操作失败，请稍后重试') {
+	if (Number(response?.code) !== 200) {
+		throw new Error(response?.message || fallback);
+	}
+	return response;
+}
+
 const tagApi = {
 	/**
 	 * @description: 获取标签
@@ -65,7 +72,8 @@ const tagApi = {
 	 * @return {*}
 	 */
 	add: async function (tagName: string, tagColor: string, description: string) {
-		await ajax.post('tag', { tagName, tagColor, description });
+		const res = await ajax.post('tag', { tagName, tagColor, description });
+		ensureSuccess(res.data, '标签新增失败');
 	},
 
 	/**
@@ -88,7 +96,8 @@ const tagApi = {
 	 * @return {*}
 	 */
 	add_manga_tag: async function (mangaId: number, tags: tagItemType[], metaWriteJson: boolean = true) {
-		await ajax.put(`manga/${mangaId}/tags`, { mangaId, tags, metaWriteJson });
+		const res = await ajax.put(`manga/${mangaId}/tags`, { mangaId, tags, metaWriteJson });
+		ensureSuccess(res.data, '保存漫画标签失败');
 	},
 
 	/**
@@ -97,7 +106,8 @@ const tagApi = {
 	 * @return {*}
 	 */
 	remove_manga_tag: async function (mangaTagId: number) {
-		await ajax.delete(`manga-tag/${mangaTagId}`);
+		const res = await ajax.delete(`manga-tag/${mangaTagId}`);
+		ensureSuccess(res.data, '移除漫画标签失败');
 	},
 
 	/**
@@ -106,7 +116,8 @@ const tagApi = {
 	 * @return {*}
 	 */
 	update: async function (data: tagParams) {
-		await ajax.put(`tag/${data.tagId}`, { ...data });
+		const res = await ajax.put(`tag/${data.tagId}`, { ...data });
+		ensureSuccess(res.data, '标签修改失败');
 	},
 
 	/**
@@ -115,7 +126,8 @@ const tagApi = {
 	 * @return {*}
 	 */
 	delete: async function (tagId: number) {
-		await ajax.delete(`tag/${tagId}`);
+		const res = await ajax.delete(`tag/${tagId}`);
+		ensureSuccess(res.data, '标签删除失败');
 	},
 
 	/**
@@ -124,7 +136,8 @@ const tagApi = {
 	 * @return {*}
 	 */
 	batch_delete: async function (tagIds: number[]) {
-		await ajax.delete(`tag/${tagIds.join(',')}/batch`, { data: { tagIds } });
+		const res = await ajax.delete(`tag/${tagIds.join(',')}/batch`, { data: { tagIds } });
+		ensureSuccess(res.data, '标签批量删除失败');
 	},
 
 	/**
@@ -141,9 +154,10 @@ const tagApi = {
 		page: number,
 		pageSize: number,
 		order = '',
-		match?: TagMatchMode
+		match?: TagMatchMode,
+		signal?: AbortSignal
 	) {
-		const res = await ajax.get('tags-manga', { params: { tagIds, page, pageSize, order, match } });
+		const res = await ajax.get('tags-manga', { params: { tagIds, page, pageSize, order, match }, signal });
 		return res.data;
 	},
 

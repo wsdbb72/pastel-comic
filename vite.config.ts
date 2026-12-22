@@ -87,7 +87,6 @@ export default defineConfig(({command, mode}): UserConfig => {
             vue: ['vue', 'vue-router', 'pinia', 'vue-i18n'],
             axios: ['axios'],
             lodash: ['lodash'],
-            echarts: ['echarts', 'vue-echarts'],
             elementPlus: ['element-plus'],
           },
         },

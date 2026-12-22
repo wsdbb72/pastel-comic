@@ -18,15 +18,33 @@ function notifyChapterCollectionChanged(chapterId: number, collected: boolean) {
 	}
 }
 
+function ensureSuccess(response: any, fallback = '收藏操作失败，请稍后重试') {
+	if (Number(response?.code) !== 200) {
+		throw new Error(response?.message || fallback);
+	}
+	return response;
+}
+
+function resolveCollectTarget(collectType: string | undefined, row: any): { type: 'manga' | 'chapter'; id: number } | null {
+	const type = collectType === 'chapter' ? 'chapter' : 'manga';
+	if (type === 'chapter') {
+		const chapterId = Number(row?.chapterId);
+		return Number.isSafeInteger(chapterId) && chapterId > 0 ? { type, id: chapterId } : null;
+	}
+	const mangaId = Number(row?.mangaId);
+	return Number.isSafeInteger(mangaId) && mangaId > 0 ? { type, id: mangaId } : null;
+}
+
 const collectApi = {
 	async get_all() {
 		const http = await ajax.get('collect', { params: { summary: true } });
 		return http.data;
 	},
 
-	async get(mangaType: string, page: number, pageSize: number, order: string) {
+	async get(mangaType: string, page: number, pageSize: number, order: string, signal?: AbortSignal) {
 		const http = await ajax.get(`collect-${mangaType}`, {
 			params: {page, pageSize, order},
+			signal,
 		});
 
 		const response = http.data;
@@ -58,6 +76,7 @@ const collectApi = {
 	async remove_collect(collectType: string, targetId: number) {
 		const res = ajax.delete(`collect-${collectType}/${targetId}`);
 		const response = (await res).data;
+		ensureSuccess(response, '取消收藏失败');
 		if (collectType === 'manga') {
 			notifyMangaCollectionChanged(targetId, false);
 		} else if (collectType === 'chapter') {
@@ -67,12 +86,16 @@ const collectApi = {
 	},
 
 	async batch_remove(entries: [number, BatchRow][]) {
-		const { data } = await ajax.post('collect/batch-delete', { collectIds: entries.map(([id]) => id) });
+		const http = await ajax.post('collect/batch-delete', { collectIds: entries.map(([id]) => id) });
+		const response = http.data;
+		ensureSuccess(response, '批量取消收藏失败');
 		for (const [, row] of entries) {
-			if (row.chapterId) notifyChapterCollectionChanged(Number(row.chapterId), false);
-			else if (row.mangaId) notifyMangaCollectionChanged(Number(row.mangaId), false);
+			const target = resolveCollectTarget((row as any)?.collectType, row);
+			if (!target) continue;
+			if (target.type === 'chapter') notifyChapterCollectionChanged(target.id, false);
+			else notifyMangaCollectionChanged(target.id, false);
 		}
-		return data.data?.count || 0;
+		return response.data?.count || 0;
 	},
 	/**
 	 * @description: 新增收藏
@@ -88,7 +111,12 @@ const collectApi = {
 			{ ...data, collectType, mangaId: Number(data.mangaId) || targetId }
 		);
 		const response = http.data;
-		notifyMangaCollectionChanged(Number(data.mangaId), true);
+		ensureSuccess(response, '收藏失败');
+		if (collectType === 'chapter') {
+			notifyChapterCollectionChanged(targetId, true);
+		} else {
+			notifyMangaCollectionChanged(Number(data.mangaId), true);
+		}
 		return response.data;
 	},
 
@@ -103,6 +131,7 @@ const collectApi = {
 			data
 		);
 		const response = http.data;
+		ensureSuccess(response, '收藏章节失败');
 		notifyChapterCollectionChanged(chapterId, true);
 		return response.data;
 	},

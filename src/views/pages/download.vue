@@ -123,20 +123,24 @@ const jobsLoading = ref(false)
 const jobsError = ref(false)
 const jobsFailedOnly = ref(false)
 const clearWaitingEnabled = ref(false)
+let jobsRequestSeq = 0
 
 async function loadJobs() {
 	if (!isAdmin.value) return
+	const seq = ++jobsRequestSeq
 	jobsLoading.value = true
 	jobsError.value = false
 	try {
 		const res: any = jobsFailedOnly.value ? await jobsApi.failed() : await jobsApi.get()
+		if (seq !== jobsRequestSeq) return
 		clearWaitingEnabled.value = supportsClearingWaitingJobs(res)
 		jobs.value = Array.isArray(res?.list) ? res.list : []
 	} catch {
+		if (seq !== jobsRequestSeq) return
 		jobs.value = []
 		jobsError.value = true
 	} finally {
-		jobsLoading.value = false
+		if (seq === jobsRequestSeq) jobsLoading.value = false
 	}
 }
 function reloadJobs() { return loadJobs() }

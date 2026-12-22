@@ -328,7 +328,6 @@ const configs: Record<string, ManageConfig> = {
 		rows: [
 			{ id: 'j1', name: '少年漫画增量扫描', type: '扫描', progress: '64%', status: '运行中', statusTone: 'ok' },
 			{ id: 'j2', name: '封面缓存刷新', type: '图片', progress: '27%', status: '运行中', statusTone: 'ok' },
-			{ id: 'j3', name: 'P2P 分享同步', type: '同步', progress: '0%', status: '等待中', statusTone: 'warn' },
 			{ id: 'j4', name: '旧目录重建索引', type: '索引', progress: '8%', status: '失败', statusTone: 'danger' },
 		],
 		rowActions: ['查看', '重试', '停止'],

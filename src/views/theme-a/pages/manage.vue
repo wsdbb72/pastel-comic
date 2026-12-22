@@ -34,7 +34,6 @@ const tabs = computed(() => [
   { key: 'system-tools', label: '系统工具', desc: '目录迁移与服务器维护工具', path: '/manage/system-tools' },
   { key: 'manga-sync', label: '漫画同步', desc: '同步漫画数据与元信息', path: '/manage/sync' },
   { key: 'manga-share', label: '漫画分享', desc: '管理漫画分享与导出', path: '/manage/share' },
-  { key: 'p2p', label: 'P2P管理', desc: '管理P2P共享与节点', path: '/manage/p2p' },
   { key: 'serve-setting', label: '服务器设置', desc: '配置服务器参数与性能', path: '/manage/server' },
   { key: 'log', label: '系统日志', desc: '查看服务器日志', path: '/manage/log' },
 ].filter(tab => tab.key !== 'log' || session.isAdmin))

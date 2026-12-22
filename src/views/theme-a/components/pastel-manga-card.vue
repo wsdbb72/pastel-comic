@@ -157,7 +157,7 @@ async function toggleCollect() {
   transform: translateY(-4px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 16px 34px rgba(72, 84, 150, 0.20);
 }
-:global(.sa-dark) .pa-manga-card {
+:global(.sa-dark .pa-manga-card) {
   border-color: rgba(255, 255, 255, 0.14);
   background: var(--glass-card-bg, rgba(30, 34, 58, 0.74));
   box-shadow:
@@ -166,7 +166,7 @@ async function toggleCollect() {
     inset 0 -1px 0 rgba(130, 154, 255, 0.08),
     0 12px 28px rgba(0, 0, 0, 0.34);
 }
-:global(.sa-dark) .pa-manga-card:hover {
+:global(.sa-dark .pa-manga-card:hover) {
   border-color: rgba(154, 174, 255, 0.34);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
@@ -331,13 +331,13 @@ async function toggleCollect() {
   box-shadow: 0 4px 10px rgba(196, 110, 178, 0.28);
 }
 .pa-collect-btn.is-collected :deep(svg) { fill: currentColor; }
-:global(.sa-dark) .pa-collect-btn {
+:global(.sa-dark .pa-collect-btn) {
   border-color: rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.08);
   color: rgba(197, 202, 228, 0.78);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 2px 8px rgba(0, 0, 0, 0.20);
 }
-:global(.sa-dark) .pa-collect-btn:hover {
+:global(.sa-dark .pa-collect-btn:hover) {
   color: #c9d3ff;
   border-color: rgba(160, 178, 255, 0.42);
   background: rgba(130, 154, 255, 0.16);
@@ -346,7 +346,7 @@ async function toggleCollect() {
     0 0 0 3px rgba(130, 154, 255, 0.10),
     0 4px 14px rgba(102, 137, 245, 0.28);
 }
-:global(.sa-dark) .pa-collect-btn.is-collected {
+:global(.sa-dark .pa-collect-btn.is-collected) {
   color: #fff;
   border-color: rgba(190, 203, 255, 0.44);
   background: linear-gradient(135deg, rgba(102, 137, 245, 0.90), rgba(167, 139, 250, 0.88));
@@ -355,8 +355,8 @@ async function toggleCollect() {
     0 0 0 3px rgba(130, 154, 255, 0.10),
     0 4px 14px rgba(110, 130, 255, 0.36);
 }
-:global(.sa-dark) .pa-manga-name { color: #f0f0fa; }
-:global(.sa-dark) .pa-manga-chapter { color: #9ea4c6; }
+:global(.sa-dark .pa-manga-name) { color: #f0f0fa; }
+:global(.sa-dark .pa-manga-chapter) { color: #9ea4c6; }
 .pa-manga-cover-inner :deep(.t-cover--A) { background-color: var(--pastel-bg-soft, #F0EFF8); }
 @media (max-width: 600px) {
   .pa-manga-card { padding: 5px; border-radius: 15px; }

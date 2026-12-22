@@ -8,6 +8,13 @@ export interface HistoryFilters {
 	readSince?: number;
 }
 
+function ensureHistorySuccess(response: any, fallback = '历史记录操作失败，请稍后重试') {
+	if (Number(response?.code) !== 200) {
+		throw new Error(response?.message || fallback);
+	}
+	return response;
+}
+
 /**
  * @description: 历史记录接口
  * @return {*}
@@ -31,6 +38,7 @@ const historyApi = {
 		const http = await ajax.post('history', params)
 
 		const response = http.data;
+		ensureHistorySuccess(response, '保存历史记录失败');
 		return response
 	},
 
@@ -41,10 +49,12 @@ const historyApi = {
 	async get_history(
 		page: number | undefined = undefined,
 		pageSize: number | undefined = undefined,
-		filters?: HistoryFilters
+		filters?: HistoryFilters,
+		signal?: AbortSignal
 	) {
 		const http = await ajax.get('history', {
 			params: { page, pageSize, ...filters },
+			signal,
 		});
 		const response = http.data;
 		return response
@@ -62,12 +72,15 @@ const historyApi = {
 	async delete(chapterId: number) {
 		const http = await ajax.delete(`history/${chapterId}`);
 		const response = http.data;
+		ensureHistorySuccess(response, '删除历史记录失败');
 		return response
 	},
 
 	async clear() {
 		const http = await ajax.delete('history');
-		return http.data;
+		const response = http.data;
+		ensureHistorySuccess(response, '清空历史记录失败');
+		return response;
 	},
 
 	/**
@@ -77,12 +90,14 @@ const historyApi = {
 	async read_all_chapters(mangaId: number) {
 		const http = await ajax.put(`read-all-chapters/${mangaId}`, {});
 		const response = http.data;
+		ensureHistorySuccess(response, '标记全部已读失败');
 		return response
 	},
 
 	async unread_all_chapters(mangaId: number) {
 		const http = await ajax.put(`unread-all-chapters/${mangaId}`, {});
 		const response = http.data;
+		ensureHistorySuccess(response, '标记全部未读失败');
 		return response
 	},
 
@@ -108,7 +123,9 @@ const historyApi = {
 			chapterName ||= detail?.chapterName;
 		}
 		if (!hasHistory) await this.add({ mediaId, mangaId, chapterId, chapterName });
-		return latestApi.add({ chapterId, mangaId, finish: true, page: 0, count: 0 });
+		const latestResponse = await latestApi.add({ chapterId, mangaId, finish: true, page: 0, count: 0 });
+		ensureHistorySuccess(latestResponse, '标记已读失败');
+		return latestResponse;
 	},
 };
 

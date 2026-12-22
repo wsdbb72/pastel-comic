@@ -110,8 +110,6 @@ function fixtureServer(outDir, requests) {
       } else if (endpoint === 'task') {
         list = [{ id: 'task-1', name: 'Fixture task', status: 'waiting', canRemove: true }]
         count = 1
-      } else if (endpoint === 'p2p/group') {
-        return json([{ groupNo: 'fixture', groupName: 'Fixture group', active: true }])
       }
       response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list, count }))
       return
@@ -336,7 +334,6 @@ test('image compression and management dark mode', { timeout: 180_000 }, async t
         'system-tools': '.dmt-card, .dmt-note, .dmt-path-row input, .dmt-btn-secondary, .dmt-mirror, .dmt-recent-list',
         sync: '.rt-table-wrap, .ta-btn-ghost',
         share: '.rt-table-wrap, .ta-btn-ghost',
-        p2p: '.rt-table-wrap, .ta-btn-ghost, .ta-tab',
         server: '.ta-card, .ta-form select, .cover-compression-settings select, .reader-compression-settings select',
         wiki: '.ta-content, .ta-tab, .ta-version',
       }

@@ -7,6 +7,7 @@ import LegacyMangaInfoBridge from '@/views/legacy-manga-info-bridge.vue';
 import { url } from '@/api/index';
 import { preferencesStore } from '@/store/preferences';
 import { sessionStore } from '@/store/session';
+import { recoverFromChunkError } from '@/views/resolver';
 
 import NProgress from 'nprogress';
 import 'nprogress/nprogress.css';
@@ -90,7 +91,6 @@ const routes: RouteRecordRaw[] = [
 			{ path: 'manage/system-tools', name: 't-manage-system-tools', component: ThemeBridge, props: { page: 'manage-system-tools' }, meta: { title: '系统工具' } },
 			{ path: 'manage/sync', name: 't-manage-sync', component: ThemeBridge, props: { page: 'manage-sync' }, meta: { title: '漫画同步' } },
 			{ path: 'manage/share', name: 't-manage-share', component: ThemeBridge, props: { page: 'manage-share' }, meta: { title: '漫画分享' } },
-			{ path: 'manage/p2p', name: 't-manage-p2p', component: ThemeBridge, props: { page: 'manage-p2p' }, meta: { title: 'P2P管理' } },
 			{ path: 'manage/server', name: 't-manage-server', component: ThemeBridge, props: { page: 'manage-server' }, meta: { title: '服务器设置' } },
 			{ path: 'manage/log', name: 't-manage-log', component: ThemeBridge, props: { page: 'manage-log' }, meta: { title: '系统日志', onlyAdmin: true } },
 			{ path: 'manage/wiki', redirect: { name: 't-wiki' } },
@@ -131,19 +131,9 @@ const router = createRouter({
 	routes,
 });
 
-const ROUTE_RELOAD_KEY = 'pastel-comic-route-reload'
-
 router.onError((error) => {
-	const message = error instanceof Error ? error.message : String(error || '')
-	if (!/dynamically imported module|Importing a module script failed|Loading chunk|Failed to fetch/i.test(message)) return
-	try {
-		const last = Number(window.sessionStorage.getItem(ROUTE_RELOAD_KEY) || 0)
-		if (Date.now() - last < 8000) return
-		window.sessionStorage.setItem(ROUTE_RELOAD_KEY, String(Date.now()))
-	} catch {
-		/* sessionStorage 不可用时仍尝试一次刷新 */
-	}
-	window.location.reload()
+	close()
+	recoverFromChunkError(error)
 })
 
 router.beforeEach(async (to) => {
@@ -161,11 +151,13 @@ router.beforeEach(async (to) => {
 			if (res.ok && json?.code === 200 && json?.data?.sql) {
 				deployChecked = !!json.data.sql.deploy
 			} else {
+				deployChecked = false
 				close()
 				if (to.name !== '404') return { name: '404' }
 			}
 		} catch {
-			// 网络不可达或超时
+			// 网络不可达或超时：缓存降级状态，避免每次导航重复请求
+			deployChecked = false
 			close()
 			if (to.name !== '404') return { name: '404' }
 		} finally {

@@ -298,12 +298,13 @@
 					:progress="progressFor(item)"
 					@click="goManga(item)"
 					@contextmenu="openThemeContextMenu($event, 'manga', item)"
+					@collect-change="onShelfCollectChange(item, $event)"
 				/>
 			</div>
 		</section>
 
 		<!-- 热门推荐（最下方，最多两排，其余进入排行榜） -->
-		<section v-if="loadingHot || hotList.length" class="pa-section">
+		<section v-if="loadingHot || hotError || hotList.length" class="pa-section">
 			<div class="pa-section-head">
 				<div class="pa-section-title">
 					<span class="pa-section-bar is-pink" />
@@ -383,12 +384,15 @@ const HERO_MAX_AUTO_RETRIES = 3
 const HERO_CACHE_TTL = 10 * 60 * 1000
 const HERO_COVER_TIMEOUT = 5000
 const HERO_DETAIL_TIMEOUT = 2500
+const HERO_IMAGE_MAX_RETRIES = 2
 let carouselTimer: number | undefined
 let heroTouchX = 0
 let heroRetryTimer: number | undefined
 let heroGeneration = 0
 let heroAttempt = 0
 const heroCoverPending = new Set<number>()
+const heroImageRetryCounts = new Map<string, number>()
+const heroImageRetryTimers = new Map<string, number>()
 const heroInfoPending = new Set<number>()
 
 function startCarousel() {
@@ -762,7 +766,14 @@ function ensureHeroAssets(generation = heroGeneration) {
 	}
 }
 
+function clearHeroImageRetries() {
+	for (const timer of heroImageRetryTimers.values()) window.clearTimeout(timer)
+	heroImageRetryTimers.clear()
+	heroImageRetryCounts.clear()
+}
+
 function applyHeroSlides(next: HeroSlide[], persist = true) {
+	clearHeroImageRetries()
 	heroGeneration += 1
 	const generation = heroGeneration
 	heroCoverPending.clear()
@@ -869,6 +880,17 @@ function handleHeroImageError(slide: HeroSlide) {
 		delete next[slide.id]
 		heroBgMap.value = next
 	}
+	const attempts = heroImageRetryCounts.get(slide.id) || 0
+	if (attempts >= HERO_IMAGE_MAX_RETRIES) return
+	const existing = heroImageRetryTimers.get(slide.id)
+	if (existing !== undefined) window.clearTimeout(existing)
+	heroImageRetryCounts.set(slide.id, attempts + 1)
+	const timer = window.setTimeout(() => {
+		heroImageRetryTimers.delete(slide.id)
+		if (!active || !heroSlides.value.some((item) => item.id === slide.id)) return
+		void loadHeroCover(slide, heroGeneration)
+	}, 900 * (attempts + 1))
+	heroImageRetryTimers.set(slide.id, timer)
 }
 
 watch(() => slides.value.length, () => {
@@ -916,11 +938,10 @@ async function loadContinue() {
 		try {
 			list = await latestApi.get_progress(1, 6)
 		} catch (firstError) {
-			if (!active) return
+			if (!active || !canRetryLatest(firstError)) throw firstError
 			await waitRetry()
 			if (!active) return
 			list = await latestApi.get_progress(1, 6)
-			void firstError
 		}
 		if (!active) return
 		continueList.value = Array.isArray(list) ? list : []
@@ -951,7 +972,7 @@ function wait(ms: number) {
 function canRetryLatest(error: any) {
 	const status = Number(error?.response?.status || 0)
 	if (status === 401 || status === 403 || status === 404) return false
-	if (error?.code === 'ERR_CANCELED' || error?.name === 'AbortError') return false
+	if (error?.code === 'ERR_CANCELED' || error?.name === 'AbortError' || error?.name === 'CanceledError') return false
 	// 网络断开、超时、5xx 或限流：短暂退避后自动补一次请求。
 	return status === 0 || status === 408 || status === 429 || status >= 500
 }
@@ -1125,11 +1146,10 @@ async function loadShelf() {
 		try {
 			res = await collectApi.get('manga', 1, 10, 'updateTimeDesc')
 		} catch (firstError) {
-			if (!active) return
+			if (!active || !canRetryLatest(firstError)) throw firstError
 			await waitRetry()
 			if (!active) return
 			res = await collectApi.get('manga', 1, 10, 'updateTimeDesc')
-			void firstError
 		}
 		if (!active) return
 		const list = res?.list || res?.data?.list || (Array.isArray(res) ? res : [])
@@ -1314,12 +1334,23 @@ function selectCategory(id: 'all' | number) {
 	const previous = selectedCategory.value
 	if (previous === id) return
 	selectedCategory.value = id
+	latestRequestSeq += 1
+	latestError.value = false
+	latestErrorText.value = '网络开小差了，请稍后重试'
+	loadingLatest.value = false
 	if (id === 'all') {
 		if (!latestList.value.length) void loadLatest('all')
 		return
 	}
 	if (Object.prototype.hasOwnProperty.call(categoryLatestCache.value, id)) return
 	void loadLatest(id)
+}
+
+function onShelfCollectChange(item: any, collected: boolean) {
+	if (collected) return
+	const mangaId = Number(item?.mangaId)
+	if (!Number.isFinite(mangaId) || mangaId <= 0) return
+	shelfList.value = shelfList.value.filter((entry: any) => Number(entry?.mangaId) !== mangaId)
 }
 
 const progressMap = computed(() => {
@@ -1390,6 +1421,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
 	active = false
 	clearHeroRetry()
+	clearHeroImageRetries()
 	heroGeneration += 1
 	window.removeEventListener('click', onHomeGlobalClick)
 	window.removeEventListener('resize', syncViewportWidth)

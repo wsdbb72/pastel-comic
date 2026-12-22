@@ -130,7 +130,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
     "workers": {
       "background": {
         "enabled": true,
-        "queues": ["scan", "sync", "p2p", "default"],
+        "queues": ["scan", "sync", "default"],
         "concurrency": 1
       },
       "compress": {

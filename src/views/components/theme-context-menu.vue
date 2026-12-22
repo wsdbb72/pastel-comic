@@ -47,6 +47,7 @@ import {
   closeThemeContextMenu,
   notifyThemeChapterReadChanged,
   notifyThemeContextMenuChanged,
+  notifyThemeHistoryRemoved,
   themeContextMenu,
 } from '@/views/context-menu'
 import { themeState } from '@/views/store'
@@ -268,6 +269,7 @@ async function runChapter(key: string, data: any) {
     if (data.latest?.finish) {
       await Promise.all([historyApi.delete(id), latestApi.delete(id)])
       data.latest = null
+      notifyThemeHistoryRemoved(id)
       toast.success('已标记为未读')
     } else {
       await historyApi.mark_chapter_read(data)

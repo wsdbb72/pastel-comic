@@ -27,9 +27,10 @@ const bookmarkApi = {
 	async get(
 		page: number | undefined = undefined,
 		pageSize: number | undefined = undefined,
-		keyword?: string
+		keyword?: string,
+		signal?: AbortSignal
 	) {
-		const res = ajax.get('bookmark', { params: { page, pageSize, keyword } });
+		const res = ajax.get('bookmark', { params: { page, pageSize, keyword }, signal });
 
 		return (await res).data;
 	},

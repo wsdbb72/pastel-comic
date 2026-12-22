@@ -22,7 +22,7 @@ export function displayMangaName(item: any, fallback = '未知漫画'): string {
 		|| pathBaseName(item.mangaPath)
 		|| pathBaseName(item.parentPath)
 	const id = Number(item.mangaId)
-	return name || (Number.isFinite(id) && id > 0 ? `${fallback} ${id}` : fallback)
+	return name || (Number.isFinite(id) && id > 0 ? (fallback ? `${fallback} ${id}` : String(id)) : fallback)
 }
 
 export function displayChapterName(item: any, fallback = '未知章节'): string {
@@ -32,5 +32,5 @@ export function displayChapterName(item: any, fallback = '未知章节'): string
 		|| subtitle
 		|| pathBaseName(item.chapterPath)
 	const id = Number(item.chapterId)
-	return name || (Number.isFinite(id) && id > 0 ? `${fallback} ${id}` : fallback)
+	return name || (Number.isFinite(id) && id > 0 ? (fallback ? `${fallback} ${id}` : String(id)) : fallback)
 }

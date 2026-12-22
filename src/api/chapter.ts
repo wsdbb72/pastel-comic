@@ -28,9 +28,10 @@ const chapterApi = {
 		return res.data?.data || {};
 	},
 
-  get: async function ({mangaId, mediaId = 0, page = 0, pageSize = 0, order = 'number', keyWord = ''}: chapterGetParamsType) {
+  get: async function ({mangaId, mediaId = 0, page = 0, pageSize = 0, order = 'number', keyWord = ''}: chapterGetParamsType, signal?: AbortSignal) {
     const res = await ajax.get('chapter', {
       params: {mangaId, mediaId, page, pageSize, order, keyWord},
+      signal,
     });
     const resData: chapterGetRes = res.data;
 

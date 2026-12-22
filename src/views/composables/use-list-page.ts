@@ -1,5 +1,6 @@
 import {
 	computed,
+	onBeforeUnmount,
 	onMounted,
 	ref,
 	unref,
@@ -21,6 +22,7 @@ export interface ListPageResult<T> {
 export type ListPageLoader<T> = (params: {
 	page: number
 	pageSize: number
+	signal: AbortSignal
 }) => Promise<ListPageResult<T>>
 
 export interface UseListPageOptions<T> {
@@ -88,6 +90,7 @@ export function useListPage<T = any>(options: UseListPageOptions<T>) {
 	const error = ref(false)
 	const errorMessage = ref('')
 	let loadSequence = 0
+	let activeController: AbortController | null = null
 	let mounted = false
 	let pendingLoad = false
 	let requestedPageSize = 0
@@ -109,7 +112,11 @@ export function useListPage<T = any>(options: UseListPageOptions<T>) {
 
 	async function load() {
 		const sequence = ++loadSequence
+		activeController?.abort()
+		const controller = new AbortController()
+		activeController = controller
 		list.value = []
+		count.value = 0
 		loading.value = true
 		error.value = false
 		errorMessage.value = ''
@@ -124,18 +131,22 @@ export function useListPage<T = any>(options: UseListPageOptions<T>) {
 		try {
 			for (let attempt = 0; attempt < 2; attempt++) {
 				try {
-					const result = await loader({ page: page.value, pageSize: pageSize.value })
-					if (sequence !== loadSequence) return
+					const result = await loader({ page: page.value, pageSize: pageSize.value, signal: controller.signal })
+					if (sequence !== loadSequence || controller.signal.aborted) return
 					list.value = result?.list || []
 					count.value = Number(result?.count || 0)
 					succeeded = true
 					break
 				} catch (err: any) {
 					if (sequence !== loadSequence) return
-					if (isCanceledError(err)) return
+					if (isCanceledError(err) || controller.signal.aborted) {
+						list.value = []
+						count.value = 0
+						return
+					}
 					if (attempt === 0 && isTransientError(err)) {
 						await new Promise<void>((resolve) => window.setTimeout(resolve, 320))
-						if (sequence !== loadSequence) return
+						if (sequence !== loadSequence || controller.signal.aborted) return
 						continue
 					}
 					list.value = []
@@ -145,12 +156,15 @@ export function useListPage<T = any>(options: UseListPageOptions<T>) {
 					break
 				}
 			}
-			if (!succeeded && !error.value && sequence === loadSequence) {
+			if (!succeeded && !error.value && sequence === loadSequence && !controller.signal.aborted) {
 				error.value = true
 				errorMessage.value = '加载失败，请稍后重试'
 			}
 		} finally {
-			if (sequence === loadSequence) loading.value = false
+			if (sequence === loadSequence) {
+				loading.value = false
+				if (activeController === controller) activeController = null
+			}
 		}
 	}
 
@@ -173,6 +187,12 @@ export function useListPage<T = any>(options: UseListPageOptions<T>) {
 	onMounted(() => {
 		mounted = true
 		if (immediate) void load()
+	})
+
+	onBeforeUnmount(() => {
+		loadSequence += 1
+		activeController?.abort()
+		activeController = null
 	})
 
 	if (autoSizing) {

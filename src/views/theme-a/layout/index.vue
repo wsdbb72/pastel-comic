@@ -52,7 +52,7 @@ function hasVisibleRouteContent() {
 	return false
 }
 
-function scheduleRouteRecovery(delay = 260) {
+function scheduleRouteRecovery(delay = 900) {
 	if (recoveryTimer !== undefined) clearTimeout(recoveryTimer)
 	recoveryTimer = setTimeout(() => {
 		recoveryTimer = undefined
@@ -63,21 +63,21 @@ function scheduleRouteRecovery(delay = 260) {
 		if (recoveryAttempts >= 2) return
 		recoveryAttempts += 1
 		recoveryRevision.value += 1
-		scheduleRouteRecovery(320)
+		scheduleRouteRecovery(800)
 	}, delay)
 }
 
-function resetRouteRecovery(delay = 260) {
+function resetRouteRecovery(delay = 900) {
 	recoveryAttempts = 0
 	scheduleRouteRecovery(delay)
 }
 
 function onHistoryPopState() {
-	resetRouteRecovery(120)
+	resetRouteRecovery(400)
 }
 
 function onPageShow(event: PageTransitionEvent) {
-	if (event.persisted) resetRouteRecovery(80)
+	if (event.persisted) resetRouteRecovery(300)
 }
 
 const removeAfterEach = router.afterEach(() => {
@@ -87,7 +87,7 @@ const removeAfterEach = router.afterEach(() => {
 onMounted(() => {
 	window.addEventListener('popstate', onHistoryPopState)
 	window.addEventListener('pageshow', onPageShow)
-	resetRouteRecovery(180)
+	resetRouteRecovery(800)
 })
 
 onBeforeUnmount(() => {
@@ -115,9 +115,6 @@ onBeforeUnmount(() => {
 	max-height: 100dvh;
 	box-sizing: border-box;
 	overflow: hidden;
-	padding-top: env(safe-area-inset-top, 0px);
-	padding-left: env(safe-area-inset-left, 0px);
-	padding-right: env(safe-area-inset-right, 0px);
 	background: transparent;
 	color: var(--pastel-text, #252840);
 	font-size: 1.4rem;

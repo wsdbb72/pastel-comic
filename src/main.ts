@@ -10,7 +10,6 @@ import './views/dark-shared.css';
 import './style/pastel-tokens.css';
 import './assets/icon/iconfont.css';
 import './assets/colour/iconfont.css';
-import './assets/colour/iconfont.js';
 import 'default-passive-events';
 
 import pinia from '@/store/pinia';

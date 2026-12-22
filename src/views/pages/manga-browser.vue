@@ -375,7 +375,7 @@ const mediaBatch = useBatchSelection()
 	--browser-border: var(--border);
 }
 
-:global(.sa-dark) .t-folder-browser.is-a {
+:global(.sa-dark .t-folder-browser.is-a) {
 	--browser-accent: var(--sa-primary);
 	--browser-text: var(--sa-text);
 	--browser-muted: var(--sa-text-3);
@@ -385,7 +385,7 @@ const mediaBatch = useBatchSelection()
 	--browser-shadow: 0 0.4rem 1.4rem rgba(0, 0, 0, 0.2);
 }
 
-:global(.tb-dark) .t-folder-browser.is-b {
+:global(.tb-dark .t-folder-browser.is-b) {
 	--browser-accent: var(--sb-accent-2);
 	--browser-text: var(--sb-text);
 	--browser-muted: var(--sb-text-3);

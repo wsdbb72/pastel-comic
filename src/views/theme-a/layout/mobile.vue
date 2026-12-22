@@ -175,7 +175,7 @@
 
 		<!-- 主内容区 -->
 		<main class="sa-mobile-main">
-			<router-view />
+			<router-view :key="themeUi.contentRevision" />
 		</main>
 
 		<!-- 底部固定 5-Tab 导航 -->
@@ -253,7 +253,8 @@
 							</div>
 							<div class="sa-search-section">
 								<div class="sa-search-section-head"><span>漫画 / 作者</span></div>
-								<div v-if="searchResults.length" class="sa-search-results">
+								<PastelErrorState v-if="searchError" title="搜索失败" description="请检查网络后重试" @retry="retryRealtimeSearch" />
+								<div v-else-if="searchResults.length" class="sa-search-results">
 									<button v-for="item in searchResults" :key="item.mangaId" type="button" class="sa-search-result" @click="openSearchManga(item)">
 										<span class="sa-search-result-cover">
 											<MediaCover :file="item.mangaCover || ''" cover-kind="manga" :cover-id="Number(item.mangaId) || 0" :cover-version="item.updateTime" :seed="Number(item.mangaId) || 0" variant="A" fit="cover" />
@@ -325,6 +326,7 @@ import OnlineDocsLink from '@/layout/components/online-docs-link.vue'
 import PastelIcon from '@/components/pastel-icon.vue'
 import PastelSkeleton from '@/components/pastel-skeleton.vue'
 import PastelEmpty from '@/components/pastel-empty.vue'
+import PastelErrorState from '@/components/pastel-error-state.vue'
 import MediaCover from '@/views/components/media-cover.vue'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -337,10 +339,12 @@ import mediaStatsApi from '@/api/media-stats'
 import searchApi from '@/api/search'
 import tagApi, { type TagListItem } from '@/api/tag'
 import { useSessionStore } from '@/store/session'
+import { useThemeUiStore } from '@/store/theme-ui'
 import { useColorTheme } from '@/views/composables/use-color-theme'
 import { provideMobileHeaderActions } from '@/views/composables/use-mobile-header-actions'
 import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state'
 import { adminNavMenu as adminMenu, getPageTitle } from '@/views/constants/menu'
+import { useThemeSearchNavigation } from '@/views/composables/use-theme-search-page'
 import { BACK_PRIORITIES, registerBackHandler } from '@/utils/native-bridge'
 import { onMediaOperation } from '@/utils/cache'
 import { displayMangaName } from '@/utils/display'
@@ -359,6 +363,7 @@ const router = useRouter()
 const route = useRoute()
 const mobileHeaderActions = provideMobileHeaderActions(showSidebar)
 const listState = useThemeListStateStore()
+const themeUi = useThemeUiStore()
 const manageMode = ref(false)
 
 const session = useSessionStore()
@@ -382,7 +387,7 @@ const pathIcons: Record<string, string> = {
 	users: 'user', media: 'folder', manga: 'book-open', chapters: 'layers', paths: 'folder',
 	'storage-roots': 'layers', bookmarks: 'bookmark', tags: 'tags', compress: 'download',
 	jobs: 'history', 'system-tools': 'settings', sync: 'refresh', share: 'sparkles',
-	p2p: 'wifi', server: 'settings',
+	server: 'settings',
 }
 function iconForPath(path: string) {
 	const key = path.split('/').filter(Boolean).pop() || ''
@@ -399,13 +404,12 @@ const bottomNav = [
 
 function isTabActive(item: { key: string; path: string }) {
 	if (item.key === 'mine') {
-		return showMine.value || ['/setting/user', '/manage', '/tags', '/wiki', '/media', '/bookmark', '/manga-browser'].some(p => route.path.startsWith(p))
+		return showMine.value || ['/setting/user', '/manage', '/tags', '/wiki', '/media', '/bookmark', '/manga-browser', '/download'].some(p => route.path.startsWith(p))
 	}
 	if (item.key === 'home') return route.path === '/'
 	if (item.key === 'discover') return route.path.startsWith('/search')
 	if (item.key === 'shelf') return route.path.startsWith('/collect')
 	if (item.key === 'history') return route.path.startsWith('/history')
-	if (route.path.startsWith('/download')) return item.key === 'mine'
 	return false
 }
 
@@ -485,7 +489,9 @@ const showSearch = ref(false)
 const mobileSearchInput = ref<HTMLInputElement | null>(null)
 const searchKeyword = ref('')
 const searchLoading = ref(false)
+const searchError = ref(false)
 const searchResults = ref<any[]>([])
+const navigateSearch = useThemeSearchNavigation()
 const searchTags = ref<TagListItem[]>([])
 const allTags = ref<TagListItem[]>([])
 const searchHistory = ref<string[]>([])
@@ -527,16 +533,25 @@ function openSearchOverlay() {
 	showSearch.value = true
 	void nextTick(() => { mobileSearchInput.value?.focus() })
 }
-function closeSearchOverlay() {
-	showSearch.value = false
-	searchKeyword.value = ''
+function resetRealtimeSearch() {
+	if (searchTimer) {
+		window.clearTimeout(searchTimer)
+		searchTimer = undefined
+	}
+	searchSequence += 1
+	searchLoading.value = false
+	searchError.value = false
 	searchResults.value = []
 	searchTags.value = []
 }
+function closeSearchOverlay() {
+	showSearch.value = false
+	searchKeyword.value = ''
+	resetRealtimeSearch()
+}
 function clearMobileSearch() {
 	searchKeyword.value = ''
-	searchResults.value = []
-	searchTags.value = []
+	resetRealtimeSearch()
 }
 function applyHistory(word: string) {
 	searchKeyword.value = word
@@ -544,28 +559,31 @@ function applyHistory(word: string) {
 }
 function searchTag(tagName: string) {
 	saveHistory(tagName)
-	showSearch.value = false
-	void router.push({ name: 't-search', query: { q: tagName } })
+	closeSearchOverlay()
+	void navigateSearch(tagName)
 }
 function openSearchManga(item: any) {
 	const id = Number(item?.mangaId)
 	if (!id) return
 	saveHistory(searchKeyword.value)
-	showSearch.value = false
-	searchKeyword.value = ''
+	closeSearchOverlay()
 	void router.push(`/manga/${id}`)
 }
 function submitMobileSearch() {
 	const q = searchKeyword.value.trim()
 	if (!q) return
 	saveHistory(q)
-	showSearch.value = false
-	void router.push({ name: 't-search', query: { q } })
+	closeSearchOverlay()
+	void navigateSearch(q)
+}
+function retryRealtimeSearch() {
+	void runRealtimeSearch(searchKeyword.value)
 }
 
 async function runRealtimeSearch(raw: string) {
 	const q = raw.trim()
 	const sequence = ++searchSequence
+	searchError.value = false
 	if (!q) {
 		searchResults.value = []
 		searchTags.value = []
@@ -583,24 +601,31 @@ async function runRealtimeSearch(raw: string) {
 		if (sequence !== searchSequence) return
 		const list = res?.list || res?.data?.list || []
 		searchResults.value = Array.isArray(list) ? list : []
+		searchError.value = false
 	} catch {
 		if (sequence !== searchSequence) return
 		searchResults.value = []
+		searchError.value = true
 	} finally {
 		if (sequence === searchSequence) searchLoading.value = false
 	}
 }
 
 watch(searchKeyword, (value) => {
+	if (!showSearch.value) return
 	if (searchTimer) window.clearTimeout(searchTimer)
 	searchTimer = window.setTimeout(() => { void runRealtimeSearch(value) }, 220)
 })
 
 watch(showSearch, (open) => {
-	if (!open) {
-		if (searchTimer) window.clearTimeout(searchTimer)
-		searchSequence++
-	}
+	if (!open) resetRealtimeSearch()
+})
+
+watch(() => route.fullPath, () => {
+	showSidebar.value = false
+	showMine.value = false
+	showMobileUserDropdown.value = false
+	if (showSearch.value) closeSearchOverlay()
 })
 
 /* ---- 头像 ---- */

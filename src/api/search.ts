@@ -28,12 +28,14 @@ const searchApi = {
 		page: number,
 		pageSize: number,
 		order = '',
-		mediaId?: number
+		mediaId?: number,
+		signal?: AbortSignal
 	) {
 		const http = await ajax.get(
 			searchType === 'manga' ? 'search-mangas' : 'search-chapters',
 			{
 				params: {searchText, searchType, page, pageSize, order, mediaId},
+				signal,
 			}
 		);
 

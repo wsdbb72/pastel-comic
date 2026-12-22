@@ -38,7 +38,7 @@ const pages: Record<string, Component> = {
 const current = ref('library')
 const managementSections = [
   'users', 'media', 'manga', 'chapters', 'paths', 'storage-roots', 'bookmarks', 'tags',
-  'compress', 'jobs', 'system-tools', 'sync', 'share', 'p2p', 'server', 'wiki',
+  'compress', 'jobs', 'system-tools', 'sync', 'share', 'server', 'wiki',
 ]
 const router = createRouter({
   history: createMemoryHistory(),

@@ -86,7 +86,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import historyApi from '@/api/history'
 import ListSkeleton from '@/components/list-skeleton.vue'
 import MediaPager from '@/components/media-pager.vue'
@@ -100,6 +100,7 @@ import { refreshBatchPage, useBatchSelection } from '@/views/composables/use-bat
 import { openThemeContextMenu } from '@/views/context-menu'
 import { themeState } from '@/views/store'
 import { themeListKeys } from '@/views/stores/list-state'
+import { useThemeUiStore } from '@/store/theme-ui'
 
 const periods = [
   { days: 0, label: '全部时间' },
@@ -121,6 +122,7 @@ const batch = useBatchSelection()
 const { goRead } = useGoRead({ withPageJump: true, syncGlobalNames: true })
 
 const clearing = ref(false)
+const themeUi = useThemeUiStore()
 const { page, pageSize, list, count, loading, error, errorMessage, retry, pageSizes, pageChange, reset } = useListPage({
   kind: 'chapter',
   cacheKey,
@@ -128,11 +130,20 @@ const { page, pageSize, list, count, loading, error, errorMessage, retry, pageSi
   layoutHeader: listStart,
   estimatedItemHeight: 120,
   resetDeps: [filters],
-  loader: async ({ page, pageSize }) => {
+  loader: async ({ page, pageSize, signal }) => {
     const { keyword, readSince } = filters.value
-    const result = await historyApi.get_history(page, pageSize, { keyword: keyword || undefined, readSince })
+    const result = await historyApi.get_history(page, pageSize, { keyword: keyword || undefined, readSince }, signal)
     return { list: result?.list || [], count: Number(result?.count || 0) }
   },
+})
+
+watch(() => themeUi.historyRemovalRevision, () => {
+  const chapterId = Number(themeUi.lastRemovedHistoryChapterId)
+  if (!Number.isSafeInteger(chapterId) || chapterId <= 0) return
+  const index = list.value.findIndex((item: any) => Number(item?.chapterId) === chapterId)
+  if (index < 0) return
+  list.value.splice(index, 1)
+  count.value = Math.max(0, count.value - 1)
 })
 
 async function clearHistory() {

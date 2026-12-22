@@ -114,7 +114,7 @@
         <div class="ta-form-row">
           <span class="ta-form-label">Background 并发</span>
           <input v-model.number="form.queue.workers.background.concurrency" class="ta-input" type="number" min="1" max="10" style="width:8rem" />
-          <span class="ta-form-hint">扫描/同步/P2P</span>
+          <span class="ta-form-hint">扫描/同步</span>
           <button class="ta-btn-sm" @click="saveSetting('queue', 'workers.background.concurrency', form.queue.workers.background.concurrency)">确定</button>
         </div>
         <div class="ta-form-row">
@@ -144,74 +144,6 @@
       </div>
     </div>
 
-    <!-- P2P 设置 -->
-    <div class="ta-card ta-card-section">
-      <h2 class="ta-section-title">P2P 设置</h2>
-      <div class="ta-form">
-        <div class="ta-form-row">
-          <span class="ta-form-label">启用 P2P</span>
-          <label class="ta-switch"><input type="checkbox" v-model="form.p2p.enable" @change="saveSetting('p2p', 'enable', form.p2p.enable)" /><span class="ta-switch-slider"></span></label>
-        </div>
-        <template v-if="form.p2p.enable">
-          <div class="ta-form-row">
-            <span class="ta-form-label">作为节点 (Node)</span>
-            <label class="ta-switch"><input type="checkbox" v-model="form.p2p.role.node" @change="saveSetting('p2p', 'role.node', form.p2p.role.node)" /><span class="ta-switch-slider"></span></label>
-          </div>
-          <template v-if="form.p2p.role.node">
-            <div class="ta-form-row">
-              <span class="ta-form-label">节点名称</span>
-              <input v-model="form.p2p.node.nodeName" class="ta-input" style="width:24rem" />
-              <button class="ta-btn-sm" @click="saveSetting('p2p', 'node.nodeName', form.p2p.node.nodeName)">确定</button>
-            </div>
-            <div class="ta-form-row">
-              <span class="ta-form-label">公网地址</span>
-              <input v-model="form.p2p.node.publicUrl" class="ta-input" placeholder="example.com:9797/api" style="width:36rem" />
-              <button class="ta-btn-sm" @click="saveSetting('p2p', 'node.publicUrl', form.p2p.node.publicUrl)">确定</button>
-            </div>
-            <div class="ta-form-row">
-              <span class="ta-form-label">心跳间隔</span>
-              <input v-model.number="form.p2p.node.heartbeatInterval" class="ta-input" type="number" style="width:10rem" />
-              <span class="ta-form-hint">秒</span>
-              <button class="ta-btn-sm" @click="saveSetting('p2p', 'node.heartbeatInterval', form.p2p.node.heartbeatInterval)">确定</button>
-            </div>
-            <div class="ta-form-row">
-              <span class="ta-form-label">手动注册</span>
-              <button class="ta-btn-primary" @click="registerNode">立即注册</button>
-            </div>
-          </template>
-          <div class="ta-form-row">
-            <span class="ta-form-label">作为 Tracker</span>
-            <label class="ta-switch"><input type="checkbox" v-model="form.p2p.role.tracker" @change="saveSetting('p2p', 'role.tracker', form.p2p.role.tracker)" /><span class="ta-switch-slider"></span></label>
-          </div>
-          <template v-if="form.p2p.role.tracker">
-            <div class="ta-form-row">
-              <span class="ta-form-label">Tracker 地址</span>
-              <input v-model="form.p2p.tracker.publicUrl" class="ta-input" placeholder="http://tracker.example.com:9797/api" style="width:40rem" />
-              <button class="ta-btn-sm" @click="saveSetting('p2p', 'tracker.publicUrl', form.p2p.tracker.publicUrl)">确定</button>
-            </div>
-            <div class="ta-form-row">
-              <span class="ta-form-label">允许公开注册</span>
-              <label class="ta-switch"><input type="checkbox" v-model="form.p2p.tracker.allowPublicRegister" @change="saveSetting('p2p', 'tracker.allowPublicRegister', form.p2p.tracker.allowPublicRegister)" /><span class="ta-switch-slider"></span></label>
-            </div>
-            <div class="ta-form-row">
-              <span class="ta-form-label">同步密钥</span>
-              <input v-model="form.p2p.tracker.syncKey" class="ta-input" style="width:36rem" placeholder="留空不启用同步" />
-              <button class="ta-btn-sm" @click="saveSetting('p2p', 'tracker.syncKey', form.p2p.tracker.syncKey)">确定</button>
-            </div>
-            <div class="ta-form-row" v-if="form.p2p.tracker.syncKey">
-              <span class="ta-form-label">同步间隔</span>
-              <input v-model.number="form.p2p.tracker.syncIntervalSec" class="ta-input" type="number" style="width:10rem" />
-              <span class="ta-form-hint">秒</span>
-              <button class="ta-btn-sm" @click="saveSetting('p2p', 'tracker.syncIntervalSec', form.p2p.tracker.syncIntervalSec)">确定</button>
-            </div>
-            <div class="ta-form-row">
-              <span class="ta-form-label">手动同步</span>
-              <button class="ta-btn-primary" @click="triggerSync">立即同步</button>
-            </div>
-          </template>
-        </template>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -232,12 +164,6 @@ const form = reactive({
     workers: { background: { concurrency: 1 }, compress: { concurrency: 1 } },
     attempts: 3, timeout: 120000, pollIntervalMs: 1000
   },
-  p2p: {
-    enable: false,
-    role: { node: false, tracker: false },
-    node: { nodeName: '', publicUrl: '', heartbeatInterval: 30 },
-    tracker: { publicUrl: '', allowPublicRegister: true, syncKey: '', syncIntervalSec: 300 }
-  }
 })
 
 async function loadSettings() {
@@ -255,18 +181,6 @@ async function saveSSL() {
 }
 async function resetSSL() {
   try { await serveSettingApi.reset_ssl(); form.ssl.pem = ''; form.ssl.key = ''; showThemeAlert('SSL证书已重置') } catch (e: any) { showThemeAlert(e?.message || '重置失败') }
-}
-async function registerNode() {
-  try {
-    const res: any = await serveSettingApi.register_node_now()
-    showThemeAlert(res?.code === 200 ? '节点注册成功' : (res?.message || '注册失败'))
-  } catch (e: any) { showThemeAlert(e?.message || '注册失败') }
-}
-async function triggerSync() {
-  try {
-    const res: any = await serveSettingApi.trigger_tracker_sync()
-    showThemeAlert(res?.code === 200 ? '同步完成' : (res?.message || '同步失败'))
-  } catch (e: any) { showThemeAlert(e?.message || '同步失败') }
 }
 
 onMounted(() => loadSettings())

@@ -297,7 +297,6 @@ const adminNavItems = [
 	{ key: 'manage-system-tools', label: '系统工具', icon: '🧰', path: '/manage/system-tools' },
 	{ key: 'manage-sync', label: '漫画同步', icon: '🔄', path: '/manage/sync' },
 	{ key: 'manage-share', label: '漫画分享', icon: '📤', path: '/manage/share' },
-	{ key: 'manage-p2p', label: 'P2P管理', icon: '🌐', path: '/manage/p2p' },
 	{ key: 'manage-server', label: '服务器设置', icon: '🖥️', path: '/manage/server' },
 ]
 

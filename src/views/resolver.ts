@@ -6,18 +6,40 @@ type AsyncLoader = () => Promise<Component>
 
 const asyncComponentCache = new Map<AsyncLoader, Component>()
 const CHUNK_RELOAD_KEY = 'pastel-comic-chunk-reload'
+const CHUNK_RELOAD_WINDOW = 8000
+let lastChunkReloadAt = 0
 
-function recoverFromChunkError(error: unknown) {
+export function recoverFromChunkError(error: unknown) {
   if (typeof window === 'undefined') return
   const message = error instanceof Error ? error.message : String(error || '')
   if (!/dynamically imported module|Importing a module script failed|Loading chunk|Failed to fetch/i.test(message)) return
+  const now = Date.now()
+  let stored = 0
   try {
-    const last = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0)
-    if (Date.now() - last < 8000) return
-    window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+    stored = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0)
   } catch {
-    /* sessionStorage 不可用时仍尝试一次刷新 */
+    stored = 0
   }
+  const last = Math.max(lastChunkReloadAt, Number.isFinite(stored) ? stored : 0)
+  if (now - last < CHUNK_RELOAD_WINDOW) return
+  lastChunkReloadAt = now
+  let persisted = false
+  try {
+    window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now))
+    persisted = true
+  } catch {
+    try {
+      const cookieKey = `${CHUNK_RELOAD_KEY}=`
+      const cookie = document.cookie.split('; ').find(item => item.startsWith(cookieKey))
+      const cookieLast = Number(cookie ? decodeURIComponent(cookie.slice(cookieKey.length)) : 0)
+      if (Number.isFinite(cookieLast) && now - cookieLast < CHUNK_RELOAD_WINDOW) return
+      document.cookie = `${cookieKey}${now}; path=/; max-age=60; SameSite=Lax`
+      persisted = true
+    } catch {
+      persisted = false
+    }
+  }
+  if (!persisted) return
   window.location.reload()
 }
 
@@ -84,7 +106,6 @@ const sharedManagePages = {
   'manage-system-tools': () => import('./theme-a/pages/manage/system-tools.vue'),
   'manage-sync': () => import('./theme-a/pages/manage/sync.vue'),
   'manage-share': () => import('./theme-a/pages/manage/share.vue'),
-  'manage-p2p': () => import('./theme-a/pages/manage/p2p.vue'),
   'manage-server': () => import('./theme-a/pages/manage/server.vue'),
   'manage-log': () => import('./theme-a/pages/manage/log.vue'),
   'manage-wiki': () => import('./theme-a/pages/manage/wiki.vue'),
@@ -180,7 +201,7 @@ export function resolvePage(theme: ThemeKey, page: string): Component {
 export function resolveReader(theme: ThemeKey, mode: string): Component {
   const loader = readerModes[theme]?.[mode]
   if (!loader) {
-    return asyncComponent(readerModes[theme]['single'] || readerModes['A']['single'])
+    return asyncComponent(readerModes[theme]?.['single'] || readerModes.A.single)
   }
   return asyncComponent(loader)
 }

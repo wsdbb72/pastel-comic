@@ -773,29 +773,6 @@ html.pastel-dark-ui .theme-alert-cancel {
 	color: var(--dm-text) !important;
 }
 
-/* ---- 18. P2P Tracker 状态提示 ---- */
-:is(.sa-dark, .tb-dark, .sd-dark) .ta-tracker-notice {
-	background: rgba(37, 99, 235, 0.14) !important;
-	border-color: rgba(96, 165, 250, 0.35) !important;
-	color: var(--dm-text-2) !important;
-}
-
-:is(.sa-dark, .tb-dark, .sd-dark) .ta-tracker-notice-warning {
-	background: rgba(245, 158, 11, 0.14) !important;
-	border-color: rgba(245, 158, 11, 0.35) !important;
-	color: #fcd34d !important;
-}
-
-:is(.sa-dark, .tb-dark, .sd-dark) .ta-tracker-notice-error {
-	background: rgba(239, 68, 68, 0.14) !important;
-	border-color: rgba(239, 68, 68, 0.35) !important;
-	color: #fca5a5 !important;
-}
-
-:is(.sa-dark, .tb-dark, .sd-dark) .ta-tracker-notice :is(h3, p) {
-	color: inherit !important;
-}
-
 /* ---- 19. 帮助文档 / 网盘根目录代码块 ---- */
 :is(.sa-dark, .tb-dark, .sd-dark) .storage-root-guide pre {
 	background: var(--dm-elev) !important;

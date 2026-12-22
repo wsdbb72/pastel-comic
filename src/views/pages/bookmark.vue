@@ -92,8 +92,8 @@ const { page, pageSize, list, count, loading, error, errorMessage, retry, pageSi
   container: listRef,
   layoutHeader: listStart,
   resetDeps: [appliedKeyword],
-  loader: async ({ page, pageSize }) => {
-    const result = await bookmarkApi.get(page, pageSize, appliedKeyword.value || undefined)
+  loader: async ({ page, pageSize, signal }) => {
+    const result = await bookmarkApi.get(page, pageSize, appliedKeyword.value || undefined, signal)
     return { list: result?.list || [], count: Number(result?.count || 0) }
   },
 })

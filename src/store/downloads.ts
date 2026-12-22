@@ -113,7 +113,15 @@ export const useDownloadsStore = defineStore('downloads', {
 
 		enqueueChapters(items: DownloadChapterInput[]) {
 			let count = 0
+			const seen = new Set(
+				this.tasks
+					.filter(task => task.status === 'queued' || task.status === 'downloading')
+					.map(task => task.chapterId)
+			)
 			for (const item of items || []) {
+				const chapterId = Number(item?.chapterId)
+				if (!Number.isSafeInteger(chapterId) || chapterId <= 0 || seen.has(chapterId)) continue
+				seen.add(chapterId)
 				if (this.enqueueChapter(item)) count += 1
 			}
 			return count

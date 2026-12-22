@@ -83,9 +83,9 @@ const {
   immediate: false,
   container: listRef,
   cacheKey: computed(() => themeListKeys.chapter(mangaId.value)),
-  loader: async ({ page, pageSize }) => {
+  loader: async ({ page, pageSize, signal }) => {
     if (!mangaId.value) return { list: [], count: 0 }
-    const res = await chapterApi.get({ mangaId: mangaId.value, page, pageSize, order: order.value })
+    const res = await chapterApi.get({ mangaId: mangaId.value, page, pageSize, order: order.value }, signal)
     return { list: res?.list || [], count: Number(res?.count || 0) }
   },
 })

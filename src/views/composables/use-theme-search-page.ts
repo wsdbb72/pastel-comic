@@ -56,6 +56,7 @@ export function useThemeSearchPage() {
   const batch = useBatchSelection()
   let pendingRequest: ThemeListPosition | null = null
   let searchSequence = 0
+  let activeController: AbortController | null = null
 
   function savePosition() {
     listState.saveSearch({
@@ -67,8 +68,12 @@ export function useThemeSearchPage() {
 
   async function load(position: ThemeListPosition) {
     const sequence = ++searchSequence
+    activeController?.abort()
+    const controller = new AbortController()
+    activeController = controller
     const q = batchKeyword.value
     list.value = []
+    count.value = 0
     searched.value = Boolean(q)
     loading.value = Boolean(q)
     error.value = false
@@ -78,11 +83,12 @@ export function useThemeSearchPage() {
     pendingRequest = null
     savePosition()
     if (!q) {
-      count.value = 0
+      activeController = null
       return
     }
     if (!measurementReady.value) {
       pendingRequest = position
+      activeController = null
       return
     }
 
@@ -97,7 +103,7 @@ export function useThemeSearchPage() {
     savePosition()
 
     try {
-      const runSearch = (pageNo: number) => searchApi.get(q, kind, pageNo, size, order, queryMediaId.value)
+      const runSearch = (pageNo: number) => searchApi.get(q, kind, pageNo, size, order, queryMediaId.value, controller.signal)
       const isCanceled = (err: any) => err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError'
       const isTransient = (err: any) => {
         const status = Number(err?.response?.status || 0)
@@ -109,16 +115,16 @@ export function useThemeSearchPage() {
           result = await runSearch(target)
           break
         } catch (err: any) {
-          if (sequence !== searchSequence || isCanceled(err)) return
+          if (sequence !== searchSequence || controller.signal.aborted || isCanceled(err)) return
           if (attempt === 0 && isTransient(err)) {
             await new Promise<void>(resolve => window.setTimeout(resolve, 320))
-            if (sequence !== searchSequence) return
+            if (sequence !== searchSequence || controller.signal.aborted) return
             continue
           }
           throw err
         }
       }
-      if (sequence !== searchSequence) return
+      if (sequence !== searchSequence || controller.signal.aborted) return
       if (!result) throw new Error('搜索请求失败')
       const total = Number(result?.count || 0)
       const actualPage = Math.min(target, Math.max(1, Math.ceil(total / size)))
@@ -126,10 +132,10 @@ export function useThemeSearchPage() {
         try {
           result = await runSearch(actualPage)
         } catch (err: any) {
-          if (sequence !== searchSequence || isCanceled(err)) return
+          if (sequence !== searchSequence || controller.signal.aborted || isCanceled(err)) return
           throw err
         }
-        if (sequence !== searchSequence) return
+        if (sequence !== searchSequence || controller.signal.aborted) return
       }
       page.value = actualPage
       list.value = result?.list || []
@@ -139,7 +145,11 @@ export function useThemeSearchPage() {
       savePosition()
     } catch (err: any) {
       if (sequence !== searchSequence) return
-      if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError') return
+      if (controller.signal.aborted || err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError') {
+        list.value = []
+        count.value = 0
+        return
+      }
       count.value = 0
       error.value = true
       const status = Number(err?.response?.status || 0)
@@ -147,7 +157,10 @@ export function useThemeSearchPage() {
         ? '网络连接不稳定，请检查网络后重试'
         : String(err?.response?.data?.message || err?.message || '搜索失败，请稍后重试')
     } finally {
-      if (sequence === searchSequence) loading.value = false
+      if (sequence === searchSequence) {
+        loading.value = false
+        if (activeController === controller) activeController = null
+      }
     }
   }
 
@@ -215,7 +228,11 @@ export function useThemeSearchPage() {
   onMounted(() => {
     if (batchKeyword.value) void load({ page: page.value, pageSize: activePageSize.value })
   })
-  onBeforeUnmount(() => { searchSequence++ })
+  onBeforeUnmount(() => {
+    searchSequence++
+    activeController?.abort()
+    activeController = null
+  })
 
   return {
     tab, keyword, batchKeyword, list, page, count, loading, searched, error, errorMessage,

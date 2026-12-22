@@ -131,19 +131,33 @@ const batch = useBatchSelection()
 const { goRead } = useGoRead()
 
 const cacheKey = computed(() => themeListKeys.route('t-collect', tab.value))
-const { page, pageSize, list, count, loading, error, errorMessage, retry, pageSizes, pageChange, reset } = useListPage({
+const { page, pageSize, list, count, loading, error, errorMessage, retry, pageSizes, pageChange, load } = useListPage({
   kind: tab,
   cacheKey,
   container: listRef,
   layoutHeader: listStart,
   useItemEstimate: true,
   resetDeps: [tab, orderBy],
-  loader: async ({ page, pageSize }) => {
-    const result = await collectApi.get(tab.value, page, pageSize, orderBy.value)
+  loader: async ({ page, pageSize, signal }) => {
+    const result = await collectApi.get(tab.value, page, pageSize, orderBy.value, signal)
     return { list: result?.list || [], count: Number(result?.count || 0) }
   },
 })
-useCollectionListSync(list, count, () => tab.value, () => { void reset() })
+useCollectionListSync(
+  list,
+  count,
+  () => tab.value,
+  () => { void reloadCurrentPage() },
+  () => { void reloadCurrentPage() },
+)
+
+async function reloadCurrentPage() {
+  if (page.value > 1 && list.value.length === 0) {
+    await pageChange(page.value - 1)
+    return
+  }
+  await load()
+}
 
 function selectSort(value: string, closeFilter: () => void) {
   if (tab.value === 'manga') userConfig.order = value

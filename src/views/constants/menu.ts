@@ -47,7 +47,6 @@ export const adminNavMenu: MenuItem[] = [
 	{ path: '/manage/system-tools', icon: '🧰', label: '系统工具', routeName: 't-manage-system-tools' },
 	{ path: '/manage/sync', icon: '🔄', label: '漫画同步', routeName: 't-manage-sync' },
 	{ path: '/manage/share', icon: '📤', label: '漫画分享', routeName: 't-manage-share' },
-	{ path: '/manage/p2p', icon: '🌐', label: 'P2P管理', routeName: 't-manage-p2p' },
 	{ path: '/manage/server', icon: '🖥️', label: '服务器设置', routeName: 't-manage-server' },
 ]
 

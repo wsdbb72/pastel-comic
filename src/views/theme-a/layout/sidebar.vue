@@ -283,7 +283,6 @@ function handleWindowResize() {
 	viewportWidth.value = window.innerWidth
 	if (!collapsed.value && sidebarWidth.value > maxSidebarWidth.value) {
 		applySidebarWidth(maxSidebarWidth.value)
-		persistSidebarWidth()
 	}
 }
 
@@ -315,7 +314,7 @@ const pathIcons: Record<string, string> = {
 	users: 'user', media: 'folder', manga: 'book-open', chapters: 'layers', paths: 'folder',
 	'storage-roots': 'layers', bookmarks: 'bookmark', tags: 'tags', compress: 'download',
 	jobs: 'history', 'system-tools': 'settings', sync: 'refresh', share: 'sparkles',
-	p2p: 'wifi', server: 'settings',
+	server: 'settings',
 }
 function iconForPath(path: string) {
 	const key = path.split('/').filter(Boolean).pop() || ''
@@ -324,6 +323,7 @@ function iconForPath(path: string) {
 
 function toggleCollapse() {
 	collapsed.value = !collapsed.value
+	if (!collapsed.value) applySidebarWidth(sidebarWidth.value)
 	config.sidebarCollapse = collapsed.value
 	try { window.localStorage.setItem('smanga.sidebar.collapsed', collapsed.value ? '1' : '0') } catch { /* ignore */ }
 }
@@ -390,10 +390,9 @@ async function loadMediaList() {
 }
 
 let stopMediaOperation: (() => void) | undefined
+let sidebarDisposed = false
 onMounted(async () => {
 	viewportWidth.value = window.innerWidth
-	if (!collapsed.value) applySidebarWidth(readStoredSidebarWidth())
-	window.addEventListener('resize', handleWindowResize)
 	try {
 		const saved = window.localStorage.getItem('smanga.sidebar.collapsed')
 		if (saved !== null) {
@@ -401,19 +400,24 @@ onMounted(async () => {
 			config.sidebarCollapse = collapsed.value
 		}
 	} catch { /* ignore */ }
-	await loadMediaList()
+	if (!collapsed.value) applySidebarWidth(readStoredSidebarWidth())
+	window.addEventListener('resize', handleWindowResize)
 	window.addEventListener('click', onGlobalClick)
 	stopMediaOperation = onMediaOperation(async () => {
+		if (sidebarDisposed) return
 		mediaStatsApi.clearCache()
 		await loadMediaList()
 	})
+	await loadMediaList()
 })
 
 onBeforeUnmount(() => {
+	sidebarDisposed = true
 	window.removeEventListener('click', onGlobalClick)
 	window.removeEventListener('resize', handleWindowResize)
 	if (isResizing.value) stopResize()
 	stopMediaOperation?.()
+	stopMediaOperation = undefined
 })
 
 function goMedia(mediaId: number) {
@@ -443,7 +447,7 @@ function goMedia(mediaId: number) {
 	transition: width 200ms ease, min-width 200ms ease, max-width 200ms ease;
 	padding: 16px 12px max(12px, env(safe-area-inset-bottom, 0px));
 	padding-left: max(12px, env(safe-area-inset-left, 0px));
-	overflow: hidden;
+	overflow: visible;
 }
 
 .sa-sidebar.is-resizing {

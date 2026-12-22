@@ -150,7 +150,7 @@ index cd061d2..8f63e2e 100644
        return response.json({ code: 200, message: '', data: !!collect })
      }
 diff --git a/app/controllers/histories_controller.ts b/app/controllers/histories_controller.ts
-index 1ccbce3..76e68b4 100644
+index 1ccbce3..19cba1c 100644
 --- a/app/controllers/histories_controller.ts
 +++ b/app/controllers/histories_controller.ts
 @@ -43,6 +43,12 @@ export default class HistoriesController {
@@ -287,7 +287,7 @@ index 1ccbce3..76e68b4 100644
      ])
    }
  
-@@ -200,8 +213,24 @@ export default class HistoriesController {
+@@ -200,15 +213,35 @@ export default class HistoriesController {
    public async destroy({ request, params, response }: HttpContext) {
      const { userId } = request as any
      const { chapterId } = await chapterParamHistoryValidator.validate(params)
@@ -314,6 +314,19 @@ index 1ccbce3..76e68b4 100644
    }
  
    public async destroy_batch({ request, response }: HttpContext) {
+     const { userId } = request as any
+     const { chapterIds } = await batchHistoryValidator.validate(request.all())
+-    const data = await prisma.history.deleteMany({ where: { userId, chapterId: { in: chapterIds } } })
+-    return response.json({ code: 200, data })
++    const where = { userId, chapterId: { in: chapterIds } }
++    const [history, latest] = await prisma.$transaction([
++      prisma.history.deleteMany({ where }),
++      prisma.latest.deleteMany({ where }),
++    ])
++    return response.json({ code: 200, data: { history: history.count, latest: latest.count } })
+   }
+ 
+   private markRead(request: HttpContextWithUserId['request'], target: ReadTarget, ids: number[]) {
 diff --git a/app/controllers/homepage_controller.ts b/app/controllers/homepage_controller.ts
 index e411d88..766a53c 100644
 --- a/app/controllers/homepage_controller.ts
@@ -512,7 +525,7 @@ index 614114e..11810b5 100644
        },
        orderBy: order_params(order, 'manga'),
 diff --git a/app/controllers/opds_controller.ts b/app/controllers/opds_controller.ts
-index 18258f6..a9daa0c 100644
+index 18258f6..5e94882 100644
 --- a/app/controllers/opds_controller.ts
 +++ b/app/controllers/opds_controller.ts
 @@ -49,7 +49,8 @@ import { is_img, get_config } from '#utils/index'
@@ -689,7 +702,7 @@ index 18258f6..a9daa0c 100644
          updated: c.updateTime || c.createTime || OPDS_FALLBACK_UPDATED,
          summary: c.subTitle || undefined,
          links,
-@@ -1035,6 +1128,317 @@ export default class OpdsController {
+@@ -1035,6 +1128,326 @@ export default class OpdsController {
      return send_xml(request, response, render_feed(feed), OPDS_ACQ_TYPE)
    }
  
@@ -785,9 +798,13 @@ index 18258f6..a9daa0c 100644
 +    const ps = page_size()
 +    const page = positive_page(request.input('page', 1))
 +    const skip = (page - 1) * ps
++    const chapterWhere = {
++      ...activeChapter,
++      media: { deleteFlag: 0, ...media_where_for_user(user) },
++    }
 +
 +    const rows = await prisma.latest.findMany({
-+      where: { userId, chapter: activeChapter },
++      where: { userId, chapter: chapterWhere },
 +      orderBy: [{ updateTime: 'desc' }, { latestId: 'desc' }],
 +      include: {
 +        chapter: true,
@@ -837,7 +854,13 @@ index 18258f6..a9daa0c 100644
 +    const ps = page_size()
 +    const page = positive_page(request.input('page', 1))
 +    const skip = (page - 1) * ps
-+    const where = { userId, chapter: activeChapter }
++    const where = {
++      userId,
++      chapter: {
++        ...activeChapter,
++        media: { deleteFlag: 0, ...media_where_for_user(user) },
++      },
++    }
 +    const [rows, count] = await Promise.all([
 +      prisma.bookmark.findMany({
 +        where,
@@ -854,7 +877,6 @@ index 18258f6..a9daa0c 100644
 +    const entries: OpdsEntry[] = rows.map((row: any) => {
 +      const chapterId = Number(row.chapterId)
 +      const pageNo = Math.max(1, Number(row.page) || 1)
-+      const pageIndex = pageNo - 1
 +      const chapter: any = {
 +        ...row.chapter,
 +        mangaName: row.manga?.mangaName,
@@ -867,7 +889,7 @@ index 18258f6..a9daa0c 100644
 +      const links: OpdsLink[] = [
 +        {
 +          rel: 'http://vaemendis.net/opds-pse/stream',
-+          href: opds_url(base, `/opds/chapter/${chapterId}/page/${pageIndex}?width={maxWidth}`),
++          href: opds_url(base, `/opds/chapter/${chapterId}/page/{pageNumber}?width={maxWidth}`),
 +          type: 'image/jpeg',
 +          pseCount: typeof chapter.picNum === 'number' && chapter.picNum > 0 ? chapter.picNum : undefined,
 +          pseLastRead: pageNo,
@@ -1007,7 +1029,7 @@ index 18258f6..a9daa0c 100644
    /** 单章节 entry */
    public async chapter_entry({ request, response, params }: HttpContext) {
      const base = opds_base_url(request)
-@@ -1098,7 +1502,7 @@ export default class OpdsController {
+@@ -1098,7 +1511,7 @@ export default class OpdsController {
  
      const entry: OpdsEntry = {
        id: opds_url(base, `/opds/chapter/${chapterId}`),
