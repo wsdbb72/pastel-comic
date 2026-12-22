@@ -246,10 +246,10 @@ services:
       <div v-if="activeTab === 'links'" class="ta-section">
         <h2>发布信息</h2>
         <div class="ta-links">
-          <a href="https://github.com/wsdbb72/pastel-comic" target="_blank" class="ta-link-item">🔗 GitHub 仓库</a>
-          <a href="https://github.com/wsdbb72/pastel-comic-client" target="_blank" class="ta-link-item">📱 客户端仓库</a>
-          <a href="https://github.com/wsdbb72/pastel-comic/pkgs/container/pastel-comic" target="_blank" class="ta-link-item">🐳 容器镜像</a>
-          <a href="https://github.com/wsdbb72/pastel-comic/releases" target="_blank" class="ta-link-item">🚀 发布页面</a>
+          <a href="https://github.com/wsdbb72/pastel-comic" target="_blank" rel="noopener noreferrer" class="ta-link-item">🔗 GitHub 仓库</a>
+          <a href="https://github.com/wsdbb72/pastel-comic-client" target="_blank" rel="noopener noreferrer" class="ta-link-item">📱 客户端仓库</a>
+          <a href="https://github.com/wsdbb72/pastel-comic/pkgs/container/pastel-comic" target="_blank" rel="noopener noreferrer" class="ta-link-item">🐳 容器镜像</a>
+          <a href="https://github.com/wsdbb72/pastel-comic/releases" target="_blank" rel="noopener noreferrer" class="ta-link-item">🚀 发布页面</a>
         </div>
 
         <h3 style="margin-top:2.4rem">版本更新记录</h3>
