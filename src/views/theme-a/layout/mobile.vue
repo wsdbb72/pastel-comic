@@ -1181,8 +1181,8 @@ onBeforeUnmount(() => {
 	padding: 1.6rem;
 	padding-left: max(1.6rem, env(safe-area-inset-left, 0px));
 	padding-right: max(1.6rem, env(safe-area-inset-right, 0px));
-	/* 底栏 58px + 8px 悬浮间距 + safe-area + 余量，避免最后内容被底栏遮挡 */
-	padding-bottom: calc(7.8rem + env(safe-area-inset-bottom, 0px));
+	/* 底栏高度 + 贴底偏移 + 少量余量，避免最后内容被底栏遮挡 */
+	padding-bottom: calc(var(--pastel-mobile-nav-clearance, 6.2rem) + var(--pastel-mobile-nav-offset, calc(8px + env(safe-area-inset-bottom, 0px))));
 	background: transparent;
 	overscroll-behavior: contain;
 	-webkit-overflow-scrolling: touch;
@@ -1191,7 +1191,7 @@ onBeforeUnmount(() => {
 /* 底部导航栏：浮岛式液态玻璃 */
 .sa-mobile-nav-bar {
 	position: fixed;
-	bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+	bottom: var(--pastel-mobile-nav-offset, calc(8px + env(safe-area-inset-bottom, 0px)));
 	left: calc(10px + env(safe-area-inset-left, 0px));
 	right: calc(10px + env(safe-area-inset-right, 0px));
 	z-index: 100;
@@ -1199,9 +1199,9 @@ onBeforeUnmount(() => {
 	align-items: stretch;
 	justify-content: space-around;
 	box-sizing: border-box;
-	min-height: 5.8rem;
-	padding: 0.45rem 0.5rem;
-	border-radius: 24px;
+	min-height: var(--pastel-mobile-nav-height, 5.2rem);
+	padding: 0.25rem 0.45rem;
+	border-radius: 22px;
 	background: var(--glass-bg-strong);
 	backdrop-filter: var(--glass-blur);
 	-webkit-backdrop-filter: var(--glass-blur);
@@ -1211,12 +1211,12 @@ onBeforeUnmount(() => {
 .sa-mobile-nav-bar .sa-nav-item {
 	flex: 1;
 	min-width: 44px;
-	min-height: 46px;
+	min-height: 44px;
 	flex-direction: column;
 	justify-content: center;
-	gap: 3px;
-	padding: 5px 4px;
-	border-radius: 16px;
+	gap: 2px;
+	padding: 3px 4px;
+	border-radius: 14px;
 	text-align: center;
 	color: var(--pastel-text-3, #A0A4B8);
 	font-weight: 600;
@@ -1508,7 +1508,7 @@ onBeforeUnmount(() => {
 		padding-top: 1.3rem;
 		padding-left: max(1.3rem, env(safe-area-inset-left, 0px));
 		padding-right: max(1.3rem, env(safe-area-inset-right, 0px));
-		padding-bottom: calc(7.8rem + env(safe-area-inset-bottom, 0px));
+		padding-bottom: calc(var(--pastel-mobile-nav-clearance, 6.2rem) + var(--pastel-mobile-nav-offset, calc(8px + env(safe-area-inset-bottom, 0px))));
 	}
 	.sa-header-icon-btn { width: 38px; height: 38px; }
 	.sa-mobile-brand { gap: 6px; }
@@ -1518,7 +1518,7 @@ onBeforeUnmount(() => {
 
 @media (max-height: 500px) and (orientation: landscape) {
 	.sa-mobile-header { padding-top: max(0.6rem, env(safe-area-inset-top, 0px)); padding-bottom: 0.6rem; }
-	.sa-mobile-nav-bar { min-height: 5rem; padding: 0.25rem 0.5rem; border-radius: 20px; }
+	.sa-mobile-nav-bar { min-height: 4.8rem; padding: 0.2rem 0.45rem; border-radius: 20px; }
 	.sa-mobile-nav-bar .sa-nav-item { flex-direction: row; gap: 4px; min-height: 42px; padding: 4px 6px; }
 	.sa-mobile-nav-bar .sa-nav-label { font-size: 11px; }
 	.sa-mobile-main { padding-top: 1.2rem; }

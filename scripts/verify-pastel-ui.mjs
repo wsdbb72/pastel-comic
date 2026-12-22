@@ -597,7 +597,7 @@ async function main() {
         assert.ok(item.w >= 44 && item.h >= 44, `${label}: tab ${item.label} touch area ${item.w}x${item.h}`)
       }
       assert.ok(report.navBottom <= report.innerHeight + 1, `${label}: nav overflows viewport bottom`)
-      assert.ok(report.navHeight >= 58 && report.navHeight <= 90, `${label}: nav height ${report.navHeight}`)
+      assert.ok(report.navHeight >= 48 && report.navHeight <= 90, `${label}: nav height ${report.navHeight}`)
       assert.ok(report.paddingBottom >= report.navHeight - 4, `${label}: main padding-bottom ${report.paddingBottom} < nav ${report.navHeight}`)
       // 滚到底部检查最后内容不被底栏遮挡
       const covered = await evaluate(`(() => {
