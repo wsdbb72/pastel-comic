@@ -4,6 +4,17 @@
  * 全局(非 scoped)注入,因此可以匹配到子组件 scoped 样式中的类名。
  * ========================================================================== */
 
+/* ---- 侧边栏宽度拖拽：禁用文字选中与过渡（松手后由脚本移除该类） ---- */
+html.sa-sidebar-resizing,
+html.sa-sidebar-resizing * {
+	cursor: col-resize !important;
+	user-select: none !important;
+	-webkit-user-select: none !important;
+}
+html.sa-sidebar-resizing .sa-sidebar {
+	transition: none !important;
+}
+
 /* ---- 基础色彩变量 ---- */
 .sa-dark {
 	color-scheme: dark;

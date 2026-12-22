@@ -7,7 +7,7 @@
 		<div class="sa-body">
 			<ta-topbar />
 			<main class="sa-main">
-				<div class="sa-main-inner">
+				<div ref="mainInnerRef" class="sa-main-inner">
 					<router-view :key="refreshKey" />
 				</div>
 			</main>
@@ -17,7 +17,8 @@
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import TaSidebar from './sidebar.vue'
 import TaTopbar from './topbar.vue'
 import ThemeContextMenu from '@/views/components/theme-context-menu.vue'
@@ -29,14 +30,77 @@ import '@/style/pastel-tokens.css'
 import './dark-overrides.css'
 
 const themeUi = useThemeUiStore()
-const refreshKey = computed(() => themeUi.contentRevision)
+const router = useRouter()
+const mainInnerRef = ref<HTMLElement | null>(null)
+const recoveryRevision = ref(0)
+const refreshKey = computed(() => `${themeUi.contentRevision}:${recoveryRevision.value}`)
 provideCollectionTab()
 
 const { isDarkMode: isDark } = useColorTheme()
+
+let recoveryTimer: ReturnType<typeof setTimeout> | undefined
+let recoveryAttempts = 0
+
+function hasVisibleRouteContent() {
+	const host = mainInnerRef.value
+	if (!host) return false
+	for (const el of Array.from(host.children)) {
+		if (el.tagName === 'STYLE' || el.tagName === 'SCRIPT') continue
+		const rect = el.getBoundingClientRect()
+		if (rect.width > 0 || rect.height > 0 || (el.textContent || '').trim()) return true
+	}
+	return false
+}
+
+function scheduleRouteRecovery(delay = 260) {
+	if (recoveryTimer !== undefined) clearTimeout(recoveryTimer)
+	recoveryTimer = setTimeout(() => {
+		recoveryTimer = undefined
+		if (hasVisibleRouteContent()) {
+			recoveryAttempts = 0
+			return
+		}
+		if (recoveryAttempts >= 2) return
+		recoveryAttempts += 1
+		recoveryRevision.value += 1
+		scheduleRouteRecovery(320)
+	}, delay)
+}
+
+function resetRouteRecovery(delay = 260) {
+	recoveryAttempts = 0
+	scheduleRouteRecovery(delay)
+}
+
+function onHistoryPopState() {
+	resetRouteRecovery(120)
+}
+
+function onPageShow(event: PageTransitionEvent) {
+	if (event.persisted) resetRouteRecovery(80)
+}
+
+const removeAfterEach = router.afterEach(() => {
+	resetRouteRecovery()
+})
+
+onMounted(() => {
+	window.addEventListener('popstate', onHistoryPopState)
+	window.addEventListener('pageshow', onPageShow)
+	resetRouteRecovery(180)
+})
+
+onBeforeUnmount(() => {
+	window.removeEventListener('popstate', onHistoryPopState)
+	window.removeEventListener('pageshow', onPageShow)
+	removeAfterEach()
+	if (recoveryTimer !== undefined) clearTimeout(recoveryTimer)
+})
 </script>
 
 <style scoped>
 .style-a {
+	--sa-sidebar-w: 200px;
 	--tcm-bg: var(--pastel-card, #fff);
 	--tcm-text: var(--pastel-text, #252840);
 	--tcm-border: var(--pastel-border, #E5E4F3);

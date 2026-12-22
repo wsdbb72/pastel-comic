@@ -71,8 +71,8 @@ function makePng(width, height, top, bottom) {
 const coverPng = makePng(120, 180, [102, 137, 245], [242, 139, 184])
 
 const media = [
-  { mediaId: 1, mediaName: '少年漫画', mediaPath: '/manga/shounen', mediaCover: 'media-1.png', browseType: 'flow', updateTime: '2026-12-20 10:00:00', mangaCount: 24 },
-  { mediaId: 2, mediaName: '少女漫画', mediaPath: '/manga/shoujo', mediaCover: 'media-2.png', browseType: 'single', updateTime: '2026-12-18 09:00:00', mangaCount: 18 },
+  { mediaId: 1, mediaName: '漫画·完结精选合集', mediaPath: '/manga/shounen', mediaCover: 'media-1.png', browseType: 'flow', updateTime: '2026-12-20 10:00:00', mangaCount: 24 },
+  { mediaId: 2, mediaName: '漫画·连载中每日更新', mediaPath: '/manga/shoujo', mediaCover: 'media-2.png', browseType: 'single', updateTime: '2026-12-18 09:00:00', mangaCount: 18 },
   { mediaId: 3, mediaName: '治愈日常', mediaPath: '/manga/iyashi', mediaCover: '', browseType: 'double', updateTime: '2026-12-12 08:00:00', mangaCount: 12 },
 ]
 const latest = Array.from({ length: 36 }, (_, i) => {
@@ -325,6 +325,149 @@ async function main() {
       await delay(450)
     }
 
+    const routeContentAudit = async (label) => {
+      const report = await evaluate(`(() => {
+        const host = document.querySelector('.sa-main-inner') || document.querySelector('.sa-mobile-main')
+        if (!host) return { missing: true }
+        const root = host.firstElementChild
+        const rect = root?.getBoundingClientRect()
+        return {
+          missing: false,
+          tag: root?.tagName || '',
+          htmlLength: host.innerHTML.length,
+          textLength: (host.innerText || '').trim().length,
+          width: rect?.width || 0,
+          height: rect?.height || 0,
+          url: location.pathname + location.search,
+        }
+      })()`)
+      assert.equal(report.missing, false, `${label}: main content host missing`)
+      assert.ok(report.tag && report.tag !== 'SCRIPT' && report.tag !== 'STYLE' && report.tag !== 'TEMPLATE', `${label}: no rendered route element (${report.tag})`)
+      assert.ok(report.htmlLength > 100, `${label}: route DOM content too small (${report.htmlLength})`)
+      assert.ok(report.textLength > 0, `${label}: route text content empty at ${report.url}`)
+      assert.ok(report.width > 0 || report.height > 0, `${label}: route content has zero size`)
+      return report
+    }
+
+    const goHistory = async (delta, label, timeoutAttempts = 240) => {
+      const history = await send('Page.getNavigationHistory')
+      const target = history.entries[history.currentIndex + delta]
+      assert.ok(target, `${label}: history entry ${delta} missing`)
+      await send('Page.navigateToHistoryEntry', { entryId: target.id })
+      const expected = (() => {
+        const url = new URL(target.url)
+        return url.origin === new URL(base).origin ? url.pathname + url.search : target.url
+      })()
+      await eventually(async () => {
+        try {
+          return await evaluate(`(() => {
+            const current = location.pathname + location.search
+            if (current !== ${JSON.stringify(expected)}) return false
+            const host = document.querySelector('.sa-main-inner') || document.querySelector('.sa-mobile-main')
+            const root = host?.firstElementChild
+            if (!host || !root || root.tagName === 'SCRIPT' || root.tagName === 'STYLE') return false
+            const rect = root.getBoundingClientRect()
+            return host.innerHTML.length > 100 && (host.innerText || '').trim().length > 0 && (rect.width > 0 || rect.height > 0)
+          })()`)
+        } catch { return false }
+      }, `${label}: blank page after history ${delta > 0 ? 'forward' : 'back'}`, timeoutAttempts)
+      await delay(200)
+      return routeContentAudit(label)
+    }
+
+    const spaHistoryAudit = async (label, mobile) => {
+      if (mobile) {
+        const clicked = await evaluate(`(() => {
+          const btn = [...document.querySelectorAll('.sa-mobile-nav-bar .sa-nav-item')].find(el => (el.textContent || '').includes('历史'))
+          if (!btn) return false
+          btn.click()
+          return true
+        })()`)
+        assert.equal(clicked, true, `${label}: mobile SPA navigation trigger missing`)
+        await eventually(() => evaluate(`location.pathname === '/history'`), `${label}: mobile SPA navigation failed`)
+      } else {
+        const clicked = await evaluate(`(() => {
+          const link = [...document.querySelectorAll('.sa-sidebar a')].find(el => el.getAttribute('href') === '/media')
+          if (!link) return false
+          link.click()
+          return true
+        })()`)
+        assert.equal(clicked, true, `${label}: desktop SPA navigation trigger missing`)
+        await eventually(() => evaluate(`location.pathname === '/media'`), `${label}: desktop SPA navigation failed`)
+      }
+      await delay(180)
+      await routeContentAudit(`${label} SPA target`)
+      await goHistory(-1, `${label} goBack`)
+      await goHistory(+1, `${label} goForward`)
+      await goHistory(-1, `${label} goBack again`)
+      await delay(120)
+    }
+
+    const dragSidebarHandle = async (delta, label) => {
+      const start = await evaluate(`(() => {
+        const sidebar = document.querySelector('.sa-sidebar')
+        const handle = sidebar?.querySelector('.sa-resize-handle')
+        if (!sidebar || !handle) return null
+        const h = handle.getBoundingClientRect()
+        const s = sidebar.getBoundingClientRect()
+        const label = sidebar.querySelector('.sa-media-item .sa-nav-label')
+        return { x: h.left + h.width / 2, y: h.top + h.height / 2, width: s.width, labelWidth: label?.clientWidth || 0 }
+      })()`)
+      assert.ok(start, `${label}: sidebar resize handle missing`)
+      const endX = start.x + delta
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 })
+      await delay(30)
+      const steps = 4
+      for (let i = 1; i <= steps; i++) {
+        await send('Input.dispatchMouseEvent', {
+          type: 'mouseMoved',
+          x: start.x + (endX - start.x) * i / steps,
+          y: start.y,
+          buttons: 1,
+        })
+        await delay(18)
+      }
+      const dragging = await evaluate(`(() => {
+        const sidebar = document.querySelector('.sa-sidebar')
+        const rootStyle = getComputedStyle(document.documentElement)
+        const sidebarStyle = sidebar ? getComputedStyle(sidebar) : null
+        return {
+          classOn: document.documentElement.classList.contains('sa-sidebar-resizing'),
+          userSelect: rootStyle.userSelect || rootStyle.webkitUserSelect || '',
+          width: sidebar?.getBoundingClientRect().width || 0,
+          transitionDuration: sidebarStyle?.transitionDuration || '',
+          isResizing: Boolean(sidebar?.classList.contains('is-resizing')),
+        }
+      })()`)
+      assert.equal(dragging.classOn, true, `${label}: drag did not disable text selection`)
+      assert.equal(dragging.isResizing, true, `${label}: drag state class missing`)
+      assert.ok(dragging.userSelect.includes('none'), `${label}: user-select not disabled while dragging (${dragging.userSelect})`)
+      assert.ok(Math.abs(dragging.width - start.width) > 0.5, `${label}: sidebar width did not update during drag`)
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: endX, y: start.y, button: 'left', buttons: 0, clickCount: 1 })
+      await delay(220)
+      const after = await evaluate(`(() => {
+        const sidebar = document.querySelector('.sa-sidebar')
+        const body = document.querySelector('.sa-body')
+        const s = sidebar.getBoundingClientRect()
+        const b = body.getBoundingClientRect()
+        const label = sidebar.querySelector('.sa-media-item .sa-nav-label')
+        return {
+          width: s.width,
+          right: s.right,
+          bodyLeft: b.left,
+          labelWidth: label?.clientWidth || 0,
+          classOn: document.documentElement.classList.contains('sa-sidebar-resizing'),
+          isResizing: sidebar.classList.contains('is-resizing'),
+          stored: localStorage.getItem('pastel-comic-sidebar-width'),
+        }
+      })()`)
+      assert.equal(after.classOn, false, `${label}: resizing class leaked after release`)
+      assert.equal(after.isResizing, false, `${label}: resizing state leaked after release`)
+      assert.ok(Math.abs(after.bodyLeft - after.right) <= 1, `${label}: main content misaligned after resize (${after.bodyLeft} vs ${after.right})`)
+      assert.equal(after.stored, String(Math.round(after.width)), `${label}: sidebar width not persisted (${after.stored} vs ${after.width})`)
+      return { ...after, labelWidthBefore: start.labelWidth }
+    }
+
     const overflowAudit = async (label) => {
       const report = await evaluate(`(() => {
         const doc = document.documentElement
@@ -390,6 +533,8 @@ async function main() {
         }
       })()`)
       assert.equal(report.missing, false, `${label}: missing mobile nav/main`)
+      const resizeHandles = await evaluate(`document.querySelectorAll('.sa-resize-handle').length`)
+      assert.equal(resizeHandles, 0, `${label}: desktop resize handle leaked into mobile layout`)
       assert.ok(report.items.length === 5, `${label}: expected 5 tabs, got ${report.items.length}`)
       for (const item of report.items) {
         assert.ok(item.w >= 44 && item.h >= 44, `${label}: tab ${item.label} touch area ${item.w}x${item.h}`)
@@ -427,7 +572,40 @@ async function main() {
         const u = user ? user.getBoundingClientRect() : null
         const mediaItems = document.querySelectorAll('.sa-sidebar .sa-media-item').length
         const subtitle = document.querySelector('.sa-sidebar .sa-logo-text small')?.textContent.trim() || ''
-        return { missing: false, sidebarWidth: s.width, topbarHeight: t.height, mediaItems, subtitle, innerHeight, sidebarTop: s.top, sidebarBottom: s.bottom, userBottom: u ? u.bottom : null }
+        const handle = sidebar.querySelector('.sa-resize-handle')
+        const hs = handle ? handle.getBoundingClientRect() : null
+        const hcs = handle ? getComputedStyle(handle) : null
+        const mediaRows = [...sidebar.querySelectorAll('.sa-media-item')].map(el => {
+          const label = el.querySelector('.sa-nav-label')?.getBoundingClientRect()
+          const icon = el.querySelector('.sa-nav-icon')?.getBoundingClientRect()
+          const count = el.querySelector('.sa-nav-count')?.getBoundingClientRect()
+          return {
+            title: el.getAttribute('title') || '',
+            text: (el.querySelector('.sa-nav-label')?.textContent || '').trim(),
+            labelWidth: label?.width || 0,
+            iconWidth: icon?.width || 0,
+            countWidth: count?.width || 0,
+          }
+        })
+        return {
+          missing: false,
+          sidebarWidth: s.width,
+          topbarHeight: t.height,
+          mediaItems,
+          subtitle,
+          innerHeight,
+          sidebarTop: s.top,
+          sidebarBottom: s.bottom,
+          userBottom: u ? u.bottom : null,
+          handle: handle && hs ? {
+            role: handle.getAttribute('role'),
+            orientation: handle.getAttribute('aria-orientation'),
+            cursor: hcs.cursor,
+            width: hs.width,
+            height: hs.height,
+          } : null,
+          mediaRows,
+        }
       })()`)
       assert.equal(report.missing, false, `${label}: desktop layout regions missing`)
       assert.ok(Math.abs(report.sidebarWidth - 200) <= 1, `${label}: sidebar width ${report.sidebarWidth}`)
@@ -436,6 +614,19 @@ async function main() {
       assert.equal(report.subtitle, 'Pastel Comic', `${label}: sidebar brand subtitle changed (${report.subtitle})`)
       assert.ok(report.sidebarTop >= -1 && report.sidebarBottom <= report.innerHeight + 1, `${label}: sidebar overflows viewport (${report.sidebarTop}..${report.sidebarBottom} vs ${report.innerHeight})`)
       assert.ok(report.userBottom !== null && report.userBottom <= report.innerHeight - 8, `${label}: sidebar user card clipped (${report.userBottom} vs ${report.innerHeight})`)
+      assert.ok(report.handle, `${label}: sidebar resize handle missing`)
+      assert.equal(report.handle.role, 'separator', `${label}: resize handle role ${report.handle.role}`)
+      assert.equal(report.handle.orientation, 'vertical', `${label}: resize handle orientation ${report.handle.orientation}`)
+      assert.equal(report.handle.cursor, 'col-resize', `${label}: resize handle cursor ${report.handle.cursor}`)
+      assert.ok(report.handle.width >= 4 && report.handle.width <= 12 && report.handle.height > 100, `${label}: resize handle size ${report.handle.width}x${report.handle.height}`)
+      for (const row of report.mediaRows) {
+        assert.ok(row.title && row.title === row.text, `${label}: dynamic media title missing/mismatch (${row.title} vs ${row.text})`)
+        assert.ok(row.labelWidth > 20, `${label}: dynamic media label squeezed (${row.labelWidth})`)
+        assert.ok(row.iconWidth >= 18, `${label}: dynamic media icon squeezed (${row.iconWidth})`)
+        assert.ok(row.countWidth > 0, `${label}: dynamic media count badge squeezed (${row.countWidth})`)
+      }
+      const longMedia = report.mediaRows.find(row => row.title.length > 8)
+      assert.ok(longMedia, `${label}: expected long dynamic media name fixture`)
     }
 
     const homeAudit = async (label, width) => {
@@ -683,6 +874,7 @@ async function main() {
       })`)
       for (const ratio of coverRatios) assert.ok(ratio >= 0.62 && ratio <= 1.05, `${label}: cover ratio ${ratio}`)
       if (mobile) await mobileNavAudit(label + ' home')
+      await spaHistoryAudit(label + ' home', mobile)
       // 截图前重置窗口与所有滚动容器，确保首屏包含顶部 Header 与 Hero Banner
       await evaluate(`(() => {
         window.scrollTo(0, 0)
@@ -707,6 +899,21 @@ async function main() {
       assert.ok(mediaCards === 3, `${label}: expected 3 media cards, got ${mediaCards}`)
       const coverRatio = await evaluate(`(() => { const el = document.querySelector('.ta-media-cover'); if (!el) return 0; const r = el.getBoundingClientRect(); return r.height ? r.width / r.height : 0 })()`)
       if (width >= 768) assert.ok(coverRatio > 1, `${label}: media cover missing or invalid ratio ${coverRatio}`)
+      if (!mobile && width === 1440 && height === 900 && themeMode === 'light') {
+        await eventually(() => evaluate(`Boolean(document.querySelector('.sa-sidebar .sa-media-item'))`), `${label}: sidebar media item not ready`)
+        await evaluate(`document.querySelector('.sa-sidebar .sa-media-item')?.click()`)
+        await eventually(() => evaluate(`location.pathname === '/media/1' && document.querySelectorAll('.t-manga-card, .ta-manga-card').length > 0`), `${label}: media -> manga list SPA navigation failed`)
+        await delay(180)
+        await routeContentAudit(label + ' manga-list')
+        await evaluate(`document.querySelector('.ta-manga-card, .t-manga-card')?.click()`)
+        await eventually(() => evaluate(`location.pathname === '/manga/1'`), `${label}: manga list -> detail SPA navigation failed`)
+        await delay(220)
+        await routeContentAudit(label + ' manga-detail')
+        await goHistory(-1, label + ' detail goBack 1')
+        await goHistory(-1, label + ' detail goBack 2')
+        await goHistory(+1, label + ' detail goForward 1')
+        await goHistory(+1, label + ' detail goForward 2')
+      }
       if (mobile) await mobileNavAudit(label + ' media')
       if (width === 1440 && height === 900 && themeMode === 'light') await captureScreenshot('desktop-1440-media-light.png')
 
@@ -741,9 +948,54 @@ async function main() {
         await overflowAudit(label + ' mine sheet')
         await evaluate(`document.querySelector('.sa-mine-actions .pa-btn--ghost')?.click()`)
       } else if (width === 1440) {
+        if (height === 900 && themeMode === 'light') {
+          const initial = await evaluate(`(() => {
+            const sidebar = document.querySelector('.sa-sidebar')
+            const label = sidebar?.querySelector('.sa-media-item .sa-nav-label')
+            return { width: sidebar?.getBoundingClientRect().width || 0, labelWidth: label?.clientWidth || 0 }
+          })()`)
+          assert.ok(Math.abs(initial.width - 200) <= 1, `${label}: initial sidebar width ${initial.width}`)
+          const widened = await dragSidebarHandle(140, label + ' resize widen')
+          assert.ok(widened.width >= initial.width + 130 && widened.width <= initial.width + 150, `${label}: sidebar drag width ${widened.width}`)
+          assert.ok(widened.labelWidth > initial.labelWidth + 80, `${label}: long media name width did not grow (${initial.labelWidth} -> ${widened.labelWidth})`)
+          const maxWidth = Math.min(420, Math.floor(width * 0.45))
+          const maxed = await dragSidebarHandle(800, label + ' resize max')
+          assert.ok(Math.abs(maxed.width - maxWidth) <= 1, `${label}: sidebar max width ${maxed.width} != ${maxWidth}`)
+          const minned = await dragSidebarHandle(-900, label + ' resize min')
+          assert.ok(Math.abs(minned.width - 200) <= 1, `${label}: sidebar min width ${minned.width}`)
+          const persisted = await dragSidebarHandle(120, label + ' resize persist')
+          assert.ok(Math.abs(persisted.width - 320) <= 2, `${label}: persisted sidebar width ${persisted.width}`)
+          assert.equal(persisted.stored, String(Math.round(persisted.width)), `${label}: persisted localStorage ${persisted.stored}`)
+          await send('Page.reload')
+          await eventually(() => evaluate(`(() => {
+            const host = document.querySelector('.sa-main-inner')
+            const sidebar = document.querySelector('.sa-sidebar')
+            return Boolean(host && sidebar && host.innerHTML.length > 100 && sidebar.getBoundingClientRect().width > 100)
+          })()`), `${label}: reload after sidebar resize failed`, 240)
+          await delay(350)
+          const restored = await evaluate(`(() => {
+            const sidebar = document.querySelector('.sa-sidebar')
+            const body = document.querySelector('.sa-body')
+            const s = sidebar.getBoundingClientRect()
+            const b = body.getBoundingClientRect()
+            return { width: s.width, right: s.right, bodyLeft: b.left, stored: localStorage.getItem('pastel-comic-sidebar-width') }
+          })()`)
+          assert.ok(Math.abs(restored.width - persisted.width) <= 1, `${label}: sidebar width not restored after refresh (${restored.width} vs ${persisted.width})`)
+          assert.equal(restored.stored, String(Math.round(persisted.width)), `${label}: sidebar localStorage lost after refresh`)
+          assert.ok(Math.abs(restored.bodyLeft - restored.right) <= 1, `${label}: layout misaligned after refresh`)
+          await overflowAudit(label + ' resized sidebar')
+          await evaluate(`document.querySelector('.sa-resize-handle')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`)
+          await eventually(() => evaluate(`Math.abs((document.querySelector('.sa-sidebar')?.getBoundingClientRect().width || 0) - 200) <= 1`), `${label}: double click did not reset sidebar width`)
+          await delay(240)
+          const reset = await evaluate(`({ width: document.querySelector('.sa-sidebar')?.getBoundingClientRect().width || 0, stored: localStorage.getItem('pastel-comic-sidebar-width') })`)
+          assert.ok(Math.abs(reset.width - 200) <= 1, `${label}: sidebar reset width ${reset.width}`)
+          assert.equal(reset.stored, '200', `${label}: sidebar reset not persisted (${reset.stored})`)
+        }
         // 折叠侧边栏检查 Tooltip(原生 title) 与宽度
         await evaluate(`document.querySelector('.sa-collapse-btn')?.click()`)
         await eventually(() => evaluate(`document.querySelector('.sa-sidebar')?.getBoundingClientRect().width <= 80`), `${label}: sidebar did not collapse`)
+        const collapsedHandle = await evaluate(`Boolean(document.querySelector('.sa-sidebar .sa-resize-handle'))`)
+        assert.equal(collapsedHandle, false, `${label}: resize handle should be hidden when collapsed`)
         const tooltip = await evaluate(`Boolean(document.querySelector('.sa-sidebar .sa-nav-item')?.getAttribute('title'))`)
         assert.equal(tooltip, true, `${label}: collapsed sidebar missing tooltips`)
         await evaluate(`document.querySelector('.sa-collapse-btn')?.click()`)

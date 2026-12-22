@@ -2,20 +2,59 @@ import { defineAsyncComponent, type Component } from 'vue'
 import type { ThemeKey } from './store'
 import { config } from '@/store'
 
+type AsyncLoader = () => Promise<Component>
+
+const asyncComponentCache = new Map<AsyncLoader, Component>()
+const CHUNK_RELOAD_KEY = 'pastel-comic-chunk-reload'
+
+function recoverFromChunkError(error: unknown) {
+  if (typeof window === 'undefined') return
+  const message = error instanceof Error ? error.message : String(error || '')
+  if (!/dynamically imported module|Importing a module script failed|Loading chunk|Failed to fetch/i.test(message)) return
+  try {
+    const last = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0)
+    if (Date.now() - last < 8000) return
+    window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+  } catch {
+    /* sessionStorage 不可用时仍尝试一次刷新 */
+  }
+  window.location.reload()
+}
+
+function asyncComponent(loader: AsyncLoader): Component {
+  const cached = asyncComponentCache.get(loader)
+  if (cached) return cached
+  const component = defineAsyncComponent({
+    loader,
+    delay: 0,
+    timeout: 30000,
+    onError(error, retry, fail, attempts) {
+      if (attempts <= 2) {
+        window.setTimeout(retry, 160 * attempts)
+        return
+      }
+      fail()
+      recoverFromChunkError(error)
+    },
+  })
+  asyncComponentCache.set(loader, component)
+  return component
+}
+
 // ---------- Layouts ----------
-const layouts: Record<ThemeKey, () => Promise<Component>> = {
+const layouts: Record<ThemeKey, AsyncLoader> = {
   A: () => import('./theme-a/layout/index.vue'),
   B: () => import('./theme-b/layout/index.vue'),
   D: () => import('./theme-d/layout/index.vue'),
 }
 
-const mobileLayouts: Record<ThemeKey, () => Promise<Component>> = {
+const mobileLayouts: Record<ThemeKey, AsyncLoader> = {
   A: () => import('./theme-a/layout/mobile.vue'),
   B: () => import('./theme-b/layout/mobile.vue'),
   D: () => import('./theme-d/layout/mobile.vue'),
 }
 
-const readerLayouts: Record<ThemeKey, () => Promise<Component>> = {
+const readerLayouts: Record<ThemeKey, AsyncLoader> = {
   A: () => import('./theme-a/reader/layout.vue'),
   B: () => import('./theme-b/reader/layout.vue'),
   D: () => import('./theme-d/reader/layout.vue'),
@@ -62,7 +101,7 @@ const sharedPages = {
 }
 
 // ---------- 各主题特有页面 ----------
-const themePages: Record<ThemeKey, Record<string, () => Promise<Component>>> = {
+const themePages: Record<ThemeKey, Record<string, AsyncLoader>> = {
   A: {
     home: () => import('./theme-a/pages/home.vue'),
     'media-list': () => import('./theme-a/pages/media-list.vue'),
@@ -93,14 +132,14 @@ const themePages: Record<ThemeKey, Record<string, () => Promise<Component>>> = {
 }
 
 // 合并 特有 + 共享
-const pages: Record<ThemeKey, Record<string, () => Promise<Component>>> = {
+const pages: Record<ThemeKey, Record<string, AsyncLoader>> = {
   A: { ...themePages.A, ...sharedPages },
   B: { ...themePages.B, ...sharedPages },
   D: { ...themePages.D, ...sharedPages },
 }
 
 // ---------- Reader modes ----------
-const readerModes: Record<ThemeKey, Record<string, () => Promise<Component>>> = {
+const readerModes: Record<ThemeKey, Record<string, AsyncLoader>> = {
   A: {
     single: () => import('./theme-a/reader/single.vue'),
     flow: () => import('./theme-a/reader/flow.vue'),
@@ -121,26 +160,26 @@ const readerModes: Record<ThemeKey, Record<string, () => Promise<Component>>> = 
 // ---------- 对外 API ----------
 export function resolveLayout(theme: ThemeKey): Component {
   const loader = config.isMobile ? mobileLayouts[theme] : layouts[theme]
-  return defineAsyncComponent(loader)
+  return asyncComponent(loader || layouts.A)
 }
 
 export function resolveReaderLayout(theme: ThemeKey): Component {
-  return defineAsyncComponent(readerLayouts[theme])
+  return asyncComponent(readerLayouts[theme] || readerLayouts.A)
 }
 
 export function resolvePage(theme: ThemeKey, page: string): Component {
   const loader = pages[theme]?.[page]
   if (!loader) {
     console.warn(`[Theme] Page "${page}" not found for theme "${theme}"`)
-    return defineAsyncComponent(pages['A']['home'])
+    return asyncComponent(pages['A']['home'])
   }
-  return defineAsyncComponent(loader)
+  return asyncComponent(loader)
 }
 
 export function resolveReader(theme: ThemeKey, mode: string): Component {
   const loader = readerModes[theme]?.[mode]
   if (!loader) {
-    return defineAsyncComponent(readerModes[theme]['single'] || readerModes['A']['single'])
+    return asyncComponent(readerModes[theme]['single'] || readerModes['A']['single'])
   }
-  return defineAsyncComponent(loader)
+  return asyncComponent(loader)
 }

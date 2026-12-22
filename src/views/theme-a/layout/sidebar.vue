@@ -1,5 +1,5 @@
 <template>
-	<aside class="sa-sidebar" :class="{ 'is-collapsed': collapsed }">
+	<aside class="sa-sidebar" :class="{ 'is-collapsed': collapsed, 'is-resizing': isResizing }" :style="{ '--sa-sidebar-w': `${sidebarWidth}px` }">
 		<div class="sa-logo-wrap">
 			<div class="sa-logo" title="宇宙漫画" @click="void router.push('/')">
 				<img src="@/assets/brand-logo.png" alt="宇宙漫画" class="sa-logo-img" />
@@ -74,7 +74,7 @@
 						type="button"
 						class="sa-nav-item sa-media-item"
 						:class="{ active: currentMediaId === m.mediaId }"
-						:title="collapsed ? (m.mediaName || m.mediaId) : undefined"
+						:title="m.mediaName || String(m.mediaId)"
 						@click="goMedia(m.mediaId)"
 					>
 						<span class="sa-nav-icon"><PastelIcon name="folder" :size="17" /></span>
@@ -131,6 +131,21 @@
 				</button>
 			</div>
 		</div>
+		<div
+			v-if="!collapsed"
+			class="sa-resize-handle"
+			:class="{ 'is-dragging': isResizing }"
+			role="separator"
+			aria-orientation="vertical"
+			aria-label="调整侧边栏宽度"
+			:aria-valuemin="SIDEBAR_MIN"
+			:aria-valuemax="maxSidebarWidth"
+			:aria-valuenow="Math.round(sidebarWidth)"
+			tabindex="0"
+			@pointerdown="startResize"
+			@dblclick="resetSidebarWidth"
+			@keydown="onResizeKeydown"
+		/>
 	</aside>
 </template>
 
@@ -152,6 +167,125 @@ const router = useRouter()
 const route = useRoute()
 const listState = useThemeListStateStore()
 const { isDarkMode, toggleDarkMode } = useColorTheme()
+
+const SIDEBAR_WIDTH_KEY = 'pastel-comic-sidebar-width'
+const SIDEBAR_DEFAULT = 200
+const SIDEBAR_MIN = 200
+const SIDEBAR_MAX = 420
+const SIDEBAR_MAX_RATIO = 0.45
+const SIDEBAR_DESKTOP_MIN_WIDTH = 768
+
+const viewportWidth = ref(typeof window === 'undefined' ? 1440 : window.innerWidth)
+const maxSidebarWidth = computed(() => Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(viewportWidth.value * SIDEBAR_MAX_RATIO))))
+
+function clampSidebarWidth(value: number) {
+	if (!Number.isFinite(value)) return SIDEBAR_DEFAULT
+	return Math.min(maxSidebarWidth.value, Math.max(SIDEBAR_MIN, Math.round(value)))
+}
+
+function readStoredSidebarWidth() {
+	if (typeof window === 'undefined') return SIDEBAR_DEFAULT
+	try {
+		const raw = window.localStorage.getItem(SIDEBAR_WIDTH_KEY)
+		if (raw === null) return SIDEBAR_DEFAULT
+		return clampSidebarWidth(Number(raw))
+	} catch {
+		return SIDEBAR_DEFAULT
+	}
+}
+
+const sidebarWidth = ref(readStoredSidebarWidth())
+const isResizing = ref(false)
+let resizeStartX = 0
+let resizeStartWidth = SIDEBAR_DEFAULT
+let resizePointerId: number | null = null
+
+function applySidebarWidth(value: number) {
+	sidebarWidth.value = clampSidebarWidth(value)
+}
+
+function persistSidebarWidth() {
+	try {
+		window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(Math.round(sidebarWidth.value)))
+	} catch {
+		/* ignore */
+	}
+}
+
+function startResize(event: PointerEvent) {
+	if (collapsed.value || window.innerWidth < SIDEBAR_DESKTOP_MIN_WIDTH || event.button !== 0) return
+	if (isResizing.value) stopResize()
+	resizeStartX = event.clientX
+	resizeStartWidth = sidebarWidth.value
+	resizePointerId = event.pointerId
+	isResizing.value = true
+	try {
+		(event.currentTarget as HTMLElement | null)?.setPointerCapture(event.pointerId)
+	} catch {
+		/* 某些环境不支持 pointer capture */
+	}
+	document.documentElement.classList.add('sa-sidebar-resizing')
+	window.addEventListener('pointermove', onResizeMove, { passive: false })
+	window.addEventListener('pointerup', stopResize)
+	window.addEventListener('pointercancel', stopResize)
+	window.addEventListener('blur', stopResize)
+}
+
+function onResizeMove(event: PointerEvent) {
+	if (!isResizing.value) return
+	event.preventDefault()
+	applySidebarWidth(resizeStartWidth + event.clientX - resizeStartX)
+}
+
+function stopResize() {
+	if (!isResizing.value) return
+	isResizing.value = false
+	if (resizePointerId !== null) {
+		try {
+			document.querySelector('.sa-resize-handle')?.releasePointerCapture(resizePointerId)
+		} catch {
+			/* ignore */
+		}
+		resizePointerId = null
+	}
+	document.documentElement.classList.remove('sa-sidebar-resizing')
+	window.removeEventListener('pointermove', onResizeMove)
+	window.removeEventListener('pointerup', stopResize)
+	window.removeEventListener('pointercancel', stopResize)
+	window.removeEventListener('blur', stopResize)
+	persistSidebarWidth()
+}
+
+function resetSidebarWidth() {
+	if (collapsed.value) return
+	applySidebarWidth(SIDEBAR_DEFAULT)
+	persistSidebarWidth()
+}
+
+function onResizeKeydown(event: KeyboardEvent) {
+	if (collapsed.value) return
+	const step = event.shiftKey ? 32 : 16
+	if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+		event.preventDefault()
+		applySidebarWidth(sidebarWidth.value - step)
+		persistSidebarWidth()
+	} else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+		event.preventDefault()
+		applySidebarWidth(sidebarWidth.value + step)
+		persistSidebarWidth()
+	} else if (event.key === 'Home' || event.key === 'Enter') {
+		event.preventDefault()
+		resetSidebarWidth()
+	}
+}
+
+function handleWindowResize() {
+	viewportWidth.value = window.innerWidth
+	if (!collapsed.value && sidebarWidth.value > maxSidebarWidth.value) {
+		applySidebarWidth(maxSidebarWidth.value)
+		persistSidebarWidth()
+	}
+}
 
 const showUserDropdown = ref(false)
 const userWrapRef = ref<HTMLElement | null>(null)
@@ -258,6 +392,9 @@ async function loadMediaList() {
 
 let stopMediaOperation: (() => void) | undefined
 onMounted(async () => {
+	viewportWidth.value = window.innerWidth
+	if (!collapsed.value) applySidebarWidth(readStoredSidebarWidth())
+	window.addEventListener('resize', handleWindowResize)
 	try {
 		const saved = window.localStorage.getItem('smanga.sidebar.collapsed')
 		if (saved !== null) {
@@ -275,6 +412,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
 	window.removeEventListener('click', onGlobalClick)
+	window.removeEventListener('resize', handleWindowResize)
+	if (isResizing.value) stopResize()
 	stopMediaOperation?.()
 })
 
@@ -288,8 +427,9 @@ function goMedia(mediaId: number) {
 .sa-sidebar {
 	position: relative;
 	flex: 0 0 auto;
-	width: 200px;
-	min-width: 200px;
+	width: var(--sa-sidebar-w, 200px);
+	min-width: var(--sa-sidebar-w, 200px);
+	max-width: min(420px, 45vw);
 	height: 100%;
 	max-height: 100%;
 	min-height: 0;
@@ -301,16 +441,62 @@ function goMedia(mediaId: number) {
 	-webkit-backdrop-filter: blur(20px) saturate(160%);
 	border-right: 1px solid rgba(255, 255, 255, 0.48);
 	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 8px 0 28px rgba(88, 96, 156, 0.06);
-	transition: width 200ms ease, min-width 200ms ease;
+	transition: width 200ms ease, min-width 200ms ease, max-width 200ms ease;
 	padding: 16px 12px max(12px, env(safe-area-inset-bottom, 0px));
 	padding-left: max(12px, env(safe-area-inset-left, 0px));
 	overflow: hidden;
 }
 
+.sa-sidebar.is-resizing {
+	transition: none !important;
+}
+
 .sa-sidebar.is-collapsed {
 	width: 74px;
 	min-width: 74px;
+	max-width: 74px;
 	padding-inline: 10px;
+}
+
+.sa-resize-handle {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	width: 10px;
+	z-index: 6;
+	cursor: col-resize;
+	touch-action: none;
+	background: transparent;
+	outline: none;
+}
+.sa-resize-handle::before {
+	content: '';
+	position: absolute;
+	top: 14px;
+	bottom: 14px;
+	right: 1px;
+	width: 2px;
+	border-radius: 999px;
+	background: linear-gradient(180deg, rgba(102, 137, 245, 0), rgba(102, 137, 245, 0.55) 18%, rgba(167, 139, 250, 0.55) 82%, rgba(167, 139, 250, 0));
+	opacity: 0;
+	transition: opacity 160ms ease, box-shadow 160ms ease;
+}
+.sa-resize-handle:hover,
+.sa-resize-handle:focus-visible,
+.sa-resize-handle.is-dragging {
+	background: linear-gradient(90deg, transparent, rgba(130, 154, 255, 0.08));
+}
+.sa-resize-handle:hover::before,
+.sa-resize-handle:focus-visible::before,
+.sa-resize-handle.is-dragging::before {
+	opacity: 1;
+	background: linear-gradient(180deg, rgba(102, 137, 245, 0), #6689F5 18%, #A78BFA 82%, rgba(167, 139, 250, 0));
+	box-shadow: 0 0 10px rgba(130, 154, 255, 0.55);
+}
+.sa-sidebar.is-collapsed .sa-resize-handle { display: none; }
+@media (max-width: 767px) {
+	.sa-resize-handle { display: none; }
 }
 
 .sa-logo-wrap {
@@ -513,12 +699,27 @@ function goMedia(mediaId: number) {
 
 .sa-nav-count {
 	flex: none;
+	white-space: nowrap;
 	margin-left: auto;
 	padding: 1px 7px;
 	font-size: 10.5px;
 	color: var(--pastel-text-3, #A0A4B8);
 	background: color-mix(in srgb, var(--pastel-text-3, #A0A4B8) 12%, transparent);
 	border-radius: 999px;
+}
+
+.sa-media-item {
+	min-width: 0;
+}
+.sa-media-item .sa-nav-icon {
+	flex: 0 0 auto;
+}
+.sa-media-item .sa-nav-label {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+.sa-media-item .sa-nav-count {
+	flex: 0 0 auto;
 }
 
 .sa-media-item .sa-nav-icon { color: var(--pastel-secondary, #A78BFA); }

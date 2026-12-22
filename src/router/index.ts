@@ -129,13 +129,30 @@ const router = createRouter({
 	routes,
 });
 
+const ROUTE_RELOAD_KEY = 'pastel-comic-route-reload'
+
+router.onError((error) => {
+	const message = error instanceof Error ? error.message : String(error || '')
+	if (!/dynamically imported module|Importing a module script failed|Loading chunk|Failed to fetch/i.test(message)) return
+	try {
+		const last = Number(window.sessionStorage.getItem(ROUTE_RELOAD_KEY) || 0)
+		if (Date.now() - last < 8000) return
+		window.sessionStorage.setItem(ROUTE_RELOAD_KEY, String(Date.now()))
+	} catch {
+		/* sessionStorage 不可用时仍尝试一次刷新 */
+	}
+	window.location.reload()
+})
+
 router.beforeEach(async (to) => {
 	start();
 
 	// 首次导航时检查部署状态
 	if (deployChecked === null) {
+		const controller = new AbortController()
+		const timeout = window.setTimeout(() => controller.abort(), 5000)
 		try {
-			const res = await fetch(`${url}/deploy/status`)
+			const res = await fetch(`${url}/deploy/status`, { signal: controller.signal })
 			const json = await res.json()
 			// 严格校验：只有 code=200 且 data.sql 存在才可信
 			// data.sql.deploy 为原始值（0=未部署, 1=已部署）
@@ -146,9 +163,11 @@ router.beforeEach(async (to) => {
 				if (to.name !== '404') return { name: '404' }
 			}
 		} catch {
-			// 网络不可达
+			// 网络不可达或超时
 			close()
 			if (to.name !== '404') return { name: '404' }
+		} finally {
+			window.clearTimeout(timeout)
 		}
 	}
 
