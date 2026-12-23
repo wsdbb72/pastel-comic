@@ -1534,6 +1534,7 @@ async function main() {
       assert.ok(mediaCards === 3, `${label}: expected 3 media cards, got ${mediaCards}`)
       const coverRatio = await evaluate(`(() => { const el = document.querySelector('.ta-media-cover'); if (!el) return 0; const r = el.getBoundingClientRect(); return r.height ? r.width / r.height : 0 })()`)
       if (width >= 768) assert.ok(coverRatio > 1, `${label}: media cover missing or invalid ratio ${coverRatio}`)
+      if (width === 1440 && height === 900 && themeMode === 'light') await captureScreenshot('desktop-1440-media-light.png')
       if (!mobile && width === 1440 && height === 900 && themeMode === 'light') {
         await eventually(() => evaluate(`Boolean(document.querySelector('.sa-sidebar .sa-media-item'))`), `${label}: sidebar media item not ready`)
         await evaluate(`document.querySelector('.sa-sidebar .sa-media-item')?.click()`)
@@ -1544,13 +1545,13 @@ async function main() {
         await eventually(() => evaluate(`location.pathname === '/manga/1'`), `${label}: manga list -> detail SPA navigation failed`)
         await delay(220)
         await routeContentAudit(label + ' manga-detail')
+        await captureScreenshot('desktop-1440-manga-detail-light.png')
         await goHistory(-1, label + ' detail goBack 1')
         await goHistory(-1, label + ' detail goBack 2')
         await goHistory(+1, label + ' detail goForward 1')
         await goHistory(+1, label + ' detail goForward 2')
       }
       if (mobile) await mobileNavAudit(label + ' media')
-      if (width === 1440 && height === 900 && themeMode === 'light') await captureScreenshot('desktop-1440-media-light.png')
 
       await navigate('/search?q=' + encodeURIComponent('星之轨迹'), mobile ? '.style-a-mobile .search-page' : '.style-a .search-page')
       await overflowAudit(label + ' search')
@@ -1858,10 +1859,10 @@ async function main() {
 
     // Service Worker 缓存版本与入口刷新策略
     const swSource = await readFile(join(DIST, 'sw.js'), 'utf8')
-    assert.ok(swSource.includes("CACHE_VERSION = 'v3'"), 'service worker cache version not bumped to v3')
+    assert.ok(swSource.includes("CACHE_VERSION = 'v4'"), 'service worker cache version not bumped to v4')
     assert.ok(swSource.includes("cache: 'no-store'"), 'service worker navigation fetch not bypassing HTTP cache')
     results.push('service worker cache refresh: PASS')
-    console.log('✓ service worker cache refresh (v3 + no-store navigation)')
+    console.log('✓ service worker cache refresh (v4 + no-store navigation)')
   } finally {
     dbg?.close()
     if (browser?.pid && browser.exitCode === null) {

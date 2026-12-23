@@ -12,7 +12,7 @@
           <div class="tb-media-cover">
             <img v-if="getMediaCover(m)" :src="getMediaCover(m)" alt="" />
             <div v-else class="tb-media-placeholder">
-              <span class="tb-placeholder-icon">📁</span>
+              <span class="tb-placeholder-icon"><PastelIcon name="folder" :size="36" /></span>
             </div>
           </div>
           <div class="tb-media-body">
@@ -78,6 +78,7 @@
 </template>
 
 <script lang="ts" setup>
+import PastelIcon from '@/components/pastel-icon.vue'
 import BatchToolbar from '@/views/components/batch-toolbar.vue'
 import { refreshBatchPage, useBatchSelection } from '@/views/composables/use-batch-selection'
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
@@ -381,7 +382,10 @@ const mediaBatch = useBatchSelection()
 }
 
 .tb-placeholder-icon {
-  font-size: 4.2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: currentColor;
   opacity: 0.7;
 }
 

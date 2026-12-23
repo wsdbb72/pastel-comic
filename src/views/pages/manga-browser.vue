@@ -42,7 +42,7 @@
 						:file="media.mediaCover"
 						fit="cover"
 					>
-						<span v-if="!media.mediaCover" aria-hidden="true">📁</span>
+						<span v-if="!media.mediaCover" class="t-folder-browser__placeholder-icon" aria-hidden="true"><PastelIcon name="folder" :size="30" /></span>
 					</t-cover>
 					<span class="t-folder-browser__media-info">
 						<strong>{{ media.mediaName }}</strong>
@@ -70,7 +70,7 @@
 						:title="folder.name"
 						@click="enterFolder(folder.name)"
 					>
-						<span class="t-folder-browser__folder-icon" aria-hidden="true">📁</span>
+						<span class="t-folder-browser__folder-icon" aria-hidden="true"><PastelIcon name="folder" :size="20" /></span>
 						<span class="t-folder-browser__folder-name">{{ folder.name }}</span>
 						<span class="t-folder-browser__folder-count">{{ folder.count }}</span>
 						<span class="t-folder-browser__chevron" aria-hidden="true">›</span>
@@ -113,6 +113,7 @@
 
 <script lang="ts" setup>
 import BatchToolbar from '@/views/components/batch-toolbar.vue'
+import PastelIcon from '@/components/pastel-icon.vue'
 import { useBatchSelection } from '@/views/composables/use-batch-selection'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -507,7 +508,14 @@ const mediaBatch = useBatchSelection()
 	align-items: center;
 	justify-content: center;
 	border-radius: 0.8rem;
-	font-size: 2.4rem;
+	color: var(--browser-accent);
+}
+
+.t-folder-browser__placeholder-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	opacity: 0.86;
 }
 
 .t-folder-browser__media-info {

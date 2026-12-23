@@ -1,5 +1,8 @@
 <template>
 	<div ref="rootEl" :class="['t-cover', `t-cover--${variant}`]" :style="styleObj">
+		<span v-if="!src && !file && !coverId" class="t-cover__placeholder" aria-hidden="true">
+			<PastelIcon name="folder" :size="34" />
+		</span>
 		<slot />
 	</div>
 </template>
@@ -7,6 +10,7 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import imageApi from '@/api/image'
+import PastelIcon from '@/components/pastel-icon.vue'
 import { coverCompressionSignature } from '@/utils/cover-compression'
 
 const props = withDefaults(
@@ -165,5 +169,16 @@ const styleObj = computed<Record<string, string>>(() => {
 
 .t-cover--D {
 	background-color: var(--bg2);
+}
+
+.t-cover__placeholder {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: rgba(255, 255, 255, 0.82);
+	pointer-events: none;
+	text-shadow: 0 2px 10px rgba(52, 60, 120, 0.24);
 }
 </style>

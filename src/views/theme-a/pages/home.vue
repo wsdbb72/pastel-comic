@@ -2073,16 +2073,16 @@ onBeforeUnmount(() => {
 	max-width: 100%;
 	padding: 4px 9px;
 	border-radius: 999px;
-	border: 1px solid rgba(255, 255, 255, 0.46);
-	background: rgba(255, 255, 255, 0.22);
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36);
+	border: 1px solid rgba(255, 255, 255, 0.56);
+	background: rgba(30, 40, 104, 0.30);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30);
 	backdrop-filter: blur(10px) saturate(145%);
 	-webkit-backdrop-filter: blur(10px) saturate(145%);
 	color: #fff;
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 650;
 	line-height: 1.2;
-	text-shadow: 0 1px 6px rgba(24, 34, 96, 0.32);
+	text-shadow: 0 1px 4px rgba(16, 24, 72, 0.62);
 }
 .pa-hero-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pa-hero-chip :deep(.pastel-icon) { flex-shrink: 0; color: #e6ebff; }
@@ -2162,6 +2162,7 @@ onBeforeUnmount(() => {
 	background: transparent;
 	cursor: pointer;
 	border-radius: 14px;
+	transform: translateY(-50%);
 	animation: pa-hero-float 5.6s ease-in-out infinite;
 }
 @keyframes pa-hero-float {
@@ -2196,7 +2197,7 @@ onBeforeUnmount(() => {
 	height: 100%;
 	border-radius: 0;
 	background-size: cover !important;
-	background-position: top center !important;
+	background-position: center !important;
 }
 .pa-hero-cover-img {
 	position: absolute;
@@ -2206,7 +2207,7 @@ onBeforeUnmount(() => {
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
-	object-position: top center;
+	object-position: center;
 	pointer-events: none;
 }
 
@@ -2363,7 +2364,7 @@ onBeforeUnmount(() => {
 	height: 100%;
 	border-radius: 8px;
 	background-size: cover !important;
-	background-position: top center !important;
+	background-position: center !important;
 }
 .pa-today-info {
 	flex: 1;

@@ -7,7 +7,7 @@
         <div class="tb-media-cover">
           <img v-if="getMediaCover(m)" :src="getMediaCover(m)" alt="" />
           <div v-else class="tb-media-placeholder">
-            <span class="tb-placeholder-icon">📁</span>
+            <span class="tb-placeholder-icon"><PastelIcon name="folder" :size="36" /></span>
           </div>
         </div>
         <div class="tb-media-body">
@@ -22,6 +22,7 @@
 
 <script lang="ts" setup>
 import BatchToolbar from '@/views/components/batch-toolbar.vue'
+import PastelIcon from '@/components/pastel-icon.vue'
 import { useBatchSelection } from '@/views/composables/use-batch-selection'
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
@@ -80,7 +81,7 @@ h1 { font-size: 2rem; font-weight: 700; margin: 0 0 2rem; color: #1f2937; }
 .tb-media-cover img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.3s ease; }
 .tb-media-card:hover .tb-media-cover img { transform: scale(1.05); }
 .tb-media-placeholder { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, rgba(255,255,255,0.05), rgba(255,255,255,0.1)); }
-.tb-placeholder-icon { font-size: 3.6rem; opacity: 0.6; }
+.tb-placeholder-icon { display: inline-flex; align-items: center; justify-content: center; color: currentColor; opacity: 0.6; }
 .tb-media-body { padding: 1.4rem 1.6rem; }
 .tb-media-name { font-size: 1.5rem; font-weight: 600; color: #1f2937; line-height: 1.35; max-height: calc(1.5rem * 1.35 * 2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-overflow: ellipsis; word-break: break-word; overflow-wrap: anywhere; }
 .tb-media-count { font-size: 1.2rem; color: rgba(255,255,255,0.5); margin-top: 0.4rem; }

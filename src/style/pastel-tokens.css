@@ -1071,7 +1071,7 @@ html.is-pwa-standalone {
 }
 
 /* 漫画详情页：信息面板与移动端固定阅读操作栏（Theme-A 液态玻璃） */
-.style-a .theme-legacy-manga-info :is(.meta-info, .action-panel, .technical-info, .chapter-card, .character-item) {
+.style-a .theme-legacy-manga-info :is(.meta-info, .action-panel, .chapter-card, .character-item) {
   background: var(--pastel-panel-bg, rgba(255, 255, 255, 0.68)) !important;
   border: 1px solid var(--pastel-panel-border, rgba(255, 255, 255, 0.62)) !important;
   border-radius: 20px !important;
@@ -1103,8 +1103,8 @@ html.is-pwa-standalone {
   border-radius: 14px !important;
   box-shadow: 0 8px 20px rgba(102, 137, 245, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42) !important;
 }
-.sa-dark .style-a .theme-legacy-manga-info :is(.meta-info, .action-panel, .technical-info, .chapter-card, .character-item),
-.sa-dark .theme-legacy-manga-info :is(.meta-info, .action-panel, .technical-info, .chapter-card, .character-item) {
+.sa-dark .style-a .theme-legacy-manga-info :is(.meta-info, .action-panel, .chapter-card, .character-item),
+.sa-dark .theme-legacy-manga-info :is(.meta-info, .action-panel, .chapter-card, .character-item) {
   background: var(--pastel-panel-bg, rgba(27, 30, 54, 0.58)) !important;
   border: 1px solid var(--pastel-panel-border, rgba(255, 255, 255, 0.12)) !important;
   box-shadow: var(--pastel-panel-shadow, 0 16px 40px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.10)) !important;

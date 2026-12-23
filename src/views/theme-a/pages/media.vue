@@ -12,7 +12,7 @@
           <div class="ta-media-cover">
             <img v-if="getMediaCover(m)" :src="getMediaCover(m)" alt="" loading="lazy" decoding="async" />
             <div v-else class="ta-media-placeholder">
-              <span class="ta-placeholder-icon">📁</span>
+              <span class="ta-placeholder-icon"><PastelIcon name="folder" :size="38" /></span>
             </div>
           </div>
           <div class="ta-media-body">
@@ -57,7 +57,7 @@
         <div v-for="m in mangaList" v-batch-item="batch.item('manga', m)" :key="m.mangaId" class="ta-manga-card" @click="goChapters(m)" ref="mangaImageBox">
           <div class="ta-manga-cover">
             <img v-if="m.mangaCover" :src="getMangaCover(m)" alt="" loading="lazy" decoding="async" />
-            <div v-else class="ta-cover-placeholder">📚</div>
+            <div v-else class="ta-cover-placeholder"><PastelIcon name="book-open" :size="40" /></div>
           </div>
           <div class="ta-manga-name">{{ m.mangaName }}</div>
           <div class="ta-manga-meta">{{ m.chapterCount || 0 }} 章节</div>
@@ -91,6 +91,7 @@ import { userConfig } from '@/store'
 import { onMediaOperation } from '@/utils/cache'
 import { openThemeActionSheet, openThemeContextMenu } from '@/views/context-menu'
 import MediaLibraryCreateDialog from '@/views/components/media-library-create-dialog.vue'
+import PastelIcon from '@/components/pastel-icon.vue'
 import { useSessionStore } from '@/store/session'
 import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state'
 
@@ -389,8 +390,11 @@ const mediaBatch = useBatchSelection()
 }
 
 .ta-placeholder-icon {
-  font-size: 4.2rem;
-  opacity: 0.7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: color-mix(in srgb, var(--pastel-primary, #6689F5) 78%, #747A98);
+  opacity: 0.82;
 }
 
 .ta-media-body {
@@ -461,8 +465,8 @@ const mediaBatch = useBatchSelection()
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 3.2rem;
-  background: linear-gradient(135deg, #dbeafe, #bfdbfe);
+  color: var(--pastel-primary, #6689F5);
+  background: linear-gradient(135deg, var(--pastel-primary-soft, #E9EEFF), var(--pastel-secondary-soft, #F0EAFF));
 }
 
 .ta-manga-name {

@@ -1539,7 +1539,7 @@ const chapterBatchActions = ref<HTMLElement | null>(null)
   user-select: none;
 }
 
-@media only screen and (min-width: 120rem) {
+@media only screen and (min-width: 1200px) {
   .action-primary {
     grid-template-columns: minmax(26rem, 34rem) max-content;
     justify-content: start;
@@ -1584,7 +1584,7 @@ const chapterBatchActions = ref<HTMLElement | null>(null)
   }
 }
 
-@media only screen and (min-width: 192rem) {
+@media only screen and (min-width: 1920px) {
   .detail-overview {
     display: grid;
     grid-template-columns: minmax(48rem, 0.9fr) minmax(78rem, 1.1fr);
@@ -1611,25 +1611,25 @@ const chapterBatchActions = ref<HTMLElement | null>(null)
   }
 }
 
-@media only screen and (min-width: 409.6rem) {
+@media only screen and (min-width: 4096px) {
   .banner {
     width: 100rem;
   }
 }
 
-@media only screen and (max-width: 409.5rem) and (min-width: 256rem) {
+@media only screen and (max-width: 4095px) and (min-width: 2560px) {
   .banner {
     width: 80rem;
   }
 }
 
-@media only screen and (max-width: 255.9rem) and (min-width: 192rem) {
+@media only screen and (max-width: 2559px) and (min-width: 1920px) {
   .banner {
     width: 60rem;
   }
 }
 
-@media only screen and (max-width: 191.9rem) and (min-width: 120rem) {
+@media only screen and (max-width: 1919px) and (min-width: 1200px) {
   .banner {
     width: 50rem;
   }
@@ -1639,7 +1639,7 @@ const chapterBatchActions = ref<HTMLElement | null>(null)
   }
 }
 
-@media only screen and (max-width: 119.9rem) and (min-width: 76.8rem) {
+@media only screen and (max-width: 1199px) and (min-width: 768px) {
   .top {
     margin-top: 0;
   }
@@ -1682,7 +1682,7 @@ const chapterBatchActions = ref<HTMLElement | null>(null)
   }
 }
 
-@media only screen and (max-width: 76.7rem) {
+@media only screen and (max-width: 767px) {
   .top {
     margin-top: 0;
   }
@@ -1829,7 +1829,7 @@ const chapterBatchActions = ref<HTMLElement | null>(null)
   }
 }
 
-@media (max-width: 37.4rem) {
+@media (max-width: 374px) {
   .view-switch button {
     min-width: 4rem;
     padding-inline: 0.6rem;
@@ -1843,7 +1843,7 @@ const chapterBatchActions = ref<HTMLElement | null>(null)
   display: none;
 }
 
-@media only screen and (max-width: 76.7rem) {
+@media only screen and (max-width: 767px) {
   .manga-info.has-mobile-readbar {
     padding-bottom: 8.4rem;
   }

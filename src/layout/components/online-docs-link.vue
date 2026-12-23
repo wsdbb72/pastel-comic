@@ -7,12 +7,14 @@
     :aria-label="iconOnly ? $t('sidebar.onlineDocs') : undefined"
     :title="iconOnly ? $t('sidebar.onlineDocs') : undefined"
   >
-    <span :class="iconClass" aria-hidden="true">🌐</span>
+    <span :class="iconClass" aria-hidden="true"><PastelIcon name="globe" :size="17" /></span>
     <span v-if="!iconOnly">{{ $t('sidebar.onlineDocs') }}</span>
   </a>
 </template>
 
 <script setup lang="ts">
+import PastelIcon from '@/components/pastel-icon.vue'
+
 defineProps<{
   iconClass?: string
   iconOnly?: boolean
