@@ -704,6 +704,7 @@ onBeforeUnmount(() => {
 	--pastel-mobile-header-hit-inset: calc((var(--pastel-mobile-header-bar, 4.4rem) - 44px) / 2);
 	position: relative;
 	z-index: 50;
+	isolation: isolate;
 	flex-shrink: 0;
 	display: flex;
 	align-items: center;
@@ -715,11 +716,28 @@ onBeforeUnmount(() => {
 	padding-bottom: var(--pastel-mobile-header-bottom, 0.9rem);
 	padding-left: max(1.6rem, env(safe-area-inset-left, 0px));
 	padding-right: max(1.6rem, env(safe-area-inset-right, 0px));
+	background: transparent;
+	/* 毛玻璃仅放在独立背景层，避免 iPad/iOS WebKit 对父容器子文字叠 blur 发糊发暗 */
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+	border-bottom: 0;
+	box-shadow: none;
+}
+.sa-mobile-header::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+	pointer-events: none;
 	background: var(--glass-topbar-bg, rgba(255, 255, 255, 0.34));
 	backdrop-filter: blur(18px) saturate(160%);
 	-webkit-backdrop-filter: blur(18px) saturate(160%);
 	border-bottom: 1px solid rgba(255, 255, 255, 0.42);
-	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 20px rgba(88, 96, 156, 0.06);
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 8px rgba(88, 96, 156, 0.05);
+}
+.sa-mobile-header > * {
+	position: relative;
+	z-index: 1;
 }
 
 .sa-mobile-header--with-actions {

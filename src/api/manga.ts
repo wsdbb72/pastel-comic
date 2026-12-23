@@ -20,7 +20,7 @@ const mangaApi = {
 		order = '',
 		keyWord = ''
 	) {
-		const res = ajax.get('manga', { params: { mediaId, page, pageSize, order, keyWord } });
+		const res = ajax.get('manga', { params: { mediaId, page, pageSize, order, keyWord }, timeout: 20 * 1000 });
 
 		return (await res).data;
 	},
@@ -37,7 +37,7 @@ const mangaApi = {
 		pageSize: number = 36,
 		order: string = 'chapterUpdateDesc'
 	) {
-		const res = ajax.get('manga', { params: { page, pageSize, order } });
+		const res = ajax.get('manga', { params: { page, pageSize, order }, timeout: 20 * 1000 });
 
 		return (await res).data;
 	},

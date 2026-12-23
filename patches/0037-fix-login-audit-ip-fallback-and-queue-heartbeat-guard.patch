@@ -1,0 +1,193 @@
+diff --git a/app/controllers/login_controller.ts b/app/controllers/login_controller.ts
+index d48e54a..5478047 100644
+--- a/app/controllers/login_controller.ts
++++ b/app/controllers/login_controller.ts
+@@ -10,6 +10,49 @@ import {
+   updateLoginValidator,
+ } from '#validators/login'
+ 
++function resolveClientIp(request: any): string {
++  let raw = ''
++  try {
++    raw = request.ip?.() || ''
++  } catch {
++    raw = ''
++  }
++  if (!raw) {
++    try {
++      raw = String(request.header?.('x-forwarded-for') || '').split(',')[0].trim()
++    } catch {
++      raw = ''
++    }
++  }
++  if (!raw) {
++    try {
++      raw = String(request.header?.('x-real-ip') || '').trim()
++    } catch {
++      raw = ''
++    }
++  }
++  return (String(raw || '').trim() || 'unknown').slice(0, 191)
++}
++
++function resolveUserAgent(request: any): string {
++  try {
++    const raw = String(request.header?.('user-agent') || '').trim()
++    return (raw || 'unknown').slice(0, 191)
++  } catch {
++    return 'unknown'
++  }
++}
++
++async function createLoginAudit(data: any): Promise<any> {
++  try {
++    return await prisma.login.create({ data })
++  } catch (error: any) {
++    // 登录审计记录失败不应阻断正常登录（尤其代理下 request.ip() 可能为空）。
++    console.warn('[login] audit record failed:', error?.message || error)
++    return null
++  }
++}
++
+ export default class LoginController {
+   private async checkAdmin(request: any, response: any): Promise<boolean> {
+     const user = (request as any).user
+@@ -37,6 +80,8 @@ export default class LoginController {
+ 
+   public async create({ request, response }: HttpContext) {
+     const { userName, passWord } = await createLoginValidator.validate(request.all())
++    const clientIp = resolveClientIp(request)
++    const userAgent = resolveUserAgent(request)
+     const user = await prisma.user.findUnique({
+       where: { userName },
+       include: {
+@@ -46,25 +91,21 @@ export default class LoginController {
+ 
+     let login = null
+     if (!user) {
+-      login = await prisma.login.create({
+-        data: {
+-          userName,
+-          request: 0,
+-          ip: request.ip(),
+-          userAgent: request.header('user-agent'),
+-        },
++      login = await createLoginAudit({
++        userName,
++        request: 0,
++        ip: clientIp,
++        userAgent,
+       })
+       return response.status(401).json({ code: 401, message: '用户不存在', data: login })
+     }
+     if (user.passWord !== md5(passWord)) {
+-      login = await prisma.login.create({
+-        data: {
+-          user: { connect: { userId: user.userId } },
+-          userName,
+-          request: 0,
+-          ip: request.ip(),
+-          userAgent: request.header('user-agent'),
+-        },
++      login = await createLoginAudit({
++        user: { connect: { userId: user.userId } },
++        userName,
++        request: 0,
++        ip: clientIp,
++        userAgent,
+       })
+       return response.status(401).json({ code: 401, message: '密码错误', data: login })
+     }
+@@ -78,21 +119,27 @@ export default class LoginController {
+     })
+ 
+     // 生成登录记录
+-    login = await prisma.login.create({
+-      data: {
+-        user: { connect: { userId: user.userId } },
+-        userName,
+-        token: token.token,
+-        request: 1,
+-        ip: request.ip(),
+-        userAgent: request.header('user-agent'),
+-      },
++    login = await createLoginAudit({
++      user: { connect: { userId: user.userId } },
++      userName,
++      token: token.token,
++      request: 1,
++      ip: clientIp,
++      userAgent,
+     })
++    const loginData = login || {
++      userId: user.userId,
++      userName,
++      token: token.token,
++      request: 1,
++      ip: clientIp,
++      userAgent,
++    }
+     const avatarPath = user.header ? path.join(path_avatars(), path.basename(user.header)) : ''
+     return response.json({
+       code: 200,
+       message: '登录成功',
+-      data: { ...login, serverKey: get_config()?.serverKey, userRole: user.role, header: user.header, avatarPath },
++      data: { ...loginData, serverKey: get_config()?.serverKey, userRole: user.role, header: user.header, avatarPath },
+     })
+   }
+ 
+diff --git a/app/services/queue/sql_queue_worker_service.ts b/app/services/queue/sql_queue_worker_service.ts
+index 0ad5eb0..dd3fa31 100644
+--- a/app/services/queue/sql_queue_worker_service.ts
++++ b/app/services/queue/sql_queue_worker_service.ts
+@@ -90,6 +90,8 @@ export class SqlQueueWorkerService {
+   private running = 0
+   private heartbeatTimer?: NodeJS.Timeout
+   private recoverTimer?: NodeJS.Timeout
++  private heartbeatInFlight = false
++  private recoverInFlight = false
+   private loops: Promise<void>[] = []
+   private activeChildren = new Map<ChildProcess, (reason: ChildTerminationReason) => void>()
+   readonly workerId: string
+@@ -128,22 +130,34 @@ export class SqlQueueWorkerService {
+       queues: effectiveQueues,
+     })
+ 
++    // 数据库抖动时禁止心跳/回收任务重叠堆积，避免同 worker 行锁互相等待放大成连接池耗尽。
+     this.heartbeatTimer = setInterval(() => {
++      if (this.stopping || this.heartbeatInFlight) return
++      this.heartbeatInFlight = true
+       heartbeatWorker({
+         workerId: this.workerId,
+         workerGroup: this.workerGroup,
+         mode: this.mode,
+         queues: effectiveQueues,
+-      }).catch((error) => console.error('[queue] heartbeat failed', error))
++      })
++        .catch((error) => console.error('[queue] heartbeat failed', error))
++        .finally(() => { this.heartbeatInFlight = false })
+     }, config.worker.heartbeatIntervalMs)
+ 
+     this.recoverTimer = setInterval(() => {
+-      recoverStalledJobs().catch((error) => console.error('[queue] stalled recovery failed', error))
+-      if (consumesP2P) {
+-        reconcileOrphanTransfers().catch((error) =>
+-          console.error('[queue] reconcile orphan transfers failed', error)
+-        )
+-      }
++      if (this.stopping || this.recoverInFlight) return
++      this.recoverInFlight = true
++      const recover = recoverStalledJobs().catch((error) =>
++        console.error('[queue] stalled recovery failed', error)
++      )
++      const reconcile = consumesP2P
++        ? reconcileOrphanTransfers().catch((error) =>
++            console.error('[queue] reconcile orphan transfers failed', error)
++          )
++        : Promise.resolve()
++      Promise.allSettled([recover, reconcile]).finally(() => {
++        this.recoverInFlight = false
++      })
+     }, config.worker.stalledAfterMs)
+ 
+     for (let i = 0; i < workerConfig.concurrency; i++) {

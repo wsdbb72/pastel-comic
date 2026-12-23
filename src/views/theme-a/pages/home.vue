@@ -1271,10 +1271,6 @@ function canRetryLatest(error: any) {
 	// 网络断开、超时、5xx 或限流：短暂退避后自动补一次请求。
 	return status === 0 || status === 408 || status === 429 || status >= 500
 }
-function isAllSiteLatestUnsupported(error: any) {
-	const status = Number(error?.response?.status || 0)
-	return status === 400 || status === 404 || status === 405 || status === 422
-}
 function extractLatestList(payload: any): any[] {
 	if (!payload) return []
 	if (Array.isArray(payload)) return payload
@@ -1402,9 +1398,10 @@ async function loadLatest(target: 'all' | number = 'all') {
 				list = await requestLatestWithRetry(seq, () => fetchMediaLatest(Number(target)))
 			}
 		} catch (error) {
-			if (target !== 'all' || !isAllSiteLatestUnsupported(error)) throw error
-			// 兼容要求必须传 mediaId 的旧后端：并发逐库拉取最近更新。
-			list = await fetchLatestByLibraries(seq)
+			if (target !== 'all') throw error
+			if (!active || seq !== latestRequestSeq) return
+			// 全站聚合查询超时/旧后端不兼容时，降级为并发逐库拉取，避免直接报加载失败。
+			list = await requestLatestWithRetry(seq, () => fetchLatestByLibraries(seq))
 		}
 		if (!active || seq !== latestRequestSeq) return
 		if (target === 'all') {
@@ -2678,20 +2675,16 @@ onBeforeUnmount(() => {
 	.pa-today-item { flex: 1; min-width: 0; }
 	.pa-today-item:hover { transform: none; }
 }
+/* 平板/iPad 竖屏统一单栏 Hero + 下方横向今日推荐，避免窄卡片挤压标题 */
 @media (min-width: 768px) and (max-width: 1099px) {
-	.pa-today-card { height: 260px; }
+	.pa-today-card { height: auto; }
+	.pa-today-item { padding: 7px 8px; }
 }
 /* 10.9 寸 iPad 竖屏：主区较窄时用 3 列避免卡片过瘦 */
 @media (min-width: 768px) and (max-width: 899px) {
 	.pa-manga-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 	.pa-skeleton-grid :deep(.pastel-skeleton-wrap) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 	.pa-manga-grid.is-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-/* 12.9 寸 iPad 竖屏：主区足够宽时恢复双栏 Hero */
-@media (min-width: 900px) and (max-width: 1099px) {
-	.pa-hero-row { grid-template-columns: minmax(0, 1fr) 240px; gap: 14px; }
-	.pa-hero { height: 260px; }
-	.pa-today-card { height: 260px; }
 }
 @media (min-width: 1100px) {
 	.pa-hero-row { grid-template-columns: minmax(0, 1fr) 268px; gap: 18px; }

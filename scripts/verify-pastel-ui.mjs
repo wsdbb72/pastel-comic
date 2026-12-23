@@ -729,8 +729,20 @@ async function main() {
           return { top: Math.round(r.top), left: r.left, width: r.width }
         })
         const columns = new Set(cards.filter(c => c.top === cards[0]?.top).map(c => Math.round(c.left))).size
+        const todayCard = document.querySelector('.pa-today-card')
+        const tr = todayCard?.getBoundingClientRect()
+        const todayTitle = todayCard?.querySelector('.pa-today-info strong')
+        const ttr = todayTitle?.getBoundingClientRect()
         return {
-          heroHeight: h?.height, heroLeft: h?.left, heroRight: h?.right, radius: style?.borderRadius, title, chips, columns,
+          heroHeight: h?.height, heroLeft: h?.left, heroRight: h?.right, heroBottom: h?.bottom, radius: style?.borderRadius, title, chips, columns,
+          todayCard: tr ? { top: tr.top, left: tr.left, right: tr.right, bottom: tr.bottom, width: tr.width, height: tr.height } : null,
+          todayTitle: todayTitle && ttr ? {
+            text: (todayTitle.textContent || '').trim(),
+            width: ttr.width,
+            height: ttr.height,
+            clientWidth: todayTitle.clientWidth,
+            scrollWidth: todayTitle.scrollWidth,
+          } : null,
           prevArrow: prevArrowRect ? { left: prevArrowRect.left, right: prevArrowRect.right, top: prevArrowRect.top, bottom: prevArrowRect.bottom } : null,
           nextArrow: nextArrowRect ? { left: nextArrowRect.left, right: nextArrowRect.right, top: nextArrowRect.top, bottom: nextArrowRect.bottom } : null,
           cards: document.querySelectorAll('.pa-manga-grid .pa-manga-card').length,
@@ -800,6 +812,14 @@ async function main() {
         assert.ok(Math.abs((report.prevArrow.top + report.prevArrow.bottom) / 2 - (report.nextArrow.top + report.nextArrow.bottom) / 2) <= 2, `${label}: hero arrows not vertically aligned`)
       } else {
         assert.ok(report.radius === '16px' || report.radius === '18px' || report.radius === '20px', `${label}: mobile hero radius ${report.radius}`)
+      }
+      assert.ok(report.todayCard && report.todayCard.width > 0 && report.todayCard.height > 0, `${label}: today card missing`)
+      assert.ok(report.todayTitle && report.todayTitle.text.length > 0, `${label}: today pick title missing`)
+      assert.ok(report.todayTitle.width >= 36 && report.todayTitle.height >= 12, `${label}: today pick title squeezed (${report.todayTitle.width}x${report.todayTitle.height})`)
+      if (width < 1100) {
+        assert.ok(report.todayCard.top >= report.heroBottom - 1, `${label}: today card should stack below hero (${report.todayCard.top} < ${report.heroBottom})`)
+      } else {
+        assert.ok(report.todayCard.left >= report.heroRight - 1, `${label}: today card should sit right of hero on desktop`)
       }
       assert.ok(report.cards > 0, `${label}: no manga cards rendered`)
       return report
@@ -1245,7 +1265,7 @@ async function main() {
           assert.ok(control.w >= 33.5 && control.w <= 34.5 && control.h >= 33.5 && control.h <= 34.5, `${label}: header control not compact (${control.w}x${control.h})`)
           assert.ok(control.hitW >= 43.5 && control.hitH >= 43.5, `${label}: header control hit area ${control.hitW}x${control.hitH} < 44`)
           const bottomGap = headerBottom - (control.top + control.h)
-          assert.ok(bottomGap >= 4.5 && bottomGap <= 5.5, `${label}: header control bottom gap ${bottomGap} (expected 4px pad + 1px border)`)
+          assert.ok(bottomGap >= 3.5 && bottomGap <= 4.5, `${label}: header control bottom gap ${bottomGap} (expected ~4px)`)
           assert.ok(Math.abs(control.top + control.h / 2 - contentCenter) <= 1, `${label}: header control vertically off-center`)
         }
         assert.ok(report.mainTop >= report.headerRectTop + report.headerHeight - 1, `${label}: main overlaps header (${report.mainTop})`)
@@ -1322,19 +1342,25 @@ async function main() {
       await send('Emulation.setTouchEmulationEnabled', { enabled: false })
     }
 
-    const glassAudit = async (label, mobile, width) => {
+    const glassAudit = async (label, mobile, width, themeMode) => {
       const glass = await evaluate(`(() => {
-        const pick = (selector) => {
+        const pick = (selector, pseudo) => {
           const el = document.querySelector(selector)
           if (!el) return null
-          const cs = getComputedStyle(el)
+          const cs = getComputedStyle(el, pseudo || undefined)
           return {
             backdrop: cs.backdropFilter || cs.webkitBackdropFilter || '',
             bg: (cs.backgroundImage && cs.backgroundImage !== 'none') ? cs.backgroundImage : (cs.backgroundColor || ''),
+            filter: cs.filter || 'none',
+            opacity: cs.opacity || '1',
+            color: cs.color || '',
           }
         }
         const shellBg = document.querySelector('.pa-shell-bg, .pa-mobile-bg')
         const shellBgStyle = shellBg ? getComputedStyle(shellBg) : null
+        const header = document.querySelector('.sa-mobile-header')
+        const headerBrand = header?.querySelector('.sa-mobile-brand-name')
+        const headerBrandCs = headerBrand ? getComputedStyle(headerBrand) : null
         return {
           shellBg: shellBg ? {
             position: shellBgStyle.position,
@@ -1346,6 +1372,14 @@ async function main() {
           today: pick('.pa-today-card'),
           card: pick('.pa-manga-card'),
           mobileHeader: pick('.sa-mobile-header'),
+          mobileHeaderBefore: pick('.sa-mobile-header', '::before'),
+          mobileHeaderContent: header ? {
+            filter: getComputedStyle(header).filter || 'none',
+            opacity: headerBrandCs?.opacity || '1',
+            brandFilter: headerBrandCs?.filter || 'none',
+            brandColor: headerBrandCs?.color || '',
+            brandText: (headerBrand?.textContent || '').trim(),
+          } : null,
           mobileNav: pick('.sa-mobile-nav-bar'),
         }
       })()`)
@@ -1353,13 +1387,28 @@ async function main() {
       assert.equal(glass.shellBg.position, 'fixed', `${label}: shell background not fixed`)
       assert.equal(glass.shellBg.pointerEvents, 'none', `${label}: shell background intercepts pointer events`)
       assert.ok(glass.shellBg.bgImg.includes('url('), `${label}: shell background image missing (${glass.shellBg.bgImg})`)
-      const targets = mobile
-        ? [['mobile header', glass.mobileHeader], ['mobile nav', glass.mobileNav]]
-        : [['topbar', glass.topbar], ['sidebar', glass.sidebar], ['today card', glass.today]]
-      for (const [name, item] of targets) {
-        assert.ok(item, `${label}: ${name} missing for glass audit`)
-        assert.ok(item.backdrop.includes('blur('), `${label}: ${name} missing backdrop-filter (${item.backdrop})`)
-        assert.ok(item.bg && item.bg !== 'none', `${label}: ${name} missing glass background`)
+      if (mobile) {
+        assert.ok(glass.mobileHeader, `${label}: mobile header missing for glass audit`)
+        assert.ok(!glass.mobileHeader.backdrop.includes('blur('), `${label}: header parent must not own backdrop blur (${glass.mobileHeader.backdrop})`)
+        assert.ok(glass.mobileHeaderBefore && glass.mobileHeaderBefore.backdrop.includes('blur('), `${label}: header ::before backdrop blur missing`)
+        assert.ok(glass.mobileHeaderBefore.bg && glass.mobileHeaderBefore.bg !== 'none', `${label}: header ::before glass background missing`)
+        assert.equal(glass.mobileHeaderContent.filter, 'none', `${label}: header filter blur leaked onto content`)
+        assert.equal(glass.mobileHeaderContent.brandFilter, 'none', `${label}: brand filter blur leaked onto text`)
+        assert.equal(glass.mobileHeaderContent.opacity, '1', `${label}: brand opacity reduced (${glass.mobileHeaderContent.opacity})`)
+        assert.equal(glass.mobileHeaderContent.brandText, '宇宙漫画', `${label}: brand text mismatch`)
+        const rgb = (glass.mobileHeaderContent.brandColor.match(/\d+/g) || []).map(Number)
+        const lum = rgb.length >= 3 ? (rgb[0] + rgb[1] + rgb[2]) / 3 : 0
+        if (themeMode === 'dark') assert.ok(lum >= 200, `${label}: dark header brand contrast too low (${glass.mobileHeaderContent.brandColor})`)
+        else assert.ok(lum <= 120, `${label}: light header brand contrast too low (${glass.mobileHeaderContent.brandColor})`)
+        assert.ok(glass.mobileNav.backdrop.includes('blur('), `${label}: mobile nav missing backdrop-filter`)
+        assert.ok(glass.mobileNav.bg && glass.mobileNav.bg !== 'none', `${label}: mobile nav missing glass background`)
+      } else {
+        const targets = [['topbar', glass.topbar], ['sidebar', glass.sidebar], ['today card', glass.today]]
+        for (const [name, item] of targets) {
+          assert.ok(item, `${label}: ${name} missing for glass audit`)
+          assert.ok(item.backdrop.includes('blur('), `${label}: ${name} missing backdrop-filter (${item.backdrop})`)
+          assert.ok(item.bg && item.bg !== 'none', `${label}: ${name} missing glass background`)
+        }
       }
       assert.ok(glass.card && glass.card.bg && glass.card.bg !== 'none', `${label}: manga card missing background`)
       if (width <= 1180 || mobile) {
@@ -1453,7 +1502,7 @@ async function main() {
       if (width === 1024 && height === 1366) assert.equal(homeReport.columns, 4, `${label}: iPad 12.9 portrait expected 4 columns, got ${homeReport.columns}`)
       if (width === 1180 && height === 820) assert.equal(homeReport.columns, 4, `${label}: iPad 10.9 landscape expected 4 columns, got ${homeReport.columns}`)
       if (width === 1366 && height === 1024) assert.equal(homeReport.columns, 5, `${label}: iPad 12.9 landscape expected 5 columns, got ${homeReport.columns}`)
-      await glassAudit(label + ' home', mobile, width)
+      await glassAudit(label + ' home', mobile, width, themeMode)
       await overflowAudit(label + ' home')
       const coverRatios = await evaluate(`[...document.querySelectorAll('.pa-manga-cover')].slice(0, 8).map(el => {
         const r = el.getBoundingClientRect(); return r.height ? r.width / r.height : 0
@@ -1743,7 +1792,7 @@ async function main() {
         assert.ok(btn.w >= 33.5 && btn.h >= 33.5 && btn.w <= 34.5 && btn.h <= 34.5, `iPhone safe-area: header button not compact ${btn.w}x${btn.h}`)
         assert.ok(btn.hitW >= 43.5 && btn.hitH >= 43.5, `iPhone safe-area: header button hit area ${btn.hitW}x${btn.hitH} < 44`)
         const bp = safeHeaderBottom - (btn.top + btn.h)
-        assert.ok(bp >= 4.5 && bp <= 5.5, `iPhone safe-area: header button bottom gap ${bp} (expected 4px pad + 1px border)`)
+        assert.ok(bp >= 3.5 && bp <= 4.5, `iPhone safe-area: header button bottom gap ${bp} (expected ~4px)`)
       }
     } else {
       console.log('! safe-area-inset override unavailable; skipped runtime DOM check')
