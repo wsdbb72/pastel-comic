@@ -1114,6 +1114,7 @@ async function main() {
       const main = document.querySelector('.sa-mobile-main') || document.querySelector('.sa-main')
       const first = header?.querySelector('.sa-menu-toggle, .sa-mobile-brand, .sa-header-actions')
       const brandLogo = header?.querySelector('.sa-mobile-brand-logo')
+      const brandText = header?.querySelector('.sa-mobile-brand-text')
       const hr = header?.getBoundingClientRect()
       const mr = main?.getBoundingClientRect()
       const controls = header
@@ -1146,6 +1147,8 @@ async function main() {
         headerPadBottom: header ? parseFloat(getComputedStyle(header).paddingBottom) || 0 : 0,
         contentTop: first ? first.getBoundingClientRect().top : null,
         brandTop: brandLogo ? brandLogo.getBoundingClientRect().top : null,
+        brandBottom: brandLogo ? brandLogo.getBoundingClientRect().bottom : null,
+        brandTextBottom: brandText ? brandText.getBoundingClientRect().bottom : null,
         controls,
         mainTop: mr ? mr.top : null,
         mainPadTop: main ? parseFloat(getComputedStyle(main).paddingTop) || 0 : 0,
@@ -1221,27 +1224,35 @@ async function main() {
         assert.equal(report.standaloneClass, true, `${label}: is-pwa-standalone class missing`)
         assert.equal(report.legacyClass, true, `${label}: pwa-standalone class missing`)
         assert.equal(report.inlineTop, `${expectedTopPad}px`, `${label}: inline top pad ${report.inlineTop} expected ${expectedTopPad}px`)
-        assert.equal(report.inlineBar, '36px', `${label}: header bar variable ${report.inlineBar}`)
-        assert.equal(report.inlineBottom, '0px', `${label}: header bottom pad variable ${report.inlineBottom}`)
-        assert.equal(report.inlineTotal, `${expectedTopPad + 36}px`, `${label}: header total variable ${report.inlineTotal}`)
+        assert.equal(report.inlineBar, '34px', `${label}: header bar variable ${report.inlineBar}`)
+        assert.equal(report.inlineBottom, '4px', `${label}: header bottom pad variable ${report.inlineBottom}`)
+        assert.equal(report.inlineTotal, `${expectedTopPad + 38}px`, `${label}: header total variable ${report.inlineTotal}`)
         assert.equal(report.headerExists, true, `${label}: mobile header missing`)
         assert.ok(Math.abs(report.headerPadTop - expectedTopPad) <= 0.5, `${label}: header padding-top ${report.headerPadTop} expected ${expectedTopPad}`)
         assert.ok(report.headerPadTop >= item.safeTop - 0.5, `${label}: header padding-top ${report.headerPadTop} overlaps safe area ${item.safeTop}`)
         assert.ok(report.headerPadTop <= item.safeTop + 4, `${label}: header padding-top ${report.headerPadTop} wastes space (safe ${item.safeTop})`)
+        assert.ok(report.headerPadBottom >= 3.5 && report.headerPadBottom <= 4.5, `${label}: header padding-bottom ${report.headerPadBottom} missing bottom breathing (expected 4)`)
         assert.ok(report.contentTop >= item.safeTop - 0.5, `${label}: header content overlaps status bar (${report.contentTop} < ${item.safeTop})`)
         assert.ok(report.contentTop <= report.headerPadTop + 2.5, `${label}: header content pushed down (${report.contentTop} vs pad ${report.headerPadTop})`)
         assert.ok(report.brandTop >= item.safeTop - 0.5, `${label}: brand overlaps status bar (${report.brandTop} < ${item.safeTop})`)
         assert.ok(report.brandTop <= report.headerPadTop + 4, `${label}: brand still too low (${report.brandTop} vs pad ${report.headerPadTop})`)
-        assert.ok(report.headerHeight >= 36 && report.headerHeight <= report.headerPadTop + 37, `${label}: header height ${report.headerHeight}`)
+        assert.ok(report.headerHeight >= 38 && report.headerHeight <= report.headerPadTop + 39, `${label}: header height ${report.headerHeight}`)
+        const headerBottom = report.headerRectTop + report.headerHeight
+        const contentCenter = report.headerRectTop + report.headerPadTop + 17
+        assert.ok(headerBottom - report.brandBottom >= 5.5, `${label}: brand hugs header bottom edge (gap ${headerBottom - report.brandBottom})`)
+        assert.ok(headerBottom - report.brandTextBottom >= 6.5, `${label}: brand text hugs header bottom edge (gap ${headerBottom - report.brandTextBottom})`)
         for (const control of report.controls) {
-          assert.ok(control.w >= 35.5 && control.w <= 36.5 && control.h >= 35.5 && control.h <= 36.5, `${label}: header control not compact (${control.w}x${control.h})`)
+          assert.ok(control.w >= 33.5 && control.w <= 34.5 && control.h >= 33.5 && control.h <= 34.5, `${label}: header control not compact (${control.w}x${control.h})`)
           assert.ok(control.hitW >= 43.5 && control.hitH >= 43.5, `${label}: header control hit area ${control.hitW}x${control.hitH} < 44`)
+          const bottomGap = headerBottom - (control.top + control.h)
+          assert.ok(bottomGap >= 4.5 && bottomGap <= 5.5, `${label}: header control bottom gap ${bottomGap} (expected 4px pad + 1px border)`)
+          assert.ok(Math.abs(control.top + control.h / 2 - contentCenter) <= 1, `${label}: header control vertically off-center`)
         }
         assert.ok(report.mainTop >= report.headerRectTop + report.headerHeight - 1, `${label}: main overlaps header (${report.mainTop})`)
         assert.ok(report.docOverflow <= 1, `${label}: document overflow ${report.docOverflow}`)
         assert.ok(report.bodyOverflow <= 1, `${label}: body overflow ${report.bodyOverflow}`)
         results.push(`${label}: PASS`)
-        console.log(`✓ ${label} (${report.form}, pad ${report.headerPadTop}, bar ${report.inlineBar}, safe ${item.safeTop})`)
+        console.log(`✓ ${label} (${report.form}, pad ${report.headerPadTop}/${report.headerPadBottom}, bar ${report.inlineBar}, safe ${item.safeTop})`)
       }
 
       // 普通 Safari 浏览器（非 standalone）不得叠加双倍留白
@@ -1691,6 +1702,8 @@ async function main() {
         return {
           missing: false,
           headerPaddingTop: parseFloat(hcs.paddingTop) || 0,
+          headerPaddingBottom: parseFloat(hcs.paddingBottom) || 0,
+          headerTop: h.top,
           headerHeight: h.height,
           headerContentTop: first ? first.getBoundingClientRect().top : h.top,
           navTop: n.top,
@@ -1710,23 +1723,27 @@ async function main() {
             const rr = parseFloat(after.right) || 0
             const t = parseFloat(after.top) || 0
             const b = parseFloat(after.bottom) || 0
-            return { w: r.width, h: r.height, hitW: r.width - l - rr, hitH: r.height - t - b }
+            return { w: r.width, h: r.height, top: r.top, hitW: r.width - l - rr, hitH: r.height - t - b }
           }),
           innerWidth, innerHeight,
         }
       })()`)
       assert.equal(safeReport.missing, false, 'iPhone safe-area: missing mobile header/nav/main')
       assert.ok(safeReport.headerPaddingTop >= 59 && safeReport.headerPaddingTop <= 59.5, `iPhone safe-area: header padding-top ${safeReport.headerPaddingTop} not tight to safe area 59`)
+      assert.ok(safeReport.headerPaddingBottom >= 3.5 && safeReport.headerPaddingBottom <= 4.5, `iPhone safe-area: header padding-bottom ${safeReport.headerPaddingBottom} missing bottom breathing (expected 4)`)
       assert.ok(safeReport.headerContentTop >= 59, `iPhone safe-area: header content overlaps status bar (${safeReport.headerContentTop})`)
-      assert.ok(safeReport.headerHeight <= 59 + 36 + 1, `iPhone safe-area: header still has extra height (${safeReport.headerHeight})`)
+      assert.ok(safeReport.headerHeight >= 59 + 38 - 1 && safeReport.headerHeight <= 59 + 39 + 1, `iPhone safe-area: header total ${safeReport.headerHeight} not ~98 (59+34+4+1)`)
       assert.ok(safeReport.brandTop >= 59 && safeReport.brandTop <= 59 + 4, `iPhone safe-area: brand visual top ${safeReport.brandTop} still low`)
+      const safeHeaderBottom = safeReport.headerTop + safeReport.headerHeight
       assert.ok(safeReport.navGap >= 16 && safeReport.navGap <= 24, `iPhone safe-area: standalone nav gap ${safeReport.navGap} not compact/lowered`)
       assert.ok(safeReport.navHeight >= 44 && safeReport.navHeight <= 58, `iPhone safe-area: standalone nav height ${safeReport.navHeight}`)
       assert.ok(safeReport.mainPaddingBottom >= safeReport.navHeight + safeReport.navGap - 2, `iPhone safe-area: main padding-bottom ${safeReport.mainPaddingBottom} too small`)
       for (const item of safeReport.navItems) assert.ok(item.w >= 44 && item.h >= 44, `iPhone safe-area: nav item ${item.w}x${item.h}`)
       for (const btn of safeReport.headerButtons) {
-        assert.ok(btn.w >= 35.5 && btn.h >= 35.5 && btn.w <= 36.5 && btn.h <= 36.5, `iPhone safe-area: header button not compact ${btn.w}x${btn.h}`)
+        assert.ok(btn.w >= 33.5 && btn.h >= 33.5 && btn.w <= 34.5 && btn.h <= 34.5, `iPhone safe-area: header button not compact ${btn.w}x${btn.h}`)
         assert.ok(btn.hitW >= 43.5 && btn.hitH >= 43.5, `iPhone safe-area: header button hit area ${btn.hitW}x${btn.hitH} < 44`)
+        const bp = safeHeaderBottom - (btn.top + btn.h)
+        assert.ok(bp >= 4.5 && bp <= 5.5, `iPhone safe-area: header button bottom gap ${bp} (expected 4px pad + 1px border)`)
       }
     } else {
       console.log('! safe-area-inset override unavailable; skipped runtime DOM check')
@@ -1792,10 +1809,10 @@ async function main() {
 
     // Service Worker 缓存版本与入口刷新策略
     const swSource = await readFile(join(DIST, 'sw.js'), 'utf8')
-    assert.ok(swSource.includes("CACHE_VERSION = 'v2'"), 'service worker cache version not bumped to v2')
+    assert.ok(swSource.includes("CACHE_VERSION = 'v3'"), 'service worker cache version not bumped to v3')
     assert.ok(swSource.includes("cache: 'no-store'"), 'service worker navigation fetch not bypassing HTTP cache')
     results.push('service worker cache refresh: PASS')
-    console.log('✓ service worker cache refresh (v2 + no-store navigation)')
+    console.log('✓ service worker cache refresh (v3 + no-store navigation)')
   } finally {
     dbg?.close()
     if (browser?.pid && browser.exitCode === null) {

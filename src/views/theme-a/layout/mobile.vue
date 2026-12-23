@@ -887,7 +887,7 @@ onBeforeUnmount(() => {
 }
 .sa-header-user-trigger:active { background: var(--pastel-bg-soft, #F0EFF8); }
 
-.sa-avatar-sm { width: 32px; height: 32px; }
+.sa-avatar.sa-avatar-sm { width: 32px; height: 32px; }
 .sa-header-user-name {
 	font-size: 1.3rem;
 	font-weight: 500;

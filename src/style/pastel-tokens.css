@@ -155,12 +155,12 @@
   --el-fill-color-blank: var(--pastel-card);
 }
 
-/* standalone 初始兜底：安全区起始即贴边，36px 紧凑标题栏，避免脚本执行前顶栏被压低 */
+/* standalone 初始兜底：安全区起始即贴边，34px 紧凑标题栏 + 4px 下缘留白，避免脚本执行前顶栏被压低或贴底 */
 @media (display-mode: standalone) {
   :root {
     --pastel-mobile-header-top: max(4px, env(safe-area-inset-top, 0px));
-    --pastel-mobile-header-bottom: 0px;
-    --pastel-mobile-header-bar: 3.6rem;
+    --pastel-mobile-header-bottom: 4px;
+    --pastel-mobile-header-bar: 3.4rem;
     --pastel-mobile-nav-offset: max(6px, calc(env(safe-area-inset-bottom, 0px) - 14px));
     --pastel-mobile-nav-height: 4.9rem;
     --pastel-mobile-nav-clearance: 5.8rem;
@@ -169,8 +169,8 @@
 html.pwa-standalone,
 html.is-pwa-standalone {
   --pastel-mobile-header-top: var(--pc-header-top-pad, max(4px, env(safe-area-inset-top, 0px)));
-  --pastel-mobile-header-bottom: var(--pc-header-bottom-pad, 0px);
-  --pastel-mobile-header-bar: var(--pc-header-bar-height, 3.6rem);
+  --pastel-mobile-header-bottom: var(--pc-header-bottom-pad, 4px);
+  --pastel-mobile-header-bar: var(--pc-header-bar-height, 3.4rem);
   --pastel-mobile-header-total: calc(var(--pastel-mobile-header-top) + var(--pastel-mobile-header-bar) + var(--pastel-mobile-header-bottom));
   --pastel-mobile-nav-offset: max(6px, calc(env(safe-area-inset-bottom, 0px) - 14px));
   --pastel-mobile-nav-height: 4.9rem;

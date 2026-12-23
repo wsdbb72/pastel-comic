@@ -35,7 +35,7 @@ const IPHONE_DYNAMIC_ISLAND_KEYS = new Set(['393x852', '402x874', '420x912', '43
 const IPHONE_NOTCH_KEYS = new Set(['375x812', '390x844', '414x896', '428x926'])
 const IPHONE_LEGACY_KEYS = new Set(['320x568', '375x667', '414x736'])
 
-const HEADER_BAR_HEIGHT = 36
+const HEADER_BAR_HEIGHT = 34
 
 let probeEl: HTMLDivElement | null = null
 let rafId = 0
@@ -132,10 +132,10 @@ function detectProfile(safeTop: number): SafeAreaProfile {
 	}
 
 	// 安全区本身已是系统状态栏/刘海/灵动岛的精确边界：
-	// standalone 只贴安全区起始，不再叠加缓冲像素，底部也不额外留白，
-	// 由更紧凑的 36px 标题栏把视觉位置再上提，同时保留 44px 触控热区。
+	// standalone 贴安全区起始，34px 紧凑标题栏 + 4px 下缘呼吸间距，
+	// 总高度仅比 36px+0px 增加 2px，图标与文字在栏内居中偏上且不贴底。
 	let topPad = 4
-	let bottomPad = 0
+	let bottomPad = 4
 	if (form === 'iphone-dynamic-island' || form === 'iphone-notch') {
 		topPad = safeTop
 	} else if (form === 'iphone-legacy' || device === 'ipad' || form === 'mobile') {
