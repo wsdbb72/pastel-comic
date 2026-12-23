@@ -51,7 +51,7 @@ const registerServiceWorker = () => {
       refreshing = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).then((registration) => {
+    navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).then((registration) => {
       registration.addEventListener('updatefound', () => {
         const installing = registration.installing;
         if (!installing) return;

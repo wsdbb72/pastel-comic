@@ -35,7 +35,7 @@ const IPHONE_DYNAMIC_ISLAND_KEYS = new Set(['393x852', '402x874', '420x912', '43
 const IPHONE_NOTCH_KEYS = new Set(['375x812', '390x844', '414x896', '428x926'])
 const IPHONE_LEGACY_KEYS = new Set(['320x568', '375x667', '414x736'])
 
-const HEADER_BAR_HEIGHT = 44
+const HEADER_BAR_HEIGHT = 36
 
 let probeEl: HTMLDivElement | null = null
 let rafId = 0
@@ -131,28 +131,19 @@ function detectProfile(safeTop: number): SafeAreaProfile {
 		form = 'mobile'
 	}
 
-	let topPad = 0
-	let bottomPad = 6
-	if (form === 'iphone-dynamic-island') {
-		topPad = safeTop + 2
-		bottomPad = 4
-	} else if (form === 'iphone-notch') {
-		topPad = safeTop + 2
-		bottomPad = 5
-	} else if (form === 'iphone-legacy') {
-		topPad = Math.max(safeTop, 6) + 2
-		bottomPad = 6
-	} else if (device === 'ipad') {
-		topPad = safeTop > 0 ? safeTop + 2 : 6
-		bottomPad = 6
-	} else if (form === 'mobile') {
-		topPad = safeTop > 0 ? safeTop + 2 : 6
-		bottomPad = 6
+	// 安全区本身已是系统状态栏/刘海/灵动岛的精确边界：
+	// standalone 只贴安全区起始，不再叠加缓冲像素，底部也不额外留白，
+	// 由更紧凑的 36px 标题栏把视觉位置再上提，同时保留 44px 触控热区。
+	let topPad = 4
+	let bottomPad = 0
+	if (form === 'iphone-dynamic-island' || form === 'iphone-notch') {
+		topPad = safeTop
+	} else if (form === 'iphone-legacy' || device === 'ipad' || form === 'mobile') {
+		topPad = safeTop > 0 ? safeTop : 4
 	} else {
 		topPad = 8
 		bottomPad = 8
 	}
-	if (safeTop === 0 && topPad < 6) topPad = 6
 
 	return {
 		form,

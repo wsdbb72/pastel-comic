@@ -701,6 +701,7 @@ onBeforeUnmount(() => {
 
 /* 移动端顶部栏 */
 .sa-mobile-header {
+	--pastel-mobile-header-hit-inset: calc((var(--pastel-mobile-header-bar, 4.4rem) - 44px) / 2);
 	position: relative;
 	z-index: 50;
 	flex-shrink: 0;
@@ -733,9 +734,10 @@ onBeforeUnmount(() => {
 
 /* 兼容 teleport 到移动端顶栏的列表页菜单按钮与共享头部 */
 .sa-mobile-header :deep(.sa-menu-toggle) {
-	width: 4.4rem;
-	height: 4.4rem;
-	min-height: 4.4rem;
+	position: relative;
+	width: var(--pastel-mobile-header-bar, 4.4rem);
+	height: var(--pastel-mobile-header-bar, 4.4rem);
+	min-height: var(--pastel-mobile-header-bar, 4.4rem);
 	border: none;
 	background: transparent;
 	font-size: 2rem;
@@ -746,6 +748,13 @@ onBeforeUnmount(() => {
 	align-items: center;
 	justify-content: center;
 	color: var(--pastel-text-2, #747A98);
+}
+.sa-mobile-header :deep(.sa-menu-toggle)::after,
+.sa-header-icon-btn::after,
+.sa-header-user-trigger::after {
+	content: '';
+	position: absolute;
+	inset: var(--pastel-mobile-header-hit-inset, 0px);
 }
 .sa-mobile-header :deep(.sa-menu-toggle:active) {
 	background: var(--pastel-bg-soft, #F0EFF8);
@@ -836,11 +845,12 @@ onBeforeUnmount(() => {
 	margin-left: auto;
 }
 .sa-header-icon-btn {
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 44px;
-	height: 44px;
+	width: var(--pastel-mobile-header-bar, 4.4rem);
+	height: var(--pastel-mobile-header-bar, 4.4rem);
 	padding: 0;
 	border: none;
 	background: transparent;
@@ -861,17 +871,19 @@ onBeforeUnmount(() => {
 
 .sa-header-user { position: relative; flex-shrink: 0; }
 .sa-header-user-trigger {
+	position: relative;
 	display: flex;
 	align-items: center;
+	justify-content: center;
 	gap: 0.6rem;
-	padding: 3px;
+	box-sizing: border-box;
+	padding: 0;
 	border: none;
 	background: transparent;
 	border-radius: 999px;
 	cursor: pointer;
-	min-height: 44px;
-	min-width: 44px;
-	justify-content: center;
+	min-height: var(--pastel-mobile-header-bar, 4.4rem);
+	min-width: var(--pastel-mobile-header-bar, 4.4rem);
 }
 .sa-header-user-trigger:active { background: var(--pastel-bg-soft, #F0EFF8); }
 
@@ -1519,7 +1531,7 @@ onBeforeUnmount(() => {
 		padding-right: max(1.3rem, env(safe-area-inset-right, 0px));
 		padding-bottom: calc(var(--pastel-mobile-nav-clearance, 6.2rem) + var(--pastel-mobile-nav-offset, calc(8px + env(safe-area-inset-bottom, 0px))));
 	}
-	.sa-header-icon-btn { width: 44px; height: 44px; }
+	.sa-header-icon-btn { width: var(--pastel-mobile-header-bar, 4.4rem); height: var(--pastel-mobile-header-bar, 4.4rem); }
 	.sa-mobile-brand { gap: 6px; }
 	.sa-mobile-brand-logo { width: 28px; height: 28px; }
 	.sa-mobile-brand-name { font-size: 14px; }

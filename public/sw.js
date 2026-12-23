@@ -1,6 +1,6 @@
 /* Pastel Comic PWA service worker: minimal app-shell cache with strict boundaries. */
 const CACHE_PREFIX = 'pastel-pwa-';
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 const PRECACHE_URLS = [
   '/',
@@ -64,7 +64,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
       try {
-        const fresh = await fetch(request);
+        // HTML 入口强制绕过 HTTP 缓存，确保升级后立即拿到引用新哈希资源的新壳。
+        const fresh = await fetch(request, { cache: 'no-store' });
         if (isCacheableResponse(fresh) && url.pathname === '/') {
           const copy = fresh.clone();
           cache.put('/index.html', copy).catch(() => undefined);

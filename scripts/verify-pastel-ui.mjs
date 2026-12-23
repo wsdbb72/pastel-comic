@@ -1113,8 +1113,20 @@ async function main() {
       const topbar = document.querySelector('.sa-topbar')
       const main = document.querySelector('.sa-mobile-main') || document.querySelector('.sa-main')
       const first = header?.querySelector('.sa-menu-toggle, .sa-mobile-brand, .sa-header-actions')
+      const brandLogo = header?.querySelector('.sa-mobile-brand-logo')
       const hr = header?.getBoundingClientRect()
       const mr = main?.getBoundingClientRect()
+      const controls = header
+        ? [...header.querySelectorAll('.sa-menu-toggle, .sa-header-icon-btn, .sa-header-user-trigger')].map(el => {
+          const r = el.getBoundingClientRect()
+          const after = getComputedStyle(el, '::after')
+          const l = parseFloat(after.left) || 0
+          const rr = parseFloat(after.right) || 0
+          const t = parseFloat(after.top) || 0
+          const b = parseFloat(after.bottom) || 0
+          return { w: r.width, h: r.height, hitW: r.width - l - rr, hitH: r.height - t - b, top: r.top }
+        })
+        : []
       return {
         form: root.dataset.iosForm || '',
         orientation: root.dataset.pcOrientation || '',
@@ -1125,12 +1137,16 @@ async function main() {
         inlineTop: root.style.getPropertyValue('--pc-header-top-pad'),
         inlineSafe: root.style.getPropertyValue('--pc-safe-top'),
         inlineBar: root.style.getPropertyValue('--pc-header-bar-height'),
+        inlineBottom: root.style.getPropertyValue('--pc-header-bottom-pad'),
+        inlineTotal: root.style.getPropertyValue('--pc-header-total'),
         headerExists: Boolean(header),
         headerRectTop: hr ? hr.top : null,
         headerHeight: hr ? hr.height : null,
         headerPadTop: header ? parseFloat(getComputedStyle(header).paddingTop) || 0 : 0,
         headerPadBottom: header ? parseFloat(getComputedStyle(header).paddingBottom) || 0 : 0,
         contentTop: first ? first.getBoundingClientRect().top : null,
+        brandTop: brandLogo ? brandLogo.getBoundingClientRect().top : null,
+        controls,
         mainTop: mr ? mr.top : null,
         mainPadTop: main ? parseFloat(getComputedStyle(main).paddingTop) || 0 : 0,
         topbarTop: topbar ? topbar.getBoundingClientRect().top : null,
@@ -1150,7 +1166,7 @@ async function main() {
         { name: 'iPhone 灵动岛 横屏', form: 'iphone-dynamic-island', device: 'iphone', width: 852, height: 393, dpr: 3, safeTop: 0, ua: iphoneUA, platform: 'iPhone', bottom: 21 },
         { name: 'iPhone 刘海屏 竖屏', form: 'iphone-notch', device: 'iphone', width: 390, height: 844, dpr: 3, safeTop: 47, ua: iphoneUA, platform: 'iPhone', bottom: 34 },
         { name: 'iPhone 刘海屏 横屏', form: 'iphone-notch', device: 'iphone', width: 844, height: 390, dpr: 3, safeTop: 0, ua: iphoneUA, platform: 'iPhone', bottom: 21 },
-        { name: 'iPhone 传统屏 竖屏', form: 'iphone-legacy', device: 'iphone', width: 375, height: 667, dpr: 2, safeTop: 0, ua: iphoneUA, platform: 'iPhone', bottom: 0 },
+        { name: 'iPhone 传统屏 竖屏', form: 'iphone-legacy', device: 'iphone', width: 375, height: 667, dpr: 2, safeTop: 20, ua: iphoneUA, platform: 'iPhone', bottom: 0 },
         { name: 'iPhone 传统屏 横屏', form: 'iphone-legacy', device: 'iphone', width: 667, height: 375, dpr: 2, safeTop: 0, ua: iphoneUA, platform: 'iPhone', bottom: 0 },
         { name: 'iPad mini 竖屏', form: 'ipad-mini', device: 'ipad', width: 744, height: 1133, dpr: 2, safeTop: 24, ua: ipadUA, platform: 'MacIntel', bottom: 20 },
         { name: 'iPad mini 横屏', form: 'ipad-mini', device: 'ipad', width: 1133, height: 744, dpr: 2, safeTop: 24, ua: ipadUA, platform: 'MacIntel', bottom: 20 },
@@ -1196,24 +1212,36 @@ async function main() {
         }, `${label}: standalone device profile did not apply`, 120)
         await delay(180)
         const report = await readHeaderState()
+        const expectedTopPad = item.form === 'iphone-dynamic-island' || item.form === 'iphone-notch'
+          ? item.safeTop
+          : (item.safeTop > 0 ? item.safeTop : 4)
         assert.equal(report.form, item.form, `${label}: data-ios-form ${report.form}`)
         assert.equal(report.device, item.device, `${label}: data-pc-device ${report.device}`)
         assert.equal(report.orientation, item.width > item.height ? 'landscape' : 'portrait', `${label}: orientation ${report.orientation}`)
         assert.equal(report.standaloneClass, true, `${label}: is-pwa-standalone class missing`)
         assert.equal(report.legacyClass, true, `${label}: pwa-standalone class missing`)
-        assert.equal(report.inlineTop, `${report.headerPadTop}px`, `${label}: inline top pad mismatch (${report.inlineTop} vs ${report.headerPadTop})`)
-        assert.equal(report.inlineBar, '44px', `${label}: header bar variable ${report.inlineBar}`)
+        assert.equal(report.inlineTop, `${expectedTopPad}px`, `${label}: inline top pad ${report.inlineTop} expected ${expectedTopPad}px`)
+        assert.equal(report.inlineBar, '36px', `${label}: header bar variable ${report.inlineBar}`)
+        assert.equal(report.inlineBottom, '0px', `${label}: header bottom pad variable ${report.inlineBottom}`)
+        assert.equal(report.inlineTotal, `${expectedTopPad + 36}px`, `${label}: header total variable ${report.inlineTotal}`)
         assert.equal(report.headerExists, true, `${label}: mobile header missing`)
+        assert.ok(Math.abs(report.headerPadTop - expectedTopPad) <= 0.5, `${label}: header padding-top ${report.headerPadTop} expected ${expectedTopPad}`)
         assert.ok(report.headerPadTop >= item.safeTop - 0.5, `${label}: header padding-top ${report.headerPadTop} overlaps safe area ${item.safeTop}`)
-        assert.ok(report.headerPadTop <= item.safeTop + 10, `${label}: header padding-top ${report.headerPadTop} wastes space (safe ${item.safeTop})`)
+        assert.ok(report.headerPadTop <= item.safeTop + 4, `${label}: header padding-top ${report.headerPadTop} wastes space (safe ${item.safeTop})`)
         assert.ok(report.contentTop >= item.safeTop - 0.5, `${label}: header content overlaps status bar (${report.contentTop} < ${item.safeTop})`)
         assert.ok(report.contentTop <= report.headerPadTop + 2.5, `${label}: header content pushed down (${report.contentTop} vs pad ${report.headerPadTop})`)
-        assert.ok(report.headerHeight >= 44 && report.headerHeight <= report.headerPadTop + 58, `${label}: header height ${report.headerHeight}`)
+        assert.ok(report.brandTop >= item.safeTop - 0.5, `${label}: brand overlaps status bar (${report.brandTop} < ${item.safeTop})`)
+        assert.ok(report.brandTop <= report.headerPadTop + 4, `${label}: brand still too low (${report.brandTop} vs pad ${report.headerPadTop})`)
+        assert.ok(report.headerHeight >= 36 && report.headerHeight <= report.headerPadTop + 37, `${label}: header height ${report.headerHeight}`)
+        for (const control of report.controls) {
+          assert.ok(control.w >= 35.5 && control.w <= 36.5 && control.h >= 35.5 && control.h <= 36.5, `${label}: header control not compact (${control.w}x${control.h})`)
+          assert.ok(control.hitW >= 43.5 && control.hitH >= 43.5, `${label}: header control hit area ${control.hitW}x${control.hitH} < 44`)
+        }
         assert.ok(report.mainTop >= report.headerRectTop + report.headerHeight - 1, `${label}: main overlaps header (${report.mainTop})`)
         assert.ok(report.docOverflow <= 1, `${label}: document overflow ${report.docOverflow}`)
         assert.ok(report.bodyOverflow <= 1, `${label}: body overflow ${report.bodyOverflow}`)
         results.push(`${label}: PASS`)
-        console.log(`✓ ${label} (${report.form}, pad ${report.headerPadTop}, safe ${item.safeTop})`)
+        console.log(`✓ ${label} (${report.form}, pad ${report.headerPadTop}, bar ${report.inlineBar}, safe ${item.safeTop})`)
       }
 
       // 普通 Safari 浏览器（非 standalone）不得叠加双倍留白
@@ -1674,22 +1702,32 @@ async function main() {
             const r = el.getBoundingClientRect()
             return { w: r.width, h: r.height }
           }),
+          brandTop: header.querySelector('.sa-mobile-brand-logo')?.getBoundingClientRect().top ?? h.top,
           headerButtons: [...header.querySelectorAll('button')].map(el => {
             const r = el.getBoundingClientRect()
-            return { w: r.width, h: r.height }
+            const after = getComputedStyle(el, '::after')
+            const l = parseFloat(after.left) || 0
+            const rr = parseFloat(after.right) || 0
+            const t = parseFloat(after.top) || 0
+            const b = parseFloat(after.bottom) || 0
+            return { w: r.width, h: r.height, hitW: r.width - l - rr, hitH: r.height - t - b }
           }),
           innerWidth, innerHeight,
         }
       })()`)
       assert.equal(safeReport.missing, false, 'iPhone safe-area: missing mobile header/nav/main')
-      assert.ok(safeReport.headerPaddingTop >= 59, `iPhone safe-area: header padding-top ${safeReport.headerPaddingTop} < 59`)
+      assert.ok(safeReport.headerPaddingTop >= 59 && safeReport.headerPaddingTop <= 59.5, `iPhone safe-area: header padding-top ${safeReport.headerPaddingTop} not tight to safe area 59`)
       assert.ok(safeReport.headerContentTop >= 59, `iPhone safe-area: header content overlaps status bar (${safeReport.headerContentTop})`)
-      assert.ok(safeReport.headerPaddingTop <= 72, `iPhone safe-area: header padding-top too large (${safeReport.headerPaddingTop})`)
+      assert.ok(safeReport.headerHeight <= 59 + 36 + 1, `iPhone safe-area: header still has extra height (${safeReport.headerHeight})`)
+      assert.ok(safeReport.brandTop >= 59 && safeReport.brandTop <= 59 + 4, `iPhone safe-area: brand visual top ${safeReport.brandTop} still low`)
       assert.ok(safeReport.navGap >= 16 && safeReport.navGap <= 24, `iPhone safe-area: standalone nav gap ${safeReport.navGap} not compact/lowered`)
       assert.ok(safeReport.navHeight >= 44 && safeReport.navHeight <= 58, `iPhone safe-area: standalone nav height ${safeReport.navHeight}`)
       assert.ok(safeReport.mainPaddingBottom >= safeReport.navHeight + safeReport.navGap - 2, `iPhone safe-area: main padding-bottom ${safeReport.mainPaddingBottom} too small`)
       for (const item of safeReport.navItems) assert.ok(item.w >= 44 && item.h >= 44, `iPhone safe-area: nav item ${item.w}x${item.h}`)
-      for (const btn of safeReport.headerButtons) assert.ok(btn.w >= 44 && btn.h >= 44, `iPhone safe-area: header button ${btn.w}x${btn.h}`)
+      for (const btn of safeReport.headerButtons) {
+        assert.ok(btn.w >= 35.5 && btn.h >= 35.5 && btn.w <= 36.5 && btn.h <= 36.5, `iPhone safe-area: header button not compact ${btn.w}x${btn.h}`)
+        assert.ok(btn.hitW >= 43.5 && btn.hitH >= 43.5, `iPhone safe-area: header button hit area ${btn.hitW}x${btn.hitH} < 44`)
+      }
     } else {
       console.log('! safe-area-inset override unavailable; skipped runtime DOM check')
     }
@@ -1751,6 +1789,13 @@ async function main() {
     assert.ok(desktopContinue.firstWidth < desktopContinue.width - 10, `desktop continue card unexpectedly full width (${desktopContinue.firstWidth}/${desktopContinue.width})`)
     results.push('desktop continue grid unchanged: PASS')
     console.log(`✓ desktop continue grid unchanged (${desktopContinue.columns} columns)`)
+
+    // Service Worker 缓存版本与入口刷新策略
+    const swSource = await readFile(join(DIST, 'sw.js'), 'utf8')
+    assert.ok(swSource.includes("CACHE_VERSION = 'v2'"), 'service worker cache version not bumped to v2')
+    assert.ok(swSource.includes("cache: 'no-store'"), 'service worker navigation fetch not bypassing HTTP cache')
+    results.push('service worker cache refresh: PASS')
+    console.log('✓ service worker cache refresh (v2 + no-store navigation)')
   } finally {
     dbg?.close()
     if (browser?.pid && browser.exitCode === null) {
