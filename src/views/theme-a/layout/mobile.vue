@@ -706,9 +706,12 @@ onBeforeUnmount(() => {
 	flex-shrink: 0;
 	display: flex;
 	align-items: center;
+	box-sizing: border-box;
 	gap: 1.2rem;
+	min-height: var(--pastel-mobile-header-total, calc(var(--pastel-mobile-header-top, max(1.2rem, calc(env(safe-area-inset-top, 0px) + 0.4rem))) + var(--pastel-mobile-header-bar, 4.4rem) + var(--pastel-mobile-header-bottom, 0.9rem)));
 	padding: 0.9rem 1.6rem;
 	padding-top: var(--pastel-mobile-header-top, max(1.2rem, calc(env(safe-area-inset-top, 0px) + 0.4rem)));
+	padding-bottom: var(--pastel-mobile-header-bottom, 0.9rem);
 	padding-left: max(1.6rem, env(safe-area-inset-left, 0px));
 	padding-right: max(1.6rem, env(safe-area-inset-right, 0px));
 	background: var(--glass-topbar-bg, rgba(255, 255, 255, 0.34));
@@ -724,7 +727,8 @@ onBeforeUnmount(() => {
 	padding-right: max(0.8rem, env(safe-area-inset-right, 0px));
 }
 .sa-mobile-header--full-actions {
-	padding-block: 0.7rem;
+	padding-top: var(--pastel-mobile-header-top, max(1.2rem, calc(env(safe-area-inset-top, 0px) + 0.4rem)));
+	padding-bottom: var(--pastel-mobile-header-bottom, 0.7rem);
 }
 
 /* 兼容 teleport 到移动端顶栏的列表页菜单按钮与共享头部 */
@@ -1503,7 +1507,12 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 380px) {
-	.sa-mobile-header { padding: 0.8rem 1.2rem; padding-top: var(--pastel-mobile-header-top, max(1.2rem, calc(env(safe-area-inset-top, 0px) + 0.4rem))); }
+	.sa-mobile-header {
+		padding-left: 1.2rem;
+		padding-right: 1.2rem;
+		padding-top: var(--pastel-mobile-header-top, max(1.2rem, calc(env(safe-area-inset-top, 0px) + 0.4rem)));
+		padding-bottom: var(--pastel-mobile-header-bottom, 0.8rem);
+	}
 	.sa-mobile-main {
 		padding-top: 1.3rem;
 		padding-left: max(1.3rem, env(safe-area-inset-left, 0px));
@@ -1517,7 +1526,10 @@ onBeforeUnmount(() => {
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
-	.sa-mobile-header { padding-top: max(0.6rem, calc(env(safe-area-inset-top, 0px) + 0.2rem)); padding-bottom: 0.6rem; }
+	.sa-mobile-header {
+		padding-top: var(--pastel-mobile-header-top, max(0.6rem, calc(env(safe-area-inset-top, 0px) + 2px)));
+		padding-bottom: var(--pastel-mobile-header-bottom, 0.5rem);
+	}
 	.sa-mobile-nav-bar { min-height: 4.8rem; padding: 0.2rem 0.45rem; border-radius: 20px; }
 	.sa-mobile-nav-bar .sa-nav-item { flex-direction: row; gap: 4px; min-height: 42px; padding: 4px 6px; }
 	.sa-mobile-nav-bar .sa-nav-label { font-size: 11px; }

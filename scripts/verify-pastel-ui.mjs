@@ -805,6 +805,484 @@ async function main() {
       return report
     }
 
+    const readHeroState = () => evaluate(`(() => {
+      const hero = document.querySelector('.pa-hero')
+      if (!hero) return { missing: true }
+      const slides = [...hero.querySelectorAll('.pa-hero-slide')]
+      const active = hero.querySelector('.pa-hero-slide.is-active')
+      const leaving = hero.querySelector('.pa-hero-slide.is-leaving')
+      const dots = [...hero.querySelectorAll('.pa-hero-dots button')]
+      const activeDot = dots.findIndex(btn => btn.classList.contains('active'))
+      const activeComp = active ? getComputedStyle(active) : null
+      const leavingComp = leaving ? getComputedStyle(leaving) : null
+      const peer = hero.querySelector('.pa-hero-slide.is-drag-peer')
+      const peerComp = peer ? getComputedStyle(peer) : null
+      const dotWidths = dots.map(btn => btn.getBoundingClientRect().width)
+      const heroRect = hero.getBoundingClientRect()
+      return {
+        missing: false,
+        slideCount: slides.length,
+        activeIndex: slides.indexOf(active),
+        activeCount: slides.filter(el => el.classList.contains('is-active')).length,
+        leavingIndex: leaving ? slides.indexOf(leaving) : -1,
+        animating: hero.classList.contains('is-animating'),
+        dragging: hero.classList.contains('is-dragging'),
+        snapping: hero.classList.contains('is-snapping'),
+        peerCount: hero.querySelectorAll('.pa-hero-slide.is-drag-peer').length,
+        activeTransform: activeComp?.transform || '',
+        peerTransform: peerComp?.transform || '',
+        dir: hero.dataset.heroDir || '',
+        animName: activeComp?.animationName || '',
+        leaveAnimName: leavingComp?.animationName || '',
+        animDuration: activeComp?.animationDuration || '',
+        transitionDuration: activeComp?.transitionDuration || '',
+        touchAction: getComputedStyle(hero).touchAction || '',
+        dotsCount: dots.length,
+        dotActive: activeDot,
+        dotWidths,
+        heroWidth: heroRect.width,
+        center: { x: heroRect.left + heroRect.width / 2, y: heroRect.top + heroRect.height / 2 },
+      }
+    })()`)
+
+    const heroPointerStart = async (useTouch, x, y) => {
+      if (useTouch) {
+        await send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x, y, id: 1, radiusX: 1, radiusY: 1, force: 1 }],
+        })
+      } else {
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 })
+      }
+      await delay(24)
+    }
+    const heroPointerMove = async (useTouch, x, y) => {
+      if (useTouch) {
+        await send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x, y, id: 1, radiusX: 1, radiusY: 1, force: 1 }],
+        })
+      } else {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 1 })
+      }
+      await delay(14)
+    }
+    const heroPointerEnd = async (useTouch, x, y) => {
+      if (useTouch) {
+        await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      } else {
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 })
+      }
+    }
+    const dragHeroOnce = async (useTouch, dx, dy = 0) => {
+      const before = await readHeroState()
+      const { x, y } = before.center
+      await heroPointerStart(useTouch, x, y)
+      const steps = 6
+      for (let i = 1; i <= steps; i++) {
+        await heroPointerMove(useTouch, x + (dx * i) / steps, y + (dy * i) / steps)
+      }
+      await delay(16)
+      const during = await readHeroState()
+      await heroPointerEnd(useTouch, x + dx, y + dy)
+      await delay(32)
+      const after = await readHeroState()
+      return { before, during, after, x, y }
+    }
+
+    const bannerAudit = async (label, mobile) => {
+      await eventually(async () => {
+        try {
+          return await evaluate(`(() => {
+            const slides = document.querySelectorAll('.pa-hero .pa-hero-slide')
+            return slides.length >= 2 && Boolean(document.querySelector('.pa-hero-slide.is-active'))
+          })()`)
+        } catch { return false }
+      }, `${label}: banner slides did not render`, 260)
+      await delay(420)
+      errors.length = 0
+      let state = await readHeroState()
+      assert.equal(state.missing, false, `${label}: hero missing`)
+      assert.ok(state.slideCount >= 2, `${label}: need >=2 hero slides, got ${state.slideCount}`)
+      assert.equal(state.activeCount, 1, `${label}: expected one active hero slide`)
+      assert.equal(state.dotsCount, state.slideCount, `${label}: dots count mismatch`)
+      assert.ok(state.touchAction.includes('pan-y'), `${label}: hero touch-action missing pan-y (${state.touchAction})`)
+      assert.ok(state.dotActive >= 0, `${label}: no active hero dot`)
+      const inactiveDot = state.dotWidths.find((w, i) => i !== state.dotActive) || 0
+      assert.ok((state.dotWidths[state.dotActive] || 0) > inactiveDot + 3, `${label}: active dot not stretched`)
+
+      if (state.activeIndex !== 0) {
+        await evaluate(`document.querySelectorAll('.pa-hero-dots button')[0]?.click()`)
+        await delay(720)
+        state = await readHeroState()
+      }
+      const ensureIndex = async (index) => {
+        const current = await readHeroState()
+        if (current.activeIndex === index) return current
+        await evaluate(`document.querySelectorAll('.pa-hero-dots button')[${index}]?.click()`)
+        await delay(720)
+        return readHeroState()
+      }
+
+      if (!mobile) {
+        // 下一张：旧项向左滑出 + 新项从右滑入
+        await evaluate(`document.querySelector('.pa-hero-arrow.is-next')?.click()`)
+        await delay(36)
+        let nextState = await readHeroState()
+        assert.equal(nextState.dir, 'next', `${label}: next arrow dir ${nextState.dir}`)
+        assert.equal(nextState.animating, true, `${label}: next arrow missing is-animating`)
+        assert.equal(nextState.activeIndex, 1, `${label}: next arrow activeIndex ${nextState.activeIndex}`)
+        assert.equal(nextState.leavingIndex, 0, `${label}: next arrow leavingIndex ${nextState.leavingIndex}`)
+        assert.ok(nextState.animName.includes('pa-hero-enter-next'), `${label}: next enter animation ${nextState.animName}`)
+        assert.ok(nextState.leaveAnimName.includes('pa-hero-leave-next'), `${label}: next leave animation ${nextState.leaveAnimName}`)
+        assert.ok(nextState.animDuration !== '0s', `${label}: next animation has zero duration`)
+        await delay(720)
+        nextState = await readHeroState()
+        assert.equal(nextState.animating, false, `${label}: next animation state leaked`)
+        assert.equal(nextState.leavingIndex, -1, `${label}: leaving slide not cleared`)
+        assert.equal(nextState.activeIndex, 1, `${label}: next arrow settled at ${nextState.activeIndex}`)
+
+        // 上一张：方向相反
+        await evaluate(`document.querySelector('.pa-hero-arrow.is-prev')?.click()`)
+        await delay(36)
+        let prevState = await readHeroState()
+        assert.equal(prevState.dir, 'prev', `${label}: prev arrow dir ${prevState.dir}`)
+        assert.equal(prevState.animating, true, `${label}: prev arrow missing is-animating`)
+        assert.equal(prevState.activeIndex, 0, `${label}: prev arrow activeIndex ${prevState.activeIndex}`)
+        assert.equal(prevState.leavingIndex, 1, `${label}: prev arrow leavingIndex ${prevState.leavingIndex}`)
+        assert.ok(prevState.animName.includes('pa-hero-enter-prev'), `${label}: prev enter animation ${prevState.animName}`)
+        assert.ok(prevState.leaveAnimName.includes('pa-hero-leave-prev'), `${label}: prev leave animation ${prevState.leaveAnimName}`)
+        await delay(720)
+        prevState = await readHeroState()
+        assert.equal(prevState.animating, false, `${label}: prev animation state leaked`)
+        assert.equal(prevState.activeIndex, 0, `${label}: prev arrow settled at ${prevState.activeIndex}`)
+      }
+
+      // 指示点切换 + 激活态伸展
+      const dotIndex = 1
+      await evaluate(`document.querySelectorAll('.pa-hero-dots button')[${dotIndex}]?.click()`)
+      await delay(36)
+      let dotState = await readHeroState()
+      assert.equal(dotState.activeIndex, dotIndex, `${label}: dot switch activeIndex ${dotState.activeIndex}`)
+      assert.equal(dotState.animating, true, `${label}: dot switch missing animation state`)
+      assert.equal(dotState.dir, 'next', `${label}: dot switch dir ${dotState.dir}`)
+      assert.ok(dotState.animName.includes('pa-hero-enter-next'), `${label}: dot switch animation ${dotState.animName}`)
+      await delay(720)
+      dotState = await readHeroState()
+      const dotActiveWidth = dotState.dotWidths[dotState.dotActive] || 0
+      const dotInactiveWidth = dotState.dotWidths.find((w, i) => i !== dotState.dotActive) || 0
+      assert.equal(dotState.animating, false, `${label}: dot animation state leaked`)
+      assert.ok(dotActiveWidth > dotInactiveWidth + 3, `${label}: dot active not stretched (${dotActiveWidth} vs ${dotInactiveWidth})`)
+
+      // 拖拽切换（横向跟手 + 越过阈值）：下一张
+      await ensureIndex(0)
+      const beforeDrag = await readHeroState()
+      const dragDx = -Math.min(Math.max(120, beforeDrag.heroWidth * 0.34), 180)
+      const pan = await dragHeroOnce(mobile, dragDx, 0)
+      assert.equal(pan.during.dragging, true, `${label}: drag missing is-dragging during move`)
+      assert.equal(pan.during.peerCount, 1, `${label}: drag peer slide missing during move`)
+      assert.equal(pan.during.animating, false, `${label}: drag should not animate during move`)
+      assert.ok(pan.during.activeIndex === pan.before.activeIndex, `${label}: active slid during drag`)
+      assert.ok(pan.during.activeTransform && pan.during.activeTransform !== 'none', `${label}: active drag transform invalid (${pan.during.activeTransform})`)
+      assert.ok(pan.during.peerTransform && pan.during.peerTransform !== 'none', `${label}: peer drag transform invalid (${pan.during.peerTransform})`)
+      assert.ok(pan.after.activeIndex === (pan.before.activeIndex + 1) % pan.before.slideCount, `${label}: drag did not advance slide (${pan.before.activeIndex} -> ${pan.after.activeIndex})`)
+      assert.equal(pan.after.dir, 'next', `${label}: drag advance dir ${pan.after.dir}`)
+      assert.equal(pan.after.animating, true, `${label}: drag advance missing is-animating`)
+      assert.equal(pan.after.dragging, false, `${label}: drag state leaked after release`)
+      assert.ok(pan.after.animName.includes('pa-hero-enter-next'), `${label}: drag advance enter animation ${pan.after.animName}`)
+      assert.ok(pan.after.leaveAnimName.includes('pa-hero-leave-next'), `${label}: drag advance leave animation ${pan.after.leaveAnimName}`)
+      await delay(720)
+      let settled = await readHeroState()
+      assert.equal(settled.animating, false, `${label}: drag animation state leaked`)
+
+      // 小幅拖拽未达阈值 -> 回弹且不切换
+      const beforeSmall = await readHeroState()
+      const small = await dragHeroOnce(mobile, 20, 0)
+      assert.equal(small.during.dragging, true, `${label}: small drag missing drag state`)
+      assert.equal(small.after.activeIndex, beforeSmall.activeIndex, `${label}: small drag wrongly changed slide`)
+      assert.equal(small.after.animating, false, `${label}: small drag started slide transition`)
+      assert.equal(small.after.snapping, true, `${label}: small drag missing snap-back state`)
+      await delay(540)
+      settled = await readHeroState()
+      assert.equal(settled.snapping, false, `${label}: snap-back state leaked`)
+      assert.equal(settled.activeIndex, beforeSmall.activeIndex, `${label}: snap-back changed active slide`)
+
+      // 纵向手势方向锁：不进入横向拖拽、不切页
+      const beforeVertical = await readHeroState()
+      const vertical = await dragHeroOnce(mobile, 4, 42)
+      assert.equal(vertical.during.dragging, false, `${label}: vertical gesture wrongly entered horizontal drag`)
+      assert.equal(vertical.during.peerCount, 0, `${label}: vertical gesture rendered drag peer`)
+      assert.equal(vertical.after.activeIndex, beforeVertical.activeIndex, `${label}: vertical gesture switched slide`)
+      assert.equal(vertical.after.animating, false, `${label}: vertical gesture triggered animation`)
+
+      // prefers-reduced-motion：过渡时长被压缩
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+      await delay(30)
+      const reduced = await readHeroState()
+      assert.ok(reduced.transitionDuration === '0.001s' || reduced.transitionDuration === '1ms', `${label}: reduced-motion transition ${reduced.transitionDuration}`)
+      await send('Emulation.setEmulatedMedia', { features: [] })
+      await delay(30)
+      assert.deepEqual(errors, [], `${label}: console/runtime errors:\n${errors.join('\n')}`)
+      results.push(`${label}: PASS`)
+      console.log(`✓ ${label}`)
+    }
+
+    const continueRailAudit = async (label) => {
+      await eventually(async () => {
+        try {
+          return await evaluate(`document.querySelectorAll('.pa-continue-grid > *').length >= 2`)
+        } catch { return false }
+      }, `${label}: continue-reading items not ready`, 260)
+      await delay(160)
+      const report = await evaluate(`(() => {
+        const grid = document.querySelector('.pa-continue-grid')
+        if (!grid) return { missing: true }
+        const cs = getComputedStyle(grid)
+        const gr = grid.getBoundingClientRect()
+        const items = [...grid.children]
+        const rects = items.map(el => el.getBoundingClientRect())
+        const covers = items.map(el => {
+          const cover = el.querySelector('.t-continue-item__cover')
+          const r = cover?.getBoundingClientRect()
+          return r ? { w: r.width, h: r.height } : null
+        })
+        const titles = items.map(el => (el.querySelector('.t-continue-item__title')?.textContent || '').trim())
+        return {
+          missing: false,
+          display: cs.display,
+          flexWrap: cs.flexWrap,
+          flexDirection: cs.flexDirection,
+          overflowX: cs.overflowX,
+          overflowY: cs.overflowY,
+          scrollSnapType: cs.scrollSnapType || cs.webkitScrollSnapType || '',
+          webkitOverflowScrolling: cs.webkitOverflowScrolling || '',
+          scrollbarWidth: cs.scrollbarWidth || '',
+          clientWidth: grid.clientWidth,
+          scrollWidth: grid.scrollWidth,
+          rectWidth: gr.width,
+          itemCount: items.length,
+          tops: rects.map(r => Math.round(r.top)),
+          heights: rects.map(r => Math.round(r.height)),
+          widths: rects.map(r => Math.round(r.width)),
+          covers,
+          hasTitles: titles.every(Boolean),
+          docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          bodyOverflow: document.body.scrollWidth - document.body.clientWidth,
+          sectionOverflow: (() => {
+            const section = grid.closest('.pa-section')
+            return section ? section.scrollWidth - section.clientWidth : 0
+          })(),
+        }
+      })()`)
+      assert.equal(report.missing, false, `${label}: continue grid missing`)
+      assert.equal(report.display, 'flex', `${label}: continue grid display ${report.display}`)
+      assert.equal(report.flexWrap, 'nowrap', `${label}: continue grid flex-wrap ${report.flexWrap}`)
+      assert.equal(report.flexDirection, 'row', `${label}: continue grid direction ${report.flexDirection}`)
+      assert.ok(report.overflowX === 'auto' || report.overflowX === 'scroll', `${label}: continue grid overflow-x ${report.overflowX}`)
+      assert.ok(report.scrollSnapType.includes('x'), `${label}: continue grid snap type ${report.scrollSnapType}`)
+      assert.ok(report.webkitOverflowScrolling === 'touch' || report.webkitOverflowScrolling === '', `${label}: continue grid momentum scrolling invalid (${report.webkitOverflowScrolling})`)
+      assert.ok(report.scrollbarWidth === 'none' || report.scrollbarWidth === '', `${label}: continue grid scrollbar visible (${report.scrollbarWidth})`)
+      assert.ok(report.itemCount >= 2, `${label}: continue grid items ${report.itemCount}`)
+      assert.ok(report.scrollWidth > report.clientWidth + 10, `${label}: continue grid not horizontally scrollable (${report.scrollWidth} <= ${report.clientWidth})`)
+      for (const top of report.tops) assert.ok(Math.abs(top - report.tops[0]) <= 1, `${label}: continue cards stacked instead of single row (${report.tops.join(',')})`)
+      for (const w of report.widths) assert.ok(Math.abs(w - report.rectWidth) <= 1.5, `${label}: continue card width changed (${w} vs ${report.rectWidth})`)
+      for (const h of report.heights) assert.ok(Math.abs(h - report.heights[0]) <= 1 && h > 80, `${label}: continue card height mismatch (${report.heights.join(',')})`)
+      for (const cover of report.covers) {
+        assert.ok(cover, `${label}: continue card cover missing`)
+        assert.ok(Math.abs(cover.w - 70) <= 2 && Math.abs(cover.h - 96) <= 2, `${label}: continue card cover size changed (${cover.w}x${cover.h})`)
+      }
+      assert.equal(report.hasTitles, true, `${label}: continue card titles missing`)
+      assert.ok(report.docOverflow <= 1, `${label}: document overflow from continue rail (${report.docOverflow})`)
+      assert.ok(report.bodyOverflow <= 1, `${label}: body overflow from continue rail (${report.bodyOverflow})`)
+      assert.ok(report.sectionOverflow <= 1, `${label}: continue section overflow (${report.sectionOverflow})`)
+      const scrolled = await evaluate(`(() => {
+        const grid = document.querySelector('.pa-continue-grid')
+        grid.scrollLeft = Math.max(0, grid.scrollWidth - grid.clientWidth)
+        return { left: grid.scrollLeft, docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+      })()`)
+      assert.ok(scrolled.left > 0, `${label}: continue rail did not scroll horizontally`)
+      assert.ok(scrolled.docOverflow <= 1, `${label}: horizontal page scroll appeared after rail scroll`)
+      results.push(`${label}: PASS`)
+      console.log(`✓ ${label}`)
+    }
+
+    const readHeaderState = () => evaluate(`(() => {
+      const root = document.documentElement
+      const cs = getComputedStyle(root)
+      const header = document.querySelector('.sa-mobile-header')
+      const topbar = document.querySelector('.sa-topbar')
+      const main = document.querySelector('.sa-mobile-main') || document.querySelector('.sa-main')
+      const first = header?.querySelector('.sa-menu-toggle, .sa-mobile-brand, .sa-header-actions')
+      const hr = header?.getBoundingClientRect()
+      const mr = main?.getBoundingClientRect()
+      return {
+        form: root.dataset.iosForm || '',
+        orientation: root.dataset.pcOrientation || '',
+        device: root.dataset.pcDevice || '',
+        dpr: root.dataset.pcDpr || '',
+        standaloneClass: root.classList.contains('is-pwa-standalone'),
+        legacyClass: root.classList.contains('pwa-standalone'),
+        inlineTop: root.style.getPropertyValue('--pc-header-top-pad'),
+        inlineSafe: root.style.getPropertyValue('--pc-safe-top'),
+        inlineBar: root.style.getPropertyValue('--pc-header-bar-height'),
+        headerExists: Boolean(header),
+        headerRectTop: hr ? hr.top : null,
+        headerHeight: hr ? hr.height : null,
+        headerPadTop: header ? parseFloat(getComputedStyle(header).paddingTop) || 0 : 0,
+        headerPadBottom: header ? parseFloat(getComputedStyle(header).paddingBottom) || 0 : 0,
+        contentTop: first ? first.getBoundingClientRect().top : null,
+        mainTop: mr ? mr.top : null,
+        mainPadTop: main ? parseFloat(getComputedStyle(main).paddingTop) || 0 : 0,
+        topbarTop: topbar ? topbar.getBoundingClientRect().top : null,
+        htmlPadTop: parseFloat(cs.paddingTop) || 0,
+        docOverflow: root.scrollWidth - root.clientWidth,
+        bodyOverflow: document.body.scrollWidth - document.body.clientWidth,
+        innerWidth,
+        innerHeight,
+      }
+    })()`)
+
+    const standaloneDeviceAudit = async () => {
+      const iphoneUA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+      const ipadUA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15'
+      const cases = [
+        { name: 'iPhone 灵动岛 竖屏', form: 'iphone-dynamic-island', device: 'iphone', width: 393, height: 852, dpr: 3, safeTop: 59, ua: iphoneUA, platform: 'iPhone', bottom: 34 },
+        { name: 'iPhone 灵动岛 横屏', form: 'iphone-dynamic-island', device: 'iphone', width: 852, height: 393, dpr: 3, safeTop: 0, ua: iphoneUA, platform: 'iPhone', bottom: 21 },
+        { name: 'iPhone 刘海屏 竖屏', form: 'iphone-notch', device: 'iphone', width: 390, height: 844, dpr: 3, safeTop: 47, ua: iphoneUA, platform: 'iPhone', bottom: 34 },
+        { name: 'iPhone 刘海屏 横屏', form: 'iphone-notch', device: 'iphone', width: 844, height: 390, dpr: 3, safeTop: 0, ua: iphoneUA, platform: 'iPhone', bottom: 21 },
+        { name: 'iPhone 传统屏 竖屏', form: 'iphone-legacy', device: 'iphone', width: 375, height: 667, dpr: 2, safeTop: 0, ua: iphoneUA, platform: 'iPhone', bottom: 0 },
+        { name: 'iPhone 传统屏 横屏', form: 'iphone-legacy', device: 'iphone', width: 667, height: 375, dpr: 2, safeTop: 0, ua: iphoneUA, platform: 'iPhone', bottom: 0 },
+        { name: 'iPad mini 竖屏', form: 'ipad-mini', device: 'ipad', width: 744, height: 1133, dpr: 2, safeTop: 24, ua: ipadUA, platform: 'MacIntel', bottom: 20 },
+        { name: 'iPad mini 横屏', form: 'ipad-mini', device: 'ipad', width: 1133, height: 744, dpr: 2, safeTop: 24, ua: ipadUA, platform: 'MacIntel', bottom: 20 },
+        { name: 'iPad 标准 竖屏', form: 'ipad-standard', device: 'ipad', width: 820, height: 1180, dpr: 2, safeTop: 24, ua: ipadUA, platform: 'MacIntel', bottom: 20 },
+        { name: 'iPad 标准 横屏', form: 'ipad-standard', device: 'ipad', width: 1180, height: 820, dpr: 2, safeTop: 24, ua: ipadUA, platform: 'MacIntel', bottom: 20 },
+        { name: 'iPad Pro 竖屏', form: 'ipad-pro-13', device: 'ipad', width: 1024, height: 1366, dpr: 2, safeTop: 24, ua: ipadUA, platform: 'MacIntel', bottom: 20 },
+        { name: 'iPad Pro 横屏', form: 'ipad-pro-13', device: 'ipad', width: 1366, height: 1024, dpr: 2, safeTop: 24, ua: ipadUA, platform: 'MacIntel', bottom: 20 },
+      ]
+      let supported = true
+      try {
+        await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } })
+      } catch {
+        supported = false
+      }
+      if (!supported) {
+        console.log('! safe-area-inset override unavailable; skipped standalone device matrix')
+        return
+      }
+      for (const item of cases) {
+        const label = `standalone ${item.name}`
+        await send('Emulation.setDeviceMetricsOverride', {
+          width: item.width, height: item.height, screenWidth: item.width, screenHeight: item.height,
+          deviceScaleFactor: item.dpr, mobile: true,
+        })
+        await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+        await send('Emulation.setUserAgentOverride', { userAgent: item.ua, platform: item.platform })
+        await send('Emulation.setSafeAreaInsetsOverride', {
+          insets: { top: item.safeTop, bottom: item.bottom, left: 0, right: 0 },
+        })
+        await send('Emulation.setEmulatedMedia', { features: [{ name: 'display-mode', value: 'standalone' }] })
+        await send('Page.navigate', { url: base + '/?device=' + encodeURIComponent(item.name) })
+        await eventually(async () => {
+          try {
+            return await evaluate(`Boolean(document.querySelector('.sa-mobile-header'))`)
+          } catch { return false }
+        }, `${label}: mobile layout did not render`, 260)
+        // headless CDP 的 display-mode 模拟不稳定：直接标记 pwa-standalone，由运行时模块接管变量刷新
+        await evaluate(`document.documentElement.classList.add('pwa-standalone')`)
+        await eventually(async () => {
+          try {
+            return await evaluate(`Boolean(document.documentElement.dataset.iosForm)`)
+          } catch { return false }
+        }, `${label}: standalone device profile did not apply`, 120)
+        await delay(180)
+        const report = await readHeaderState()
+        assert.equal(report.form, item.form, `${label}: data-ios-form ${report.form}`)
+        assert.equal(report.device, item.device, `${label}: data-pc-device ${report.device}`)
+        assert.equal(report.orientation, item.width > item.height ? 'landscape' : 'portrait', `${label}: orientation ${report.orientation}`)
+        assert.equal(report.standaloneClass, true, `${label}: is-pwa-standalone class missing`)
+        assert.equal(report.legacyClass, true, `${label}: pwa-standalone class missing`)
+        assert.equal(report.inlineTop, `${report.headerPadTop}px`, `${label}: inline top pad mismatch (${report.inlineTop} vs ${report.headerPadTop})`)
+        assert.equal(report.inlineBar, '44px', `${label}: header bar variable ${report.inlineBar}`)
+        assert.equal(report.headerExists, true, `${label}: mobile header missing`)
+        assert.ok(report.headerPadTop >= item.safeTop - 0.5, `${label}: header padding-top ${report.headerPadTop} overlaps safe area ${item.safeTop}`)
+        assert.ok(report.headerPadTop <= item.safeTop + 10, `${label}: header padding-top ${report.headerPadTop} wastes space (safe ${item.safeTop})`)
+        assert.ok(report.contentTop >= item.safeTop - 0.5, `${label}: header content overlaps status bar (${report.contentTop} < ${item.safeTop})`)
+        assert.ok(report.contentTop <= report.headerPadTop + 2.5, `${label}: header content pushed down (${report.contentTop} vs pad ${report.headerPadTop})`)
+        assert.ok(report.headerHeight >= 44 && report.headerHeight <= report.headerPadTop + 58, `${label}: header height ${report.headerHeight}`)
+        assert.ok(report.mainTop >= report.headerRectTop + report.headerHeight - 1, `${label}: main overlaps header (${report.mainTop})`)
+        assert.ok(report.docOverflow <= 1, `${label}: document overflow ${report.docOverflow}`)
+        assert.ok(report.bodyOverflow <= 1, `${label}: body overflow ${report.bodyOverflow}`)
+        results.push(`${label}: PASS`)
+        console.log(`✓ ${label} (${report.form}, pad ${report.headerPadTop}, safe ${item.safeTop})`)
+      }
+
+      // 普通 Safari 浏览器（非 standalone）不得叠加双倍留白
+      const normalCases = [
+        { name: 'normal iPhone Safari', width: 390, height: 844, safeTop: 47, ua: iphoneUA, platform: 'iPhone', mobile: true },
+        { name: 'normal iPhone Safari no-notch', width: 375, height: 667, safeTop: 0, ua: iphoneUA, platform: 'iPhone', mobile: true },
+      ]
+      for (const item of normalCases) {
+        const label = item.name
+        await send('Emulation.setDeviceMetricsOverride', {
+          width: item.width, height: item.height, screenWidth: item.width, screenHeight: item.height,
+          deviceScaleFactor: 3, mobile: true,
+        })
+        await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+        await send('Emulation.setUserAgentOverride', { userAgent: item.ua, platform: item.platform })
+        await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: item.safeTop, bottom: 34, left: 0, right: 0 } })
+        await send('Emulation.setEmulatedMedia', { features: [] })
+        await send('Page.navigate', { url: base + '/?normal=' + encodeURIComponent(item.name) })
+        await eventually(async () => {
+          try { return await evaluate(`Boolean(document.querySelector('.sa-mobile-header'))`) } catch { return false }
+        }, `${label}: mobile header did not render`, 260)
+        await delay(180)
+        const report = await readHeaderState()
+        assert.equal(report.standaloneClass, false, `${label}: standalone class leaked in normal browser`)
+        assert.equal(report.legacyClass, false, `${label}: legacy standalone class leaked`)
+        assert.equal(report.form, '', `${label}: data-ios-form leaked (${report.form})`)
+        assert.equal(report.inlineTop, '', `${label}: inline standalone top pad leaked (${report.inlineTop})`)
+        assert.equal(report.inlineSafe, '', `${label}: inline safe top leaked`)
+        assert.ok(report.headerPadTop >= item.safeTop && report.headerPadTop <= item.safeTop + (item.safeTop === 0 ? 14 : 8), `${label}: unexpected padding-top ${report.headerPadTop} (safe ${item.safeTop})`)
+        assert.ok(report.contentTop >= item.safeTop - 0.5, `${label}: header content overlaps status bar`)
+        assert.ok(report.docOverflow <= 1, `${label}: document overflow ${report.docOverflow}`)
+        results.push(`${label}: PASS`)
+        console.log(`✓ ${label} (pad ${report.headerPadTop}, safe ${item.safeTop})`)
+      }
+      // 桌面普通浏览器与桌面 PWA standalone 均不得产生额外留白
+      for (const standalone of [false, true]) {
+        const label = standalone ? 'desktop PWA standalone' : 'desktop normal browser'
+        await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, screenWidth: 1440, screenHeight: 900, deviceScaleFactor: 1, mobile: false })
+        await send('Emulation.setTouchEmulationEnabled', { enabled: false })
+        await send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', platform: 'MacIntel' })
+        await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } })
+        await send('Emulation.setEmulatedMedia', { features: standalone ? [{ name: 'display-mode', value: 'standalone' }] : [] })
+        await send('Page.navigate', { url: base + '/?desktop=' + (standalone ? 'standalone' : 'browser') })
+        await eventually(async () => {
+          try { return await evaluate(`Boolean(document.querySelector('.sa-topbar'))`) } catch { return false }
+        }, `${label}: desktop topbar did not render`, 260)
+        if (standalone) {
+          await evaluate(`document.documentElement.classList.add('pwa-standalone')`)
+          await eventually(async () => {
+            try { return await evaluate(`document.documentElement.dataset.iosForm === 'desktop'`) } catch { return false }
+          }, `${label}: desktop profile did not apply`, 120)
+        }
+        await delay(160)
+        const report = await readHeaderState()
+        assert.equal(report.standaloneClass, standalone, `${label}: standalone class state`)
+        assert.equal(report.form, standalone ? 'desktop' : '', `${label}: data-ios-form ${report.form}`)
+        assert.equal(report.htmlPadTop, 0, `${label}: html extra padding ${report.htmlPadTop}`)
+        assert.ok(Math.abs((report.topbarTop ?? 0)) <= 0.5, `${label}: topbar shifted down (${report.topbarTop})`)
+        assert.ok(report.docOverflow <= 1, `${label}: document overflow ${report.docOverflow}`)
+        results.push(`${label}: PASS`)
+        console.log(`✓ ${label} (topbar ${report.topbarTop})`)
+      }
+
+      // 恢复默认环境
+      await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } })
+      await send('Emulation.setEmulatedMedia', { features: [] })
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false })
+    }
+
     const glassAudit = async (label, mobile, width) => {
       const glass = await evaluate(`(() => {
         const pick = (selector) => {
@@ -1217,6 +1695,62 @@ async function main() {
     }
     try { await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } }) } catch { /* ignore */ }
     try { await send('Emulation.setEmulatedMedia', { features: [] }) } catch { /* ignore */ }
+
+    // standalone 设备矩阵：刘海/灵动岛/传统屏 + 三类 iPad 横竖屏 + 普通浏览器/桌面不双倍留白
+    const defaultUserAgent = await evaluate('navigator.userAgent')
+    const defaultPlatform = await evaluate('navigator.platform')
+    await standaloneDeviceAudit()
+    await send('Emulation.setUserAgentOverride', { userAgent: defaultUserAgent, platform: defaultPlatform })
+    await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } })
+    await send('Emulation.setEmulatedMedia', { features: [] })
+
+    // 移动端首页：继续阅读单行横滑 + Banner 手势/指示点动画
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: 390, height: 844, screenWidth: 390, screenHeight: 844, deviceScaleFactor: 2, mobile: true,
+    })
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+    await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34, left: 0, right: 0 } })
+    await send('Emulation.setEmulatedMedia', { features: [] })
+    await send('Page.navigate', { url: base + '/?verify=mobile' })
+    await eventually(async () => {
+      try { return await evaluate(`Boolean(document.querySelector('.style-a-mobile .pa-hero-slide.is-active'))`) } catch { return false }
+    }, 'mobile verify page did not render', 260)
+    await delay(280)
+    errors.length = 0
+    await continueRailAudit('mobile continue rail')
+    await bannerAudit('mobile banner motion', true)
+
+    // 桌面端：Banner 箭头/指示点过渡 + 继续阅读原有网格布局
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: 1280, height: 800, screenWidth: 1280, screenHeight: 800, deviceScaleFactor: 1, mobile: false,
+    })
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false })
+    await send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } })
+    await send('Emulation.setEmulatedMedia', { features: [] })
+    await send('Page.navigate', { url: base + '/?verify=desktop' })
+    await eventually(async () => {
+      try { return await evaluate(`Boolean(document.querySelector('.style-a .pa-hero-slide.is-active'))`) } catch { return false }
+    }, 'desktop verify page did not render', 260)
+    await delay(280)
+    errors.length = 0
+    await bannerAudit('desktop banner motion', false)
+    const desktopContinue = await evaluate(`(() => {
+      const grid = document.querySelector('.pa-continue-grid')
+      if (!grid) return { missing: true }
+      const cs = getComputedStyle(grid)
+      const gr = grid.getBoundingClientRect()
+      const items = [...grid.children].map(el => el.getBoundingClientRect())
+      const columns = new Set(items.filter(r => Math.abs(r.top - items[0].top) <= 1).map(r => Math.round(r.left))).size
+      return { missing: false, display: cs.display, overflowX: cs.overflowX, columns, itemCount: items.length, width: gr.width, firstWidth: items[0]?.width || 0 }
+    })()`)
+    assert.equal(desktopContinue.missing, false, 'desktop continue grid missing')
+    assert.equal(desktopContinue.display, 'grid', `desktop continue grid display ${desktopContinue.display}`)
+    assert.ok(desktopContinue.columns >= 2, `desktop continue grid should keep multi-column layout (${desktopContinue.columns})`)
+    assert.ok(desktopContinue.overflowX !== 'auto' && desktopContinue.overflowX !== 'scroll', `desktop continue grid overflow-x ${desktopContinue.overflowX}`)
+    assert.ok(desktopContinue.itemCount >= 2, `desktop continue items ${desktopContinue.itemCount}`)
+    assert.ok(desktopContinue.firstWidth < desktopContinue.width - 10, `desktop continue card unexpectedly full width (${desktopContinue.firstWidth}/${desktopContinue.width})`)
+    results.push('desktop continue grid unchanged: PASS')
+    console.log(`✓ desktop continue grid unchanged (${desktopContinue.columns} columns)`)
   } finally {
     dbg?.close()
     if (browser?.pid && browser.exitCode === null) {

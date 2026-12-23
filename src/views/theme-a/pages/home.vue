@@ -2,14 +2,32 @@
 	<div class="sa-home">
 		<!-- Hero 行：左侧随机漫画 Banner + 右侧今日推荐毛玻璃卡片 -->
 		<div class="pa-hero-row">
-			<section class="pa-hero" aria-label="随机漫画推荐" @mouseenter="pauseCarousel" @mouseleave="resumeCarousel" @touchstart.passive="onHeroTouchStart" @touchend.passive="onHeroTouchEnd" @touchcancel.passive="onHeroTouchCancel">
+			<section
+				ref="heroEl"
+				class="pa-hero"
+				:class="{ 'is-dragging': heroDragging, 'is-animating': heroAnimating, 'is-snapping': heroSnapping }"
+				:style="heroAnimStyle"
+				:data-hero-dir="heroDir"
+				aria-label="随机漫画推荐"
+				@mouseenter="onHeroMouseEnter"
+				@mouseleave="onHeroMouseLeave"
+				@pointerdown="onHeroPointerDown"
+				@click.capture="onHeroClickCapture"
+				@dragstart.prevent
+			>
 				<template v-if="slides.length">
 					<div class="pa-hero-track">
 						<div
 							v-for="(slide, index) in slides"
 							:key="slide.id"
 							class="pa-hero-slide"
-							:class="{ 'is-active': index === currentSlide }"
+							:class="{
+								'is-active': index === currentSlide,
+								'is-leaving': index === heroLeavingIndex,
+								'is-drag-peer': isSlideDragPeer(index),
+							}"
+							:style="heroSlideStyle(index)"
+							:data-slide-index="index"
 							:aria-hidden="index !== currentSlide"
 						>
 							<img
@@ -380,14 +398,37 @@ const heroError = ref('')
 const heroRetryPending = ref(false)
 const slides = computed<HeroSlide[]>(() => heroSlides.value)
 const currentSlide = ref(0)
+const heroEl = ref<HTMLElement | null>(null)
+const heroDir = ref<'' | 'next' | 'prev'>('')
+const heroLeavingIndex = ref<number | null>(null)
+const heroAnimating = ref(false)
+const heroDragging = ref(false)
+const heroSnapping = ref(false)
+const heroAnimFromX = ref(0)
+const dragOffset = ref(0)
 const HERO_MAX_AUTO_RETRIES = 3
 const HERO_CACHE_TTL = 10 * 60 * 1000
 const HERO_COVER_TIMEOUT = 5000
 const HERO_DETAIL_TIMEOUT = 2500
 const HERO_IMAGE_MAX_RETRIES = 2
+const HERO_ANIM_MS = 620
+const HERO_DRAG_SLOP = 8
+const HERO_FLICK_VELOCITY = 0.42
 let carouselTimer: number | undefined
-let heroTouchX = 0
 let heroRetryTimer: number | undefined
+let heroAnimTimer: number | undefined
+let heroSnapTimer: number | undefined
+let heroSuppressClickTimer: number | undefined
+let heroHovering = false
+let heroPointerId: number | null = null
+let heroDragStartX = 0
+let heroDragStartY = 0
+let heroDragRawX = 0
+let heroDragLastX = 0
+let heroDragLastTime = 0
+let heroDragVelocity = 0
+let heroDragLock: '' | 'x' | 'y' = ''
+let heroSuppressClick = false
 let heroGeneration = 0
 let heroAttempt = 0
 const heroCoverPending = new Set<number>()
@@ -395,19 +436,144 @@ const heroImageRetryCounts = new Map<string, number>()
 const heroImageRetryTimers = new Map<string, number>()
 const heroInfoPending = new Set<number>()
 
+function prefersReducedMotion() {
+	return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+}
+
+function heroCalcX(base: string, offset: number) {
+	const sign = offset < 0 ? '-' : '+'
+	return `calc(${base} ${sign} ${Math.abs(offset).toFixed(2)}px)`
+}
+
+const heroAnimStyle = computed(() => {
+	const x = heroAnimFromX.value
+	const dir = heroDir.value
+	if (!heroDir.value) return undefined
+	// 下一张：旧项向左滑出，新项从右滑入；上一张方向相反
+	const leaveFrom = `translate3d(${x.toFixed(2)}px, 0, 0) scale(1)`
+	const enterBase = dir === 'next' ? '100%' : '-100%'
+	const enterFrom = `translate3d(${heroCalcX(enterBase, x)}, 0, 0) scale(0.985)`
+	return {
+		'--hero-leave-from': leaveFrom,
+		'--hero-enter-from': enterFrom,
+	}
+})
+
+function isSlideDragPeer(index: number) {
+	if (!heroDragging.value) return false
+	const len = slides.value.length
+	if (len < 2) return false
+	const current = currentSlide.value
+	if (dragOffset.value < 0) return index === (current + 1) % len
+	if (dragOffset.value > 0) return index === (current + len - 1) % len
+	return false
+}
+
+function heroSlideStyle(index: number) {
+	if (!heroDragging.value) return undefined
+	const len = slides.value.length
+	const current = currentSlide.value
+	const x = dragOffset.value
+	if (len < 2 || !x) return undefined
+	const width = Math.max(1, heroEl.value?.clientWidth || 360)
+	const progress = Math.min(1, Math.abs(x) / width)
+	if (index === current) {
+		return {
+			transform: `translate3d(${x.toFixed(2)}px, 0, 0) scale(${(1 - progress * 0.018).toFixed(4)})`,
+			opacity: String(1 - progress * 0.16),
+		}
+	}
+	if (x < 0 && index === (current + 1) % len) {
+		return {
+			transform: `translate3d(${heroCalcX('100%', x)}, 0, 0) scale(${(0.965 + progress * 0.035).toFixed(4)})`,
+			opacity: String(Math.min(1, progress * 1.35)),
+		}
+	}
+	if (x > 0 && index === (current + len - 1) % len) {
+		return {
+			transform: `translate3d(${heroCalcX('-100%', x)}, 0, 0) scale(${(0.965 + progress * 0.035).toFixed(4)})`,
+			opacity: String(Math.min(1, progress * 1.35)),
+		}
+	}
+	return undefined
+}
+
+function clearHeroAnimTimers() {
+	if (heroAnimTimer !== undefined) { window.clearTimeout(heroAnimTimer); heroAnimTimer = undefined }
+	if (heroSnapTimer !== undefined) { window.clearTimeout(heroSnapTimer); heroSnapTimer = undefined }
+}
+
+function finishHeroTransition() {
+	clearHeroAnimTimers()
+	heroAnimating.value = false
+	heroSnapping.value = false
+	heroLeavingIndex.value = null
+	heroDir.value = ''
+	heroAnimFromX.value = 0
+}
+
+function scheduleHeroAnimEnd() {
+	if (heroAnimTimer !== undefined) window.clearTimeout(heroAnimTimer)
+	const delay = prefersReducedMotion() ? 0 : HERO_ANIM_MS + 30
+	heroAnimTimer = window.setTimeout(() => {
+		heroAnimTimer = undefined
+		heroAnimating.value = false
+		heroLeavingIndex.value = null
+		heroDir.value = ''
+		heroAnimFromX.value = 0
+	}, delay)
+}
+
+function transitionToSlide(index: number, dir: 1 | -1, fromX = 0) {
+	const len = slides.value.length
+	if (len < 2) return
+	const target = ((index % len) + len) % len
+	if (target === currentSlide.value) return
+	if (heroSnapTimer !== undefined) { window.clearTimeout(heroSnapTimer); heroSnapTimer = undefined }
+	heroSnapping.value = false
+	heroDragging.value = false
+	dragOffset.value = 0
+	heroLeavingIndex.value = currentSlide.value
+	heroDir.value = dir > 0 ? 'next' : 'prev'
+	heroAnimFromX.value = fromX
+	heroAnimating.value = true
+	currentSlide.value = target
+	scheduleHeroAnimEnd()
+}
+
 function startCarousel() {
 	pauseCarousel()
 	if (slides.value.length < 2) return
 	carouselTimer = window.setInterval(() => {
-		currentSlide.value = (currentSlide.value + 1) % slides.value.length
+		if (slides.value.length < 2) return
+		transitionToSlide((currentSlide.value + 1) % slides.value.length, 1)
 	}, 6000)
 }
 function pauseCarousel() {
 	if (carouselTimer !== undefined) { window.clearInterval(carouselTimer); carouselTimer = undefined }
 }
 function resumeCarousel() { startCarousel() }
+function onHeroMouseEnter() {
+	heroHovering = true
+	pauseCarousel()
+}
+function onHeroMouseLeave() {
+	heroHovering = false
+	resumeCarousel()
+}
 function goSlide(index: number) {
-	currentSlide.value = index
+	const len = slides.value.length
+	if (!len) return
+	const target = ((index % len) + len) % len
+	if (target === currentSlide.value) {
+		startCarousel()
+		return
+	}
+	let dir: 1 | -1
+	if (currentSlide.value === len - 1 && target === 0) dir = 1
+	else if (currentSlide.value === 0 && target === len - 1) dir = -1
+	else dir = target > currentSlide.value ? 1 : -1
+	transitionToSlide(target, dir)
 	startCarousel()
 }
 function nextSlide() { goSlide((currentSlide.value + 1) % slides.value.length) }
@@ -416,29 +582,158 @@ function isSlideNear(index: number) {
 	const len = slides.value.length
 	if (!len) return false
 	const current = currentSlide.value % len
-	return index === current || index === (current + 1) % len
+	return index === current || index === (current + 1) % len || index === (current + len - 1) % len
 }
 function nearSlideIndices() {
 	const len = heroSlides.value.length
 	if (!len) return []
 	const current = currentSlide.value % len
 	const indices = [current]
-	if (len > 1) indices.push((current + 1) % len)
+	if (len > 1) {
+		indices.push((current + 1) % len)
+		if (len > 2) indices.push((current + len - 1) % len)
+	}
 	return indices
 }
-function onHeroTouchStart(event: TouchEvent) {
-	heroTouchX = event.touches[0]?.clientX ?? 0
+
+function clearHeroPointerListeners() {
+	if (typeof window === 'undefined') return
+	window.removeEventListener('pointermove', onHeroPointerMove)
+	window.removeEventListener('pointerup', onHeroPointerUp)
+	window.removeEventListener('pointercancel', onHeroPointerCancel)
+}
+
+function resetHeroClickGuardSoon() {
+	if (heroSuppressClickTimer !== undefined) window.clearTimeout(heroSuppressClickTimer)
+	heroSuppressClickTimer = window.setTimeout(() => {
+		heroSuppressClickTimer = undefined
+		heroSuppressClick = false
+	}, 360)
+}
+
+function onHeroPointerDown(event: PointerEvent) {
+	if (slides.value.length < 2) return
+	if (event.pointerType === 'mouse' && event.button !== 0) return
+	const target = event.target as HTMLElement | null
+	if (target?.closest('.pa-hero-arrow, .pa-hero-dots')) return
+	if (heroAnimating.value) finishHeroTransition()
+	if (heroSnapTimer !== undefined) { window.clearTimeout(heroSnapTimer); heroSnapTimer = undefined }
+	heroSnapping.value = false
+	if (heroSuppressClickTimer !== undefined) { window.clearTimeout(heroSuppressClickTimer); heroSuppressClickTimer = undefined }
+	heroSuppressClick = false
 	pauseCarousel()
+	heroPointerId = event.pointerId
+	heroDragStartX = event.clientX
+	heroDragStartY = event.clientY
+	heroDragRawX = 0
+	heroDragLock = ''
+	heroDragVelocity = 0
+	heroDragLastX = event.clientX
+	heroDragLastTime = performance.now()
+	dragOffset.value = 0
+	clearHeroPointerListeners()
+	window.addEventListener('pointermove', onHeroPointerMove, { passive: false })
+	window.addEventListener('pointerup', onHeroPointerUp)
+	window.addEventListener('pointercancel', onHeroPointerCancel)
 }
-function onHeroTouchEnd(event: TouchEvent) {
-	const delta = (event.changedTouches[0]?.clientX ?? 0) - heroTouchX
-	if (Math.abs(delta) > 40 && slides.value.length > 1) {
-		currentSlide.value = (currentSlide.value + (delta < 0 ? 1 : slides.value.length - 1)) % slides.value.length
+
+function onHeroPointerMove(event: PointerEvent) {
+	if (heroPointerId === null || event.pointerId !== heroPointerId) return
+	const dx = event.clientX - heroDragStartX
+	const dy = event.clientY - heroDragStartY
+	if (!heroDragLock) {
+		if (Math.max(Math.abs(dx), Math.abs(dy)) < HERO_DRAG_SLOP) return
+		// 方向锁：横向意图才进入拖拽，纵向留给页面滚动
+		heroDragLock = Math.abs(dx) >= Math.abs(dy) * 1.1 ? 'x' : 'y'
+		if (heroDragLock === 'y') return
+		heroDragging.value = true
+		heroSnapping.value = false
+		heroSuppressClick = true
 	}
-	startCarousel()
+	if (heroDragLock !== 'x') return
+	if (event.cancelable) event.preventDefault()
+	const len = slides.value.length
+	const atFirst = currentSlide.value <= 0
+	const atLast = currentSlide.value >= len - 1
+	let offset = dx
+	if ((dx > 0 && atFirst) || (dx < 0 && atLast)) offset = dx * 0.30
+	const width = Math.max(1, heroEl.value?.clientWidth || 360)
+	const limit = width * 0.96
+	if (Math.abs(offset) > limit) {
+		const extra = Math.abs(offset) - limit
+		offset = Math.sign(offset) * (limit + extra * 0.16)
+	}
+	heroDragRawX = dx
+	dragOffset.value = offset
+	const now = performance.now()
+	const dt = now - heroDragLastTime
+	if (dt > 0) {
+		const instant = (event.clientX - heroDragLastX) / dt
+		heroDragVelocity = dt > 140 ? instant : heroDragVelocity * 0.55 + instant * 0.45
+		heroDragLastX = event.clientX
+		heroDragLastTime = now
+	}
 }
-function onHeroTouchCancel() {
-	startCarousel()
+
+function snapHeroBack() {
+	heroDragging.value = false
+	heroSnapping.value = true
+	dragOffset.value = 0
+	heroDragRawX = 0
+	if (heroSnapTimer !== undefined) window.clearTimeout(heroSnapTimer)
+	heroSnapTimer = window.setTimeout(() => {
+		heroSnapTimer = undefined
+		heroSnapping.value = false
+	}, prefersReducedMotion() ? 0 : 480)
+}
+
+function endHeroPointer(event: PointerEvent, allowSwitch: boolean) {
+	if (heroPointerId === null || event.pointerId !== heroPointerId) return
+	heroPointerId = null
+	clearHeroPointerListeners()
+	const wasDragging = heroDragging.value && heroDragLock === 'x'
+	const lock = heroDragLock
+	const rawX = heroDragRawX
+	const offset = dragOffset.value
+	const pointerType = event.pointerType || 'touch'
+	heroDragLock = ''
+	if (!wasDragging) {
+		if (!heroHovering) resumeCarousel()
+		return
+	}
+	const now = performance.now()
+	const velocity = now - heroDragLastTime > 140 ? 0 : heroDragVelocity
+	const width = Math.max(1, heroEl.value?.clientWidth || 360)
+	const threshold = Math.min(96, Math.max(48, width * 0.16))
+	const flick = Math.abs(velocity) >= HERO_FLICK_VELOCITY && Math.abs(rawX) >= 22
+	const passed = allowSwitch && (Math.abs(rawX) >= threshold || flick)
+	let dir = 0
+	if (passed) dir = flick && Math.abs(rawX) < threshold ? (velocity < 0 ? -1 : 1) : (rawX < 0 ? -1 : 1)
+	const len = slides.value.length
+	let target = -1
+	if (dir < 0 && currentSlide.value < len - 1) target = currentSlide.value + 1
+	else if (dir > 0 && currentSlide.value > 0) target = currentSlide.value - 1
+	if (target >= 0) {
+		transitionToSlide(target, dir < 0 ? 1 : -1, offset)
+	} else {
+		snapHeroBack()
+	}
+	if (pointerType !== 'mouse' && !heroHovering) resumeCarousel()
+	heroSuppressClick = true
+	resetHeroClickGuardSoon()
+}
+
+function onHeroPointerUp(event: PointerEvent) {
+	endHeroPointer(event, true)
+}
+function onHeroPointerCancel(event: PointerEvent) {
+	endHeroPointer(event, false)
+}
+function onHeroClickCapture(event: MouseEvent) {
+	if (!heroSuppressClick) return
+	heroSuppressClick = false
+	event.preventDefault()
+	event.stopPropagation()
 }
 
 function shuffle<T>(list: T[]): T[] {
@@ -1422,6 +1717,10 @@ onBeforeUnmount(() => {
 	active = false
 	clearHeroRetry()
 	clearHeroImageRetries()
+	clearHeroAnimTimers()
+	clearHeroPointerListeners()
+	if (heroSuppressClickTimer !== undefined) { window.clearTimeout(heroSuppressClickTimer); heroSuppressClickTimer = undefined }
+	heroSuppressClick = false
 	heroGeneration += 1
 	window.removeEventListener('click', onHomeGlobalClick)
 	window.removeEventListener('resize', syncViewportWidth)
@@ -1446,6 +1745,8 @@ onBeforeUnmount(() => {
 }
 .pa-hero {
 	--hero-cover-w: 150px;
+	--hero-ease: cubic-bezier(0.22, 1, 0.36, 1);
+	--hero-dur: 620ms;
 	position: relative;
 	height: 280px;
 	border-radius: 20px;
@@ -1454,7 +1755,10 @@ onBeforeUnmount(() => {
 	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 14px 38px rgba(66, 78, 156, 0.18);
 	isolation: isolate;
 	min-width: 0;
+	touch-action: pan-y;
+	cursor: grab;
 }
+.pa-hero.is-dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 .pa-hero::after {
 	content: "";
 	position: absolute;
@@ -1470,11 +1774,101 @@ onBeforeUnmount(() => {
 	position: absolute;
 	inset: 0;
 	opacity: 0;
-	transform: scale(1.012);
-	transition: opacity 520ms ease, transform 820ms cubic-bezier(0.2, 0.7, 0.3, 1);
+	transform: translate3d(0, 0, 0) scale(1.012);
+	transition: opacity 460ms var(--hero-ease), transform 460ms var(--hero-ease);
+	pointer-events: none;
+	will-change: transform, opacity;
+	backface-visibility: hidden;
+}
+.pa-hero-slide.is-active {
+	z-index: 2;
+	opacity: 1;
+	transform: translate3d(0, 0, 0) scale(1);
+	pointer-events: auto;
+}
+.pa-hero-slide.is-leaving {
+	z-index: 3;
+	opacity: 1;
 	pointer-events: none;
 }
-.pa-hero-slide.is-active { opacity: 1; transform: scale(1); pointer-events: auto; }
+.pa-hero.is-dragging .pa-hero-slide { transition: none; }
+.pa-hero.is-dragging .pa-hero-slide.is-drag-peer { z-index: 1; }
+.pa-hero.is-dragging .pa-hero-slide.is-active { z-index: 2; }
+.pa-hero.is-animating[data-hero-dir="next"] .pa-hero-slide.is-active {
+	animation: pa-hero-enter-next var(--hero-dur) var(--hero-ease) both;
+}
+.pa-hero.is-animating[data-hero-dir="next"] .pa-hero-slide.is-leaving {
+	animation: pa-hero-leave-next var(--hero-dur) var(--hero-ease) both;
+}
+.pa-hero.is-animating[data-hero-dir="prev"] .pa-hero-slide.is-active {
+	animation: pa-hero-enter-prev var(--hero-dur) var(--hero-ease) both;
+}
+.pa-hero.is-animating[data-hero-dir="prev"] .pa-hero-slide.is-leaving {
+	animation: pa-hero-leave-prev var(--hero-dur) var(--hero-ease) both;
+}
+@keyframes pa-hero-enter-next {
+	from { opacity: 0.42; transform: var(--hero-enter-from, translate3d(100%, 0, 0) scale(0.985)); }
+	to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes pa-hero-leave-next {
+	from { opacity: 1; transform: var(--hero-leave-from, translate3d(0, 0, 0) scale(1)); }
+	to { opacity: 0; transform: translate3d(-100%, 0, 0) scale(1.012); }
+}
+@keyframes pa-hero-enter-prev {
+	from { opacity: 0.42; transform: var(--hero-enter-from, translate3d(-100%, 0, 0) scale(0.985)); }
+	to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes pa-hero-leave-prev {
+	from { opacity: 1; transform: var(--hero-leave-from, translate3d(0, 0, 0) scale(1)); }
+	to { opacity: 0; transform: translate3d(100%, 0, 0) scale(1.012); }
+}
+/* 进入内容的错峰位移淡入：标签/标题/胶囊/按钮逐级跟随 */
+.pa-hero.is-animating[data-hero-dir] .pa-hero-slide.is-active .pa-hero-content > * {
+	animation: pa-hero-copy-next 440ms var(--hero-ease) both;
+}
+.pa-hero.is-animating[data-hero-dir="prev"] .pa-hero-slide.is-active .pa-hero-content > * {
+	animation-name: pa-hero-copy-prev;
+}
+.pa-hero.is-animating[data-hero-dir] .pa-hero-slide.is-active .pa-hero-content > :nth-child(1) { animation-delay: 10ms; }
+.pa-hero.is-animating[data-hero-dir] .pa-hero-slide.is-active .pa-hero-content > :nth-child(2) { animation-delay: 45ms; }
+.pa-hero.is-animating[data-hero-dir] .pa-hero-slide.is-active .pa-hero-content > :nth-child(3) { animation-delay: 80ms; }
+.pa-hero.is-animating[data-hero-dir] .pa-hero-slide.is-active .pa-hero-content > :nth-child(4) { animation-delay: 115ms; }
+@keyframes pa-hero-copy-next {
+	from { opacity: 0; transform: translate3d(26px, 4px, 0); }
+	to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes pa-hero-copy-prev {
+	from { opacity: 0; transform: translate3d(-26px, 4px, 0); }
+	to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.pa-hero.is-animating[data-hero-dir] .pa-hero-slide.is-active .pa-hero-bg {
+	animation: pa-hero-bg-settle 820ms var(--hero-ease) both;
+}
+@keyframes pa-hero-bg-settle {
+	from { transform: scale(1.12); }
+	to { transform: scale(1.08); }
+}
+.pa-hero.is-animating[data-hero-dir] .pa-hero-slide.is-active .pa-hero-glass {
+	animation: pa-hero-glass-in 560ms ease both;
+}
+@keyframes pa-hero-glass-in {
+	from { opacity: 0.42; }
+	to { opacity: 1; }
+}
+.pa-hero.is-animating[data-hero-dir="next"] .pa-hero-slide.is-active .pa-hero-cover-frame {
+	animation: pa-hero-cover-next 600ms var(--hero-ease) both;
+}
+.pa-hero.is-animating[data-hero-dir="prev"] .pa-hero-slide.is-active .pa-hero-cover-frame {
+	animation: pa-hero-cover-prev 600ms var(--hero-ease) both;
+}
+@keyframes pa-hero-cover-next {
+	from { opacity: 0.4; transform: translate3d(20px, 6px, 0) scale(0.96); }
+	to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes pa-hero-cover-prev {
+	from { opacity: 0.4; transform: translate3d(-20px, 6px, 0) scale(0.96); }
+	to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
 .pa-hero-bg {
 	position: absolute;
 	inset: 0;
@@ -1753,6 +2147,7 @@ onBeforeUnmount(() => {
 	transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease;
 }
 .pa-hero-arrow:hover { transform: translateY(-50%) scale(1.06); background: rgba(255, 255, 255, 0.34); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 10px 20px rgba(40, 60, 160, 0.24); }
+.pa-hero-arrow:active { transform: translateY(-50%) scale(0.92); }
 .pa-hero-arrow.is-prev { left: 14px; }
 .pa-hero-arrow.is-next { right: 14px; }
 
@@ -1843,8 +2238,9 @@ onBeforeUnmount(() => {
 	border-radius: 999px;
 	background: rgba(255, 255, 255, 0.58);
 	cursor: pointer;
-	transition: width 220ms ease, background-color 220ms ease;
+	transition: width 380ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease, box-shadow 260ms ease, transform 220ms ease;
 }
+.pa-hero-dots button:hover { transform: scale(1.25); }
 .pa-hero-dots button.active {
 	width: 20px;
 	background: #fff;
@@ -2191,6 +2587,37 @@ onBeforeUnmount(() => {
 }
 .pa-continue-grid > * { min-width: 0; }
 
+/* 移动端窄屏「继续阅读」：保持原卡片尺寸，改为单行横向跟手滑动 */
+@media (max-width: 767px) and (max-height: 1000px) {
+	.pa-continue-grid {
+		display: flex;
+		flex-wrap: nowrap;
+		grid-template-columns: none;
+		gap: 9px;
+		max-width: 100%;
+		overflow-x: auto;
+		overflow-y: hidden;
+		-webkit-overflow-scrolling: touch;
+		overscroll-behavior-x: contain;
+		scroll-snap-type: x proximity;
+		scroll-padding-inline: 0;
+		scrollbar-width: none;
+		-ms-overflow-style: none;
+		touch-action: pan-x pan-y;
+		padding: 4px 0 10px;
+		margin: -4px 0 -10px;
+		box-sizing: border-box;
+	}
+	.pa-continue-grid::-webkit-scrollbar { display: none; width: 0; height: 0; }
+	.pa-continue-grid > * {
+		flex: 0 0 100%;
+		width: 100%;
+		min-width: 0;
+		box-sizing: border-box;
+		scroll-snap-align: start;
+	}
+}
+
 .pa-manga-grid {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2374,5 +2801,16 @@ onBeforeUnmount(() => {
 }
 @media (prefers-reduced-motion: reduce) {
 	.pa-hero-cover-card { animation: none; }
+	.pa-hero-slide,
+	.pa-hero-bg,
+	.pa-hero-glass,
+	.pa-hero-content > *,
+	.pa-hero-cover-frame,
+	.pa-hero-arrow,
+	.pa-hero-dots button {
+		animation-duration: 1ms !important;
+		animation-delay: 0ms !important;
+		transition-duration: 1ms !important;
+	}
 }
 </style>
