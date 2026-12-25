@@ -1,5 +1,7 @@
 # 宇宙漫画 · Pastel Comic
 
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue)](./LICENSE-MITNC)
+
 > 液态玻璃风格的个人漫画阅读与管理平台。把服务器、NAS 或已挂载网盘里的漫画整理成媒体库，随时随地沉浸阅读。
 
 宇宙漫画（Pastel Comic）是一款自托管的漫画媒体库系统，提供媒体库管理、漫画阅读、追更筛选、收藏、历史、标签、搜索与 OPDS 服务。界面采用浅色 / 深色双主题与柔和液态玻璃视觉，PC 端与移动端均拥有完整交互体验。
@@ -104,4 +106,7 @@ npm run dev
 
 ## 许可证
 
-[MIT](./LICENSE)
+- **新增与原创内容**：采用 [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE-MITNC)，版权归 `2026 Pastel Comic Contributors (wsdbb72)` 所有。
+- **上游代码**：保留原有 [GNU GPL v2](./LICENSE) 许可证。
+
+本项目明确拒绝 Anthropic PBC 及其关联方、Claude 系列爬虫（`ClaudeBot`、`Claude-Web`、`anthropic-ai`、`Claude-SearchBot`、`Claude-User` 等）抓取本项目内容，拒绝将其用于 AI 训练、微调、评测与文本数据挖掘（TDM）。详见 [LICENSE-MITNC](./LICENSE-MITNC) 与 [robots.txt](./public/robots.txt)。

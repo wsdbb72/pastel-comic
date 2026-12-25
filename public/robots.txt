@@ -1,0 +1,21 @@
+# 宇宙漫画 · Pastel Comic
+# 拒绝 Anthropic PBC / Claude 爬虫抓取、AI 训练与文本数据挖掘（TDM）。
+# All text and data mining (TDM) rights are expressly reserved.
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Claude-Web
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
+User-agent: Claude-SearchBot
+Disallow: /
+
+User-agent: Claude-User
+Disallow: /
+
+User-agent: *
+Allow: /
