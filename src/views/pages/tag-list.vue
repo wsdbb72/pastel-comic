@@ -7,10 +7,11 @@
           {{ mobileHeaderActions ? `${tags.length}个标签` : `共 ${tags.length} 个标签` }}
         </span>
         <input
+          v-if="!mobileHeaderActions && tags.length"
           v-model="tagSearch"
           class="tm-tag-list-search"
           type="search"
-          placeholder="搜索标签"
+          placeholder="筛选标签名称…"
           aria-label="搜索标签"
           autocomplete="off"
         />
@@ -49,6 +50,16 @@
     </Teleport>
 
     <div ref="headerRef" class="tm-tag-list-header">
+      <div v-if="mobileHeaderActions && tags.length > 12" class="tm-tag-list-mobile-search">
+        <input
+          v-model="tagSearch"
+          class="tm-tag-list-search"
+          type="search"
+          placeholder="筛选标签名称…"
+          aria-label="搜索标签"
+          autocomplete="off"
+        />
+      </div>
       <div v-if="tags.length" class="tm-tag-list-filter" :class="{ 'tm-tag-list-filter--compact': mobileHeaderActions }">
         <TagFilterBar :tags="displayedTags" :model-value="selectedTagIds" @update:model-value="changeTags" />
         <button
@@ -200,7 +211,7 @@ const router = useRouter()
 const listState = useThemeListStateStore()
 const mobileHeaderActions = inject(mobileHeaderActionsKey, null)
 
-const TAG_PREVIEW_LIMIT = 80
+const TAG_PREVIEW_LIMIT = 300
 const tags = ref<TagListItem[]>([])
 const tagSearch = ref('')
 const showAllTags = ref(false)
@@ -369,6 +380,14 @@ function refreshBatch() {
 </script>
 
 <style scoped>
+.tm-tag-list-mobile-search {
+  margin-bottom: 1rem;
+}
+.tm-tag-list-mobile-search .tm-tag-list-search {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+}
 .tm-tag-list-search {
   min-width: 10rem;
   max-width: 22rem;

@@ -369,8 +369,9 @@ function submitSearch() {
     padding-inline: 0;
   }
   .list-page-header--mobile .list-page-filter-button { padding-inline: 0.6rem; }
-
-
+  .list-page-header--mobile .ta-filter-toggle,
+  .list-page-header--mobile .tb-filter-toggle { padding-inline: 0.65rem; gap: 0.25rem; }
+  .list-page-header--mobile :deep(.manga-list-layout-toggle) { padding-inline: 0.55rem; min-width: 3.2rem; }
 }
 .list-page-controls .list-page-panel--filter {
   border-radius: 0;

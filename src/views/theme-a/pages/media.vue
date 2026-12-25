@@ -3,26 +3,51 @@
     <!-- 媒体库列表 -->
     <div class="ta-section" v-if="!selectedMediaId">
       <div class="ta-page-head">
-        <h1>媒体库</h1>
-        <button v-if="isAdmin" class="ta-btn-primary" @click="showAdd = true">+ 新建媒体库</button>
+        <div class="ta-page-title-group">
+          <h1>媒体库</h1>
+          <span v-if="mediaList.length" class="ta-media-total-pill">{{ filteredMedia.length }} / {{ mediaList.length }} 个库 · 共 {{ totalMangaAcrossLibraries }} 部</span>
+        </div>
+        <div class="ta-media-toolbar">
+          <div v-if="mediaList.length > 1" class="ta-media-search">
+            <PastelIcon name="search" :size="14" />
+            <input v-model="mediaKeyword" type="search" placeholder="筛选媒体库名称或路径…" aria-label="筛选媒体库" autocomplete="off" />
+            <button v-if="mediaKeyword" type="button" class="ta-media-search-clear" aria-label="清空筛选" @click="mediaKeyword = ''">
+              <PastelIcon name="x" :size="12" />
+            </button>
+          </div>
+          <select v-if="mediaList.length > 1" v-model="mediaSort" class="ta-select ta-media-sort" aria-label="媒体库排序">
+            <option value="default">默认排序</option>
+            <option value="countDesc">按漫画数</option>
+            <option value="nameAsc">按名称 A-Z</option>
+          </select>
+          <button v-if="isAdmin" class="ta-btn-primary" type="button" @click="showAdd = true">
+            <PastelIcon name="plus" :size="15" />
+            <span>新建媒体库</span>
+          </button>
+        </div>
       </div>
-      <BatchToolbar :batch="mediaBatch" kind="media" :rows="mediaList" :refresh="loadMediaData" />
+      <BatchToolbar :batch="mediaBatch" kind="media" :rows="filteredMedia" :refresh="loadMediaData" />
       <div class="ta-grid">
-        <div v-for="m in mediaList" v-batch-item="mediaBatch.item('media', m)" :key="m.mediaId" class="ta-media-card" v-long-press="() => openThemeActionSheet('media', m)" @click="selectMedia(m)" @contextmenu="openThemeContextMenu($event, 'media', m)">
+        <div v-for="m in filteredMedia" v-batch-item="mediaBatch.item('media', m)" :key="m.mediaId" class="ta-media-card" v-long-press="() => openThemeActionSheet('media', m)" @click="selectMedia(m)" @contextmenu="openThemeContextMenu($event, 'media', m)">
           <div class="ta-media-cover">
             <img v-if="getMediaCover(m)" :src="getMediaCover(m)" alt="" loading="lazy" decoding="async" />
             <div v-else class="ta-media-placeholder">
               <span class="ta-placeholder-icon"><PastelIcon name="folder" :size="38" /></span>
             </div>
+            <span class="ta-media-count-badge">{{ m.mangaCount || 0 }} 部</span>
           </div>
           <div class="ta-media-body">
-            <div class="ta-media-name">{{ m.mediaName }}</div>
+            <div class="ta-media-body-top">
+              <div class="ta-media-name" :title="m.mediaName">{{ m.mediaName }}</div>
+              <PastelIcon name="chevron-right" :size="15" class="ta-media-arrow" />
+            </div>
             <storage-availability-notice :availability="m.availability" compact />
             <div class="ta-media-meta">{{ m.mangaCount || 0 }} 部漫画</div>
-            <div class="ta-media-path">{{ m.mediaPath }}</div>
+            <div v-if="m.mediaPath" class="ta-media-path" :title="m.mediaPath">{{ m.mediaPath }}</div>
           </div>
         </div>
         <div v-if="mediaList.length === 0" class="ta-empty">{{ isAdmin ? '暂无媒体库，点击右上角添加' : '暂无媒体库，请联系管理员添加' }}</div>
+        <div v-else-if="filteredMedia.length === 0" class="ta-empty">未找到匹配的媒体库</div>
       </div>
     </div>
 
@@ -106,6 +131,27 @@ const isAdmin = computed(() => session.isAdmin)
 // 媒体库相关
 const mediaList = ref<mediaType[]>([])
 const showAdd = ref(false)
+const mediaKeyword = ref('')
+const mediaSort = ref<'default' | 'countDesc' | 'nameAsc'>('default')
+
+const totalMangaAcrossLibraries = computed(() =>
+  mediaList.value.reduce((sum, m: any) => sum + (Number(m?.mangaCount) || 0), 0)
+)
+
+const filteredMedia = computed(() => {
+  const q = mediaKeyword.value.trim().toLowerCase()
+  let list = q
+    ? mediaList.value.filter((m: any) =>
+        String(m?.mediaName || '').toLowerCase().includes(q) ||
+        String(m?.mediaPath || '').toLowerCase().includes(q))
+    : [...mediaList.value]
+  if (mediaSort.value === 'countDesc') {
+    list = [...list].sort((a: any, b: any) => (Number(b?.mangaCount) || 0) - (Number(a?.mangaCount) || 0))
+  } else if (mediaSort.value === 'nameAsc') {
+    list = [...list].sort((a: any, b: any) => String(a?.mediaName || '').localeCompare(String(b?.mediaName || ''), 'zh-Hans-CN'))
+  }
+  return list
+})
 
 // 漫画相关
 const mangaList = ref<any[]>([])
@@ -289,8 +335,139 @@ const mediaBatch = useBatchSelection()
 
 <style scoped>
 .ta-media {
-  padding: 2.4rem;
-  min-height: 100vh;
+  padding: 0.4rem 0 2.4rem;
+}
+
+.ta-page-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.ta-page-title-group h1 {
+  margin: 0;
+  font-size: 2.2rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.ta-media-total-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 2.6rem;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  font-size: 1.15rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--pastel-primary, #6689F5);
+  background: color-mix(in srgb, var(--pastel-primary, #6689F5) 12%, rgba(255, 255, 255, 0.55));
+  border: 1px solid color-mix(in srgb, var(--pastel-primary, #6689F5) 22%, transparent);
+}
+:global(.sa-dark) .ta-media-total-pill {
+  color: #B7C6FF;
+  background: rgba(130, 154, 255, 0.14);
+  border-color: rgba(130, 154, 255, 0.24);
+}
+
+.ta-media-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+
+.ta-media-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  height: 3.6rem;
+  min-width: 21rem;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border-color, rgba(255, 255, 255, 0.65));
+  background: var(--pastel-panel-control-bg, rgba(255, 255, 255, 0.62));
+  color: var(--pastel-text-3, #A0A4B8);
+  box-shadow: var(--glass-border);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+.ta-media-search:focus-within {
+  border-color: var(--pastel-primary, #6689F5);
+  background: var(--pastel-card, #fff);
+  color: var(--pastel-primary, #6689F5);
+}
+.ta-media-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  outline: none;
+  padding: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 1.25rem;
+  color: var(--pastel-text, #252840);
+}
+.ta-media-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(116, 122, 152, 0.16);
+  color: var(--pastel-text-2, #747A98);
+  cursor: pointer;
+}
+.ta-media-sort {
+  height: 3.6rem;
+  padding: 0 1.2rem;
+  border-radius: 999px !important;
+  font-size: 1.25rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ta-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 3.6rem;
+  border-radius: 999px !important;
+}
+.ta-media-cover {
+  position: relative;
+}
+.ta-media-count-badge {
+  position: absolute;
+  right: 1rem;
+  bottom: 0.9rem;
+  z-index: 2;
+  padding: 0.25rem 0.9rem;
+  border-radius: 999px;
+  font-size: 1.1rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: rgba(24, 28, 52, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.ta-media-body-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+.ta-media-arrow {
+  color: var(--pastel-text-3, #A0A4B8);
+  transition: transform 160ms ease, color 160ms ease;
+}
+.ta-media-card:hover .ta-media-arrow {
+  color: var(--pastel-primary, #6689F5);
+  transform: translateX(3px);
 }
 
 .ta-section {

@@ -1152,7 +1152,7 @@ html.is-pwa-standalone {
   color: var(--pastel-panel-text-2) !important;
 }
 
-/* 内部面板 / 卡片统一液态玻璃 */
+/* 内部面板 / 卡片统一液态玻璃（注意：.chapter-toolbar 内部含 position:fixed 的移动端多选底栏，不可直接挂 backdrop-filter 避免建立 containing block） */
 :is(.style-a, .style-a-mobile) :is(
   .t-chapter-item--A,
   .t-history-item--A,
@@ -1161,7 +1161,6 @@ html.is-pwa-standalone {
   .theme-legacy-manga-info .meta-info,
   .theme-legacy-manga-info .action-panel,
   .theme-legacy-manga-info .overview-cover,
-  .theme-legacy-manga-info .chapter-toolbar,
   .theme-legacy-manga-info .character-item,
   .theme-legacy-manga-info .chapter-list .chapter,
   .ta-media .ta-media-card,
@@ -1181,6 +1180,15 @@ html.is-pwa-standalone {
   box-shadow: var(--pastel-panel-shadow) !important;
   backdrop-filter: var(--pastel-panel-blur) !important;
   -webkit-backdrop-filter: var(--pastel-panel-blur) !important;
+}
+:is(.style-a, .style-a-mobile) .theme-legacy-manga-info .chapter-toolbar {
+  background: var(--pastel-panel-bg-strong) !important;
+  border: 1px solid var(--pastel-panel-border) !important;
+  color: var(--pastel-panel-text) !important;
+  border-radius: 20px;
+  box-shadow: var(--pastel-panel-shadow) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* 卡片悬停 */
@@ -1355,10 +1363,10 @@ html.is-pwa-standalone {
   background: var(--pastel-panel-accent-gradient) !important;
 }
 
-/* 长列表首屏外的卡片跳过离屏渲染，降低 iOS Safari 滚动开销 */
-.pa-manga-grid > :nth-child(n+9),
-.pa-media-grid > :nth-child(n+9),
-.ta-grid > :nth-child(n+9) {
+/* 长列表首屏外的卡片跳过离屏渲染，降低 iOS Safari 滚动开销（跳过分页测量网格，避免 contain-intrinsic-size 污染首屏行高测量） */
+.pa-manga-grid > :nth-child(n+15),
+.pa-media-grid > :nth-child(n+15),
+.manga-infinite-list .ta-grid > :nth-child(n+25) {
   content-visibility: auto;
-  contain-intrinsic-size: auto 260px;
+  contain-intrinsic-size: auto 240px;
 }

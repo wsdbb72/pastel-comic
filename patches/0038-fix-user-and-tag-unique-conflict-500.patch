@@ -1,0 +1,164 @@
+diff --git a/app/controllers/tags_controller.ts b/app/controllers/tags_controller.ts
+index 4bae031..4bbbbd8 100644
+--- a/app/controllers/tags_controller.ts
++++ b/app/controllers/tags_controller.ts
+@@ -126,10 +126,17 @@ export default class TagsController {
+ 
+     const { userId } = request as any
+     const insertData = await createTagValidator.validate(request.all())
+-    const tag = await prisma.tag.create({
+-      data: { ...insertData, userId },
+-    })
+-    return response.json({ code: 200, message: '新增成功', data: tag })
++    try {
++      const tag = await prisma.tag.create({
++        data: { ...insertData, userId },
++      })
++      return response.json({ code: 200, message: '新增成功', data: tag })
++    } catch (error: any) {
++      if (error?.code === 'P2002') {
++        return response.status(409).json({ code: 409, message: '标签名称已存在' })
++      }
++      throw error
++    }
+   }
+ 
+   public async update({ params, request, response }: HttpContext) {
+@@ -137,11 +144,21 @@ export default class TagsController {
+ 
+     const { tagId } = await idParamTagValidator.validate(params)
+     const modifyData = await updateTagValidator.validate(request.all())
+-    const tag = await prisma.tag.update({
+-      where: { tagId },
+-      data: modifyData,
+-    })
+-    return response.json({ code: 200, message: '更新成功', data: tag })
++    try {
++      const tag = await prisma.tag.update({
++        where: { tagId },
++        data: modifyData,
++      })
++      return response.json({ code: 200, message: '更新成功', data: tag })
++    } catch (error: any) {
++      if (error?.code === 'P2002') {
++        return response.status(409).json({ code: 409, message: '标签名称已存在' })
++      }
++      if (error?.code === 'P2025') {
++        return response.status(404).json({ code: 404, message: '标签不存在' })
++      }
++      throw error
++    }
+   }
+ 
+   public async destroy({ params, request, response }: HttpContext) {
+diff --git a/app/controllers/users_controller.ts b/app/controllers/users_controller.ts
+index 3324395..ddd4b16 100644
+--- a/app/controllers/users_controller.ts
++++ b/app/controllers/users_controller.ts
+@@ -12,6 +12,16 @@ import {
+   updateUserValidator,
+ } from '#validators/user'
+ 
++function sanitizeUserRecord(record: any): any {
++  if (!record || typeof record !== 'object') return record
++  const cleaned = hideDirectoryMigrationRecents(record)
++  if (cleaned && typeof cleaned === 'object') {
++    const { passWord: _pw, ...safe } = cleaned as any
++    return safe
++  }
++  return cleaned
++}
++
+ export default class UsersController {
+   private async checkAdmin(request: any, response: any): Promise<boolean> {
+     const user = (request as any).user
+@@ -50,7 +60,7 @@ export default class UsersController {
+       message: '',
+       list: list.map((item: any) => {
+         item.mediaPermissons = item.mediaPermissons.map((item: any) => item.mediaId)
+-        return hideDirectoryMigrationRecents(item)
++        return sanitizeUserRecord(item)
+       }),
+       count,
+     })
+@@ -61,7 +71,7 @@ export default class UsersController {
+ 
+     const { userId } = await idParamUserValidator.validate(params)
+     const user = await prisma.user.findUnique({ where: { userId } })
+-    return response.json({ code: 200, message: '', data: user && hideDirectoryMigrationRecents(user) })
++    return response.json({ code: 200, message: '', data: user && sanitizeUserRecord(user) })
+   }
+ 
+   public async create({ request, response }: HttpContext) {
+@@ -71,9 +81,17 @@ export default class UsersController {
+       request.all()
+     )
+ 
+-    const user = await prisma.user.create({
+-      data: { userName, passWord: md5(passWord), role, mediaPermit },
+-    })
++    let user: any
++    try {
++      user = await prisma.user.create({
++        data: { userName, passWord: md5(passWord), role, mediaPermit },
++      })
++    } catch (error: any) {
++      if (error?.code === 'P2002') {
++        return response.status(409).json({ code: 409, message: '用户名已存在' })
++      }
++      throw error
++    }
+ 
+     // 新增失败报错
+     if (!user) {
+@@ -91,7 +109,7 @@ export default class UsersController {
+       }
+     }
+ 
+-    return response.json({ code: 200, message: '新增成功', data: user })
++    return response.json({ code: 200, message: '新增成功', data: sanitizeUserRecord(user) })
+   }
+ 
+   public async update({ params, request, response }: HttpContext) {
+@@ -101,9 +119,20 @@ export default class UsersController {
+     const { userName, passWord, userConfig, mediaLimit, role, mediaPermit } =
+       await updateUserValidator.validate(request.all())
+     const data = { userName, ...(passWord && { passWord: md5(passWord) }), role, mediaPermit }
+-    const user = userConfig === undefined
+-      ? await prisma.user.update({ where: { userId }, data })
+-      : await saveUserPreferences(userId, userConfig, data)
++    let user: any
++    try {
++      user = userConfig === undefined
++        ? await prisma.user.update({ where: { userId }, data })
++        : await saveUserPreferences(userId, userConfig, data)
++    } catch (error: any) {
++      if (error?.code === 'P2002') {
++        return response.status(409).json({ code: 409, message: '用户名已存在' })
++      }
++      if (error?.code === 'P2025') {
++        return response.status(404).json({ code: 404, message: '用户不存在' })
++      }
++      throw error
++    }
+ 
+     // 更新失败报错
+     if (!user) {
+@@ -132,7 +161,7 @@ export default class UsersController {
+       }
+     }
+ 
+-    return response.json({ code: 200, message: '更新成功', data: hideDirectoryMigrationRecents(user) })
++    return response.json({ code: 200, message: '更新成功', data: sanitizeUserRecord(user) })
+   }
+ 
+   public async destroy({ params, request, response }: HttpContext) {
+@@ -156,7 +185,7 @@ export default class UsersController {
+         return await prisma.user.delete({ where: { userId } })
+       })
+ 
+-      return response.json({ code: 200, message: '删除成功', data: hideDirectoryMigrationRecents(user) })
++      return response.json({ code: 200, message: '删除成功', data: sanitizeUserRecord(user) })
+     } catch (error) {
+       console.error('删除用户失败:', error)
+       return response.status(500).json({ code: 500, message: '删除用户失败，请检查用户是否存在或有其他关联记录' })

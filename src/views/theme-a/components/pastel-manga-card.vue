@@ -17,8 +17,9 @@
           fit="cover"
         />
       </div>
-      <span v-if="rank" class="pa-manga-rank">#{{ rank }}</span>
+      <span v-if="rank" class="pa-manga-rank" :class="`is-rank-${rank <= 3 ? rank : 'n'}`">#{{ rank }}</span>
       <span v-else-if="updateStatus" class="pa-manga-status">{{ updateStatus }}</span>
+      <span v-if="progressPct > 0" class="pa-manga-progress-pill">{{ progressPct >= 100 ? '已读完' : `${progressPct}%` }}</span>
       <div v-if="progressPct > 0" class="pa-manga-progress-line" :aria-label="`阅读进度 ${progressPct}%`">
         <span :style="{ width: `${progressPct}%` }" />
       </div>
@@ -138,52 +139,70 @@ async function toggleCollect() {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: 6px;
+  padding: 7px;
   box-sizing: border-box;
-  border-radius: 16px;
-  border: 1px solid var(--glass-card-border, rgba(255, 255, 255, 0.65));
-  background: var(--glass-card-bg, rgba(255, 255, 255, 0.78));
-  backdrop-filter: blur(16px) saturate(150%);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 10px 24px rgba(72, 84, 150, 0.14);
+  border-radius: 17px;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  /* 珠光高透渐变瓷面替代每张卡独立 backdrop-filter，消除几十个实时模糊合成层，滚动满帧且封面更通透 */
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.90) 0%, rgba(246, 245, 254, 0.80) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 1px 0 0 rgba(255, 255, 255, 0.55),
+    0 10px 26px rgba(72, 84, 150, 0.11),
+    0 2px 6px rgba(88, 96, 156, 0.06);
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 200ms cubic-bezier(0.2, 0.7, 0.3, 1), box-shadow 200ms ease, background 200ms ease;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
 }
 .pa-manga-card:hover {
   transform: translateY(-4px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 16px 34px rgba(72, 84, 150, 0.20);
+  border-color: rgba(130, 154, 255, 0.62);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 18px 36px rgba(72, 84, 150, 0.18),
+    0 4px 12px rgba(102, 137, 245, 0.12);
 }
 :global(.sa-dark .pa-manga-card) {
-  border-color: rgba(255, 255, 255, 0.14);
-  background: var(--glass-card-bg, rgba(30, 34, 58, 0.74));
+  border-color: rgba(255, 255, 255, 0.13);
+  background: linear-gradient(165deg, rgba(40, 45, 76, 0.88) 0%, rgba(26, 30, 54, 0.82) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
     inset 1px 0 0 rgba(255, 255, 255, 0.05),
     inset 0 -1px 0 rgba(130, 154, 255, 0.08),
     0 12px 28px rgba(0, 0, 0, 0.34);
 }
 :global(.sa-dark .pa-manga-card:hover) {
-  border-color: rgba(154, 174, 255, 0.34);
+  border-color: rgba(154, 174, 255, 0.40);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 1px 0 0 rgba(255, 255, 255, 0.06),
-    0 18px 38px rgba(0, 0, 0, 0.42),
-    0 0 22px rgba(102, 137, 245, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 18px 38px rgba(0, 0, 0, 0.44),
+    0 0 22px rgba(102, 137, 245, 0.15);
 }
 
 .pa-manga-cover {
   position: relative;
   width: 100%;
-  aspect-ratio: 4 / 4.4;
+  /* 回归标准竖版漫画黄金比例 2:3，完整展现漫画封面构图 */
+  aspect-ratio: 2 / 3;
   border-radius: 12px;
   overflow: hidden;
   background: var(--pastel-bg-soft, #F0EFF8);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(60, 72, 140, 0.08);
   transition: box-shadow 220ms ease;
+}
+/* 精细立体书脊微高光 + 底部轻柔护角 */
+.pa-manga-cover::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.04) 4%, transparent 9%),
+    linear-gradient(180deg, transparent 72%, rgba(18, 22, 44, 0.28) 100%);
 }
 .pa-manga-cover::after {
   content: "";
@@ -191,27 +210,27 @@ async function toggleCollect() {
   z-index: 3;
   top: -20%;
   bottom: -20%;
-  left: -70%;
-  width: 46%;
+  left: -75%;
+  width: 44%;
   pointer-events: none;
-  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.42) 46%, rgba(255, 255, 255, 0.68) 52%, transparent 100%);
+  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.36) 46%, rgba(255, 255, 255, 0.62) 52%, transparent 100%);
   transform: translateX(0) rotate(8deg);
   opacity: 0;
-  transition: transform 680ms cubic-bezier(0.2, 0.7, 0.3, 1), opacity 220ms ease;
+  transition: transform 640ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
 }
 .pa-manga-card:hover .pa-manga-cover {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 10px 22px rgba(62, 76, 150, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(102, 137, 245, 0.14), 0 10px 22px rgba(62, 76, 150, 0.16);
 }
 .pa-manga-card:hover .pa-manga-cover::after {
-  transform: translateX(480%) rotate(8deg);
+  transform: translateX(500%) rotate(8deg);
   opacity: 1;
 }
 .pa-manga-cover-inner {
   width: 100%;
   height: 100%;
-  transition: transform 280ms cubic-bezier(0.2, 0.7, 0.3, 1);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.pa-manga-card:hover .pa-manga-cover-inner { transform: scale(1.045); }
+.pa-manga-card:hover .pa-manga-cover-inner { transform: scale(1.038); }
 .pa-manga-cover-inner :deep(.t-cover) {
   width: 100%;
   height: 100%;
@@ -226,64 +245,87 @@ async function toggleCollect() {
   position: absolute;
   top: 8px;
   left: 8px;
-  z-index: 2;
+  z-index: 4;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 22px;
-  padding: 0 9px;
+  height: 21px;
+  padding: 0 8.5px;
   border-radius: 999px;
   font-size: 10px;
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   letter-spacing: 0.02em;
   color: #fff;
   pointer-events: none;
-  background: linear-gradient(135deg, #F28BB8, #A78BFA);
-  box-shadow: 0 4px 10px rgba(196, 110, 178, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  background: linear-gradient(135deg, rgba(102, 137, 245, 0.92), rgba(167, 139, 250, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  box-shadow: 0 4px 10px rgba(72, 84, 160, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.36);
 }
 .pa-manga-rank {
   min-width: 24px;
-  height: 24px;
-  padding: 0 6px;
-  background: linear-gradient(135deg, #F28BB8, #A78BFA);
+  height: 23px;
+  padding: 0 7px;
+  background: linear-gradient(135deg, rgba(64, 74, 128, 0.88), rgba(44, 50, 92, 0.90));
+}
+.pa-manga-rank.is-rank-1 { background: linear-gradient(135deg, #FF7B9C, #F25C84); }
+.pa-manga-rank.is-rank-2 { background: linear-gradient(135deg, #FFB85C, #F59738); }
+.pa-manga-rank.is-rank-3 { background: linear-gradient(135deg, #6E9BFF, #5276E8); }
+
+.pa-manga-progress-pill {
+  position: absolute;
+  left: 7px;
+  bottom: 8px;
+  z-index: 4;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: #fff;
+  background: rgba(22, 26, 48, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  pointer-events: none;
 }
 
 .pa-manga-progress-line {
   position: absolute;
-  z-index: 3;
+  z-index: 4;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 2px;
-  background: rgba(255, 255, 255, 0.35);
+  height: 3px;
+  background: rgba(255, 255, 255, 0.30);
 }
 .pa-manga-progress-line span {
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #6689F5, #8EA8FF, #F28BB8);
+  background: linear-gradient(90deg, #6689F5, #A78BFA, #F28BB8);
 }
 
 .pa-manga-info {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
-  padding: 8px 4px 3px;
+  padding: 9px 3px 3px;
 }
 .pa-manga-text {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2.5px;
 }
 .pa-manga-name {
   margin: 0;
   font-size: 13px;
-  font-weight: 800;
-  line-height: 1.35;
+  font-weight: 750;
+  line-height: 1.36;
+  letter-spacing: -0.005em;
   color: var(--pastel-text, #252840);
   white-space: nowrap;
   overflow: hidden;
@@ -294,9 +336,10 @@ async function toggleCollect() {
   align-items: center;
   min-width: 0;
   font-size: 11px;
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--pastel-text-3, #A0A4B8);
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.32;
+  color: var(--pastel-text-2, #747A98);
 }
 .pa-manga-chapter span {
   min-width: 0;
@@ -312,16 +355,18 @@ async function toggleCollect() {
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(116, 126, 180, 0.18);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.58);
+  background: rgba(255, 255, 255, 0.72);
   color: var(--pastel-text-3, #A0A4B8);
   cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 6px rgba(88, 96, 156, 0.08);
-  transition: all 160ms ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 6px rgba(88, 96, 156, 0.07);
+  transition: transform 160ms ease, color 160ms ease, background-color 160ms ease, border-color 160ms ease;
 }
 .pa-collect-btn:hover {
   color: var(--pastel-accent, #F28BB8);
+  border-color: rgba(242, 139, 184, 0.45);
+  background: #fff;
   transform: scale(1.08);
 }
 .pa-collect-btn.is-collected {
@@ -356,7 +401,7 @@ async function toggleCollect() {
     0 4px 14px rgba(110, 130, 255, 0.36);
 }
 :global(.sa-dark .pa-manga-name) { color: #f0f0fa; }
-:global(.sa-dark .pa-manga-chapter) { color: #9ea4c6; }
+:global(.sa-dark .pa-manga-chapter) { color: #a5accb; }
 .pa-manga-cover-inner :deep(.t-cover--A) { background-color: var(--pastel-bg-soft, #F0EFF8); }
 @media (max-width: 600px) {
   .pa-manga-card { padding: 5px; border-radius: 15px; }
@@ -364,7 +409,7 @@ async function toggleCollect() {
   .pa-manga-info { padding: 7px 2px 2px; gap: 6px; }
   .pa-manga-name { font-size: 12.5px; }
   .pa-manga-chapter { font-size: 10.5px; }
-  .pa-collect-btn { width: 25px; height: 25px; }
+  .pa-collect-btn { width: 26px; height: 26px; }
   .pa-manga-status, .pa-manga-rank { top: 6px; left: 6px; height: 20px; font-size: 9.5px; padding: 0 7px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -373,16 +418,5 @@ async function toggleCollect() {
   .pa-manga-cover::after { transition: none; }
   .pa-manga-cover-inner,
   .pa-manga-card:hover .pa-manga-cover-inner { transform: none; }
-}
-
-@media (max-width: 1180px), (hover: none), (pointer: coarse) {
-  .pa-manga-card {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    background: rgba(255, 255, 255, 0.92);
-  }
-  :global(.sa-dark .pa-manga-card) {
-    background: rgba(30, 34, 58, 0.94);
-  }
 }
 </style>

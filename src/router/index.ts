@@ -29,8 +29,9 @@ export const close = () => {
 	NProgress.done();
 };
 
-// deploy 状态缓存：null=未检查，true=已部署，false=未部署
-let deployChecked: boolean | null = null
+// deploy 状态缓存：unknown=尚未确认（网络异常保持此态可恢复），deployed=已部署，undeployed=明确未初始化部署
+let deployState: 'unknown' | 'deployed' | 'undeployed' = 'unknown'
+let deployRetryAfter = 0
 
 const routes: RouteRecordRaw[] = [
 	{
@@ -139,34 +140,28 @@ router.onError((error) => {
 router.beforeEach(async (to) => {
 	start();
 
-	// 首次导航时检查部署状态
-	if (deployChecked === null) {
+	// 首次导航（或上次网络异常冷却期过后）检查部署状态；
+	// 严禁把网络超时/临时 5xx 误标为“未初始化部署”导致已部署站点后续路由锁死跳 /init。
+	if (deployState === 'unknown' && Date.now() >= deployRetryAfter) {
 		const controller = new AbortController()
 		const timeout = window.setTimeout(() => controller.abort(), 5000)
 		try {
 			const res = await fetch(`${url}/deploy/status`, { signal: controller.signal })
 			const json = await res.json()
-			// 严格校验：只有 code=200 且 data.sql 存在才可信
-			// data.sql.deploy 为原始值（0=未部署, 1=已部署）
 			if (res.ok && json?.code === 200 && json?.data?.sql) {
-				deployChecked = !!json.data.sql.deploy
+				deployState = json.data.sql.deploy ? 'deployed' : 'undeployed'
 			} else {
-				deployChecked = false
-				close()
-				if (to.name !== '404') return { name: '404' }
+				deployRetryAfter = Date.now() + 8000
 			}
 		} catch {
-			// 网络不可达或超时：缓存降级状态，避免每次导航重复请求
-			deployChecked = false
-			close()
-			if (to.name !== '404') return { name: '404' }
+			deployRetryAfter = Date.now() + 8000
 		} finally {
 			window.clearTimeout(timeout)
 		}
 	}
 
-	// 未部署且不在 init 页 → 跳转；每次导航都拦截，防止未部署时软导航逃逸到其他页面。
-	if (deployChecked === false && to.path !== '/init') {
+	// 仅当后端明确返回数据库未初始化部署（deploy=0）时拦截跳 /init
+	if (deployState === 'undeployed' && to.path !== '/init') {
 		close()
 		return '/init'
 	}

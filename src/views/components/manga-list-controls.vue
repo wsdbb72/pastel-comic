@@ -92,6 +92,9 @@ function clearKeyword() {
   :is(.style-a-mobile, .style-b-mobile, .style-d-mobile):has(.manga-list-pagination)
     > :is(.sa-mobile-nav-bar, .sb-mobile-nav-bar, .sd-mobile-nav-bar) {
     position: relative;
+    bottom: 0;
+    left: 0;
+    right: 0;
     flex: none;
     padding-bottom: max(0.8rem, env(safe-area-inset-bottom, 0px));
   }

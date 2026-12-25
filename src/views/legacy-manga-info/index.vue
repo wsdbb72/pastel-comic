@@ -39,8 +39,8 @@
       </template>
 
       <div class="anim cover-img cover-frame" :class="{ 'is-empty': !mangaCover || coverError }" v-else>
-        <img v-if="mangaCover && !coverError" :src="mangaCover" :alt="mangaInfo.mangaName" loading="lazy" @error="coverError = true" />
-        <span v-else class="cover-fallback-ico" aria-hidden="true">🖼</span>
+        <img v-if="mangaCover && !coverError" :src="mangaCover" :alt="mangaInfo.mangaName" loading="lazy" decoding="async" @error="coverError = true" />
+        <span v-else class="cover-fallback-ico" aria-hidden="true"><PastelIcon name="book-open" :size="44" /></span>
       </div>
     </div>
 
@@ -61,8 +61,8 @@
       <div :class="['detail-overview', {'detail-overview--with-cover': !visibleBanners.length}]">
         <aside class="overview-cover" v-if="!visibleBanners.length" aria-label="漫画封面">
           <div class="overview-cover-img cover-frame" :class="{ 'is-empty': !mangaCover || coverError }">
-            <img v-if="mangaCover && !coverError" :src="mangaCover" :alt="mangaInfo.mangaName" loading="lazy" @error="coverError = true" />
-            <span v-else class="cover-fallback-ico" aria-hidden="true">🖼</span>
+            <img v-if="mangaCover && !coverError" :src="mangaCover" :alt="mangaInfo.mangaName" loading="lazy" decoding="async" @error="coverError = true" />
+            <span v-else class="cover-fallback-ico" aria-hidden="true"><PastelIcon name="book-open" :size="44" /></span>
           </div>
         </aside>
 
@@ -115,7 +115,7 @@
 
           <div class="action-primary">
             <button type="button" class="action-button action-button--primary" @click="go_chapter">
-              <span class="action-ico" aria-hidden="true">📖</span>
+              <span class="action-ico" aria-hidden="true"><PastelIcon name="book-open" :size="18" /></span>
               <span class="action-button-copy">
                 <strong>{{ hasLatest ? '继续阅读' : '开始阅读' }}</strong>
                 <small v-if="hasLatest">
@@ -127,7 +127,7 @@
             </button>
 
             <button type="button" class="action-button action-button--outline" @click="go_chapter_list">
-              <span class="action-ico" aria-hidden="true">☰</span>
+              <span class="action-ico" aria-hidden="true"><PastelIcon name="list" :size="16" /></span>
               <span>章节列表</span>
             </button>
           </div>
@@ -137,17 +137,17 @@
               type="button"
               :class="['action-button', 'action-button--quiet', {'is-selected': isCollect}]"
               @click="isCollect ? remove_collect() : collect_manga()">
-              <span class="action-ico" aria-hidden="true">{{ isCollect ? '★' : '☆' }}</span>
+              <span class="action-ico" aria-hidden="true"><PastelIcon name="star" :size="15" /></span>
               <span>{{ isCollect ? '取消收藏' : '收藏漫画' }}</span>
             </button>
 
             <button type="button" class="action-button action-button--quiet" @click="mangaShareDialog = true">
-              <span class="action-ico" aria-hidden="true">↗</span>
+              <span class="action-ico" aria-hidden="true"><PastelIcon name="share" :size="15" /></span>
               <span>分享漫画</span>
             </button>
 
             <button type="button" class="action-button action-button--quiet" @click="download_manga">
-              <span class="action-ico" aria-hidden="true">⬇</span>
+              <span class="action-ico" aria-hidden="true"><PastelIcon name="download" :size="15" /></span>
               <span>下载整本</span>
             </button>
           </div>
@@ -164,19 +164,19 @@
 
           <div class="action-tool-grid">
             <button type="button" class="action-tool" @click="editMangaDialog = true">
-              <span class="action-ico" aria-hidden="true">✎</span>
+              <span class="action-ico" aria-hidden="true"><PastelIcon name="edit" :size="15" /></span>
               <span>编辑漫画</span>
             </button>
             <button type="button" class="action-tool" @click="editTagsDialog = true">
-              <span class="action-ico" aria-hidden="true">🏷</span>
+              <span class="action-ico" aria-hidden="true"><PastelIcon name="tags" :size="15" /></span>
               <span>编辑标签</span>
             </button>
             <button type="button" class="action-tool" @click="open_covers_edit" v-if="hasManyCover">
-              <span class="action-ico" aria-hidden="true">🖼</span>
+              <span class="action-ico" aria-hidden="true"><PastelIcon name="image" :size="15" /></span>
               <span>编辑封面</span>
             </button>
             <button type="button" class="action-tool" @click="editMetasDialog = true">
-              <span class="action-ico" aria-hidden="true">📄</span>
+              <span class="action-ico" aria-hidden="true"><PastelIcon name="file-text" :size="15" /></span>
               <span>编辑元数据</span>
             </button>
           </div>
@@ -345,6 +345,7 @@
 
 <script lang="ts" setup>
 import BatchToolbar from '@/views/components/batch-toolbar.vue'
+import PastelIcon from '@/components/pastel-icon.vue'
 import { useBatchSelection } from '@/views/composables/use-batch-selection'
 import {useRoute, useRouter} from 'vue-router';
 import {onMounted, onBeforeUnmount, ref, reactive, computed, watch} from 'vue';
@@ -1835,7 +1836,24 @@ const chapterBatchActions = ref<HTMLElement | null>(null)
     padding-inline: 0.6rem;
   }
 
-  .chapter-batch-actions.list-page-panel--mobile :deep(.list-page-action) { padding-inline: 0.4rem; }
+  .chapter-batch-actions.list-page-panel--mobile {
+    flex-wrap: nowrap;
+    gap: 0.25rem;
+    padding-inline: 0.4rem;
+  }
+  .chapter-batch-actions.list-page-panel--mobile .chapter-batch-controls,
+  .chapter-batch-actions.list-page-panel--mobile :deep(.batch-toolbar-selection),
+  .chapter-batch-actions.list-page-panel--mobile :deep(.batch-toolbar-panel) {
+    flex-wrap: nowrap;
+    gap: 0.2rem;
+  }
+  .chapter-batch-actions.list-page-panel--mobile :deep(.batch-toolbar-count) {
+    font-size: 1.05rem;
+  }
+  .chapter-batch-actions.list-page-panel--mobile :deep(.list-page-action) {
+    padding-inline: 0.28rem;
+    font-size: 1.08rem;
+  }
 }
 
 /* 移动端固定阅读操作栏 + 安全区适配 */

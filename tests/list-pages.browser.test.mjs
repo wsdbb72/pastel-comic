@@ -428,7 +428,7 @@ test('manga, tag, and collection pages in Chrome', { timeout: 120_000 }, async t
             ? rowStyle.position === 'fixed' && left === 0 && right === innerWidth && bottom === innerHeight
               && getComputedStyle(nav).opacity === '0' && getComputedStyle(nav).pointerEvents === 'none'
             : top >= primary.bottom && bottom <= directory.bottom
-          const fits = buttons.length === (nav ? 6 : 5) && placement && rowStyle.transform === 'none'
+          const fits = buttons.length === (nav ? 7 : 6) && placement && rowStyle.transform === 'none'
             && buttons.every(button => button.top === buttons[0].top && button.right <= right)
             && !document.querySelector('.batch-toolbar-fixed')
           return { fits, position: rowStyle.position, top, bottom, width, buttons: buttons.map(({ top, width }) => ({ top, width })) }
@@ -986,7 +986,7 @@ test('manga, tag, and collection pages in Chrome', { timeout: 120_000 }, async t
         })()`, 'The menu and filter buttons did not slide out of the header')
         assert.ok(await evaluate(`document.querySelector('${filter}').disabled && document.querySelector('${menu}').disabled`))
         assert.equal(await evaluate('document.querySelector(".list-page-panel .batch-toolbar-selection")'), null)
-        assert.equal(await evaluate('document.querySelectorAll(".batch-toolbar-panel button").length'), 5)
+        assert.equal(await evaluate('document.querySelectorAll(".batch-toolbar-panel button").length'), 6)
         const markRead = '.batch-toolbar-panel button[aria-label="标记为已阅读"]'
         assert.equal(await evaluate(`document.querySelector('${markRead}').disabled`), true)
         const batchPanel = await panelLayout('.batch-toolbar-panel')

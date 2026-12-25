@@ -34,7 +34,7 @@
           <span class="batch-read-label">{{ $t('option.markAsRead') }}</span>
           <span class="batch-read-short">{{ $t('option.markAsReadShort') }}</span>
         </button>
-        <button v-if="canDownload" type="button" :class="actionClass" :disabled="actionsDisabled || disabled" @click="downloadSelected">⬇ 下载</button>
+        <button v-if="canDownload" type="button" :class="actionClass" :disabled="actionsDisabled || disabled" @click="downloadSelected"><span class="batch-dl-icon" aria-hidden="true">⬇ </span>下载</button>
         <button type="button" :class="hasPanel ? [actionClass, 'list-page-action--danger'] : 'batch-toolbar-danger'" :disabled="actionsDisabled" @click="openDelete">{{ hasPanel && kind !== 'collect' ? deleteVerb : deleteLabel }}</button>
       </div>
     </Teleport>
@@ -466,11 +466,17 @@ async function submitDelete() {
 .batch-toolbar-count { font-weight: 600; white-space: nowrap; }
 .batch-read-short { display: none; }
 @media (max-width: 399px) {
-  .list-page-panel--mobile .batch-toolbar-panel.batch-toolbar-panel--manga { gap: 0.35rem; }
-  .list-page-panel--mobile .batch-toolbar-panel.batch-toolbar-panel--manga .list-page-action {
-    padding-inline: 0.3rem;
-    font-size: 1.2rem;
+  .list-page-panel--mobile .batch-toolbar-panel { gap: 0.3rem; flex-wrap: nowrap; }
+  .list-page-panel--mobile .batch-toolbar-panel.batch-toolbar-panel--manga { gap: 0.25rem; }
+  .list-page-panel--mobile .batch-toolbar-panel .list-page-action {
+    padding-inline: 0.35rem;
+    font-size: 1.15rem;
   }
+  .list-page-panel--mobile .batch-toolbar-panel.batch-toolbar-panel--manga .list-page-action {
+    padding-inline: 0.25rem;
+    font-size: 1.1rem;
+  }
+  .batch-dl-icon { display: none; }
   .batch-toolbar-panel--manga .batch-read-compact .batch-read-label { display: none; }
   .batch-toolbar-panel--manga .batch-read-compact .batch-read-short { display: inline; }
 }

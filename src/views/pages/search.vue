@@ -26,11 +26,25 @@
     </template>
 
     <template #persistent="{ mobile }">
-      <fieldset class="search-tabs" aria-label="搜索类型" :disabled="batch.locked.value">
-        <TabsSwitcher v-model="tab" :variant="variant" :tabs="tabs" :segmented="!mobile" />
-      </fieldset>
+      <div class="search-persistent-row">
+        <fieldset class="search-tabs" aria-label="搜索类型" :disabled="batch.locked.value">
+          <TabsSwitcher v-model="tab" :variant="variant" :tabs="tabs" :segmented="!mobile" />
+        </fieldset>
+        <label v-if="!mobile && mediaList.length" class="search-media-filter">
+          <span>媒体库</span>
+          <select :value="selectedMediaId || ''" :disabled="batch.locked.value" aria-label="按媒体库分类筛选" @change="changeMediaFilter">
+            <option value="">全部媒体库</option>
+            <option v-for="media in mediaList" :key="media.mediaId" :value="media.mediaId">
+              {{ media.mediaName || `媒体库 ${media.mediaId}` }}
+            </option>
+          </select>
+        </label>
+      </div>
+    </template>
+
+    <div v-if="mediaList.length" class="search-mobile-media-bar">
       <label class="search-media-filter">
-        <span>分类</span>
+        <span>媒体库</span>
         <select :value="selectedMediaId || ''" :disabled="batch.locked.value" aria-label="按媒体库分类筛选" @change="changeMediaFilter">
           <option value="">全部媒体库</option>
           <option v-for="media in mediaList" :key="media.mediaId" :value="media.mediaId">
@@ -38,7 +52,7 @@
           </option>
         </select>
       </label>
-    </template>
+    </div>
 
     <div ref="listStart" aria-hidden="true" />
     <div class="touch-dom">
@@ -141,8 +155,13 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.search-media-filter { display: inline-flex; align-items: center; gap: .5rem; font-size: 1.2rem; color: var(--fg2, #6b7280); }
-.search-media-filter select { max-width: 14rem; padding: .45rem .7rem; border-radius: .8rem; border: 1px solid var(--border, #e5e7eb); background: var(--bg2, #fff); color: var(--fg, #1f2937); font-size: 1.2rem; }
+.search-persistent-row { display: flex; align-items: center; justify-content: space-between; gap: 1.2rem; flex-wrap: wrap; }
+.search-mobile-media-bar { display: none; margin-bottom: 1.2rem; }
+@media (max-width: 767px) {
+  .search-mobile-media-bar { display: flex; align-items: center; }
+}
+.search-media-filter { display: inline-flex; align-items: center; gap: .6rem; font-size: 1.2rem; font-weight: 600; color: var(--fg2, #6b7280); }
+.search-media-filter select { max-width: 18rem; height: 3.2rem; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--border, #e5e7eb); background: var(--bg2, #fff); color: var(--fg, #1f2937); font-size: 1.2rem; cursor: pointer; }
 .search-page--d { max-width: 120rem; margin-inline: auto; }
 .search-tabs { min-width: 0; margin: 0; padding: 0; border: none; }
 .search-tabs :deep(.t-tabs) { margin-bottom: 0; }

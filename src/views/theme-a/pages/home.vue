@@ -68,6 +68,17 @@
 										<PastelIcon name="book-open" :size="14" />
 										<span>查看详情</span>
 									</button>
+									<button
+										type="button"
+										class="pa-hero-cta pa-hero-cta--ghost pa-hero-cta--shuffle"
+										:disabled="shufflingHero"
+										title="随机换一批推荐漫画"
+										aria-label="随机换一批推荐漫画"
+										@click="shuffleHero"
+									>
+										<PastelIcon name="refresh" :size="13" :class="{ 'is-spinning': shufflingHero }" />
+										<span>换一批</span>
+									</button>
 								</div>
 							</div>
 
@@ -152,7 +163,7 @@
 			<aside class="pa-today-card" aria-label="今日推荐">
 				<header class="pa-today-head">
 					<div class="pa-today-title">
-						<span class="pa-today-flame" aria-hidden="true">🔥</span>
+						<span class="pa-today-flame-badge" aria-hidden="true"><PastelIcon name="flame" :size="12" /></span>
 						<span>今日推荐</span>
 					</div>
 					<button type="button" class="pa-today-more" @click="goHotMore">
@@ -396,6 +407,7 @@ const heroSlides = ref<HeroSlide[]>([])
 const heroBgMap = ref<Record<string, string>>({})
 const heroError = ref('')
 const heroRetryPending = ref(false)
+const shufflingHero = ref(false)
 const slides = computed<HeroSlide[]>(() => heroSlides.value)
 const currentSlide = ref(0)
 const heroEl = ref<HTMLElement | null>(null)
@@ -1131,6 +1143,23 @@ function retryHero() {
 	heroAttempt = 0
 	clearHeroRetry()
 	void refreshHeroSlides(true)
+}
+
+async function shuffleHero() {
+	if (shufflingHero.value || heroRefreshing) return
+	shufflingHero.value = true
+	try {
+		const instantPool = buildInstantHeroPool()
+		if (instantPool.length > 1) {
+			const currentIds = new Set(heroSlides.value.map(s => s.mangaId))
+			const fresh = instantPool.filter((item: any) => !currentIds.has(Number(item?.mangaId)))
+			const source = fresh.length >= 3 ? [...fresh, ...instantPool] : instantPool
+			applyHeroCandidates(shuffle(source).slice(0, 6), true)
+		}
+		await refreshHeroSlides(true)
+	} finally {
+		window.setTimeout(() => { shufflingHero.value = false }, 260)
+	}
 }
 
 async function refreshHeroSlides(force = false) {
@@ -1933,13 +1962,17 @@ onBeforeUnmount(() => {
 	100% { background-position: -90% 0; }
 }
 
-/* 多层液态玻璃渐进模糊：右侧清晰封面 → 左侧逐层加重 blur 过渡到可读文字区 */
+/* 多层液态玻璃渐进模糊：仅对激活/过渡/拖拽相邻 slide 开启实时 backdrop-filter，后台预热 slide 零模糊合成开销 */
 .pa-hero-glass {
 	position: absolute;
 	inset: 0;
 	z-index: 1;
 	pointer-events: none;
 	overflow: hidden;
+}
+.pa-hero-slide:not(.is-active):not(.is-leaving):not(.is-drag-peer) .pa-hero-blur {
+	backdrop-filter: none !important;
+	-webkit-backdrop-filter: none !important;
 }
 .pa-hero-blur {
 	position: absolute;
@@ -2121,6 +2154,8 @@ onBeforeUnmount(() => {
 	color: #fff;
 }
 .pa-hero-cta--ghost:hover { background: rgba(255, 255, 255, 0.32); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 10px 22px rgba(24, 34, 110, 0.22); }
+.pa-hero-cta--shuffle :deep(.is-spinning) { animation: pa-spin-once 0.55s linear infinite; }
+@keyframes pa-spin-once { to { transform: rotate(360deg); } }
 
 .pa-hero-arrow {
 	position: absolute;
@@ -2179,6 +2214,16 @@ onBeforeUnmount(() => {
 	background: var(--pastel-bg-soft, #EBEAF7);
 	box-shadow: 0 16px 36px rgba(26, 36, 100, 0.34), 0 4px 12px rgba(42, 62, 170, 0.16);
 	transition: transform 260ms cubic-bezier(0.2, 0.7, 0.3, 1), box-shadow 260ms ease;
+}
+.pa-hero-cover-frame::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: 3;
+	border-radius: inherit;
+	pointer-events: none;
+	box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.24);
+	background: linear-gradient(90deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.05) 5%, rgba(0, 0, 0, 0.08) 7%, transparent 12%);
 }
 .pa-hero-cover-card:hover .pa-hero-cover-frame {
 	transform: translateY(-3px) scale(1.02);
@@ -2287,7 +2332,17 @@ onBeforeUnmount(() => {
 	color: var(--pastel-text, #252840);
 	white-space: nowrap;
 }
-.pa-today-flame { font-size: 13px; line-height: 1; }
+.pa-today-flame-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 8px;
+	color: #fff;
+	background: linear-gradient(135deg, #F28BB8, #A78BFA);
+	box-shadow: 0 4px 10px rgba(242, 139, 184, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
 .pa-today-more {
 	display: inline-flex;
 	align-items: center;
@@ -2730,6 +2785,7 @@ onBeforeUnmount(() => {
 	.pa-hero-chip span { min-width: 0; }
 	.pa-hero-actions { gap: 6px; margin-top: 2px; }
 	.pa-hero-cta { min-height: 30px; padding: 0 10px; font-size: 10.5px; gap: 4px; }
+	.pa-hero-cta--shuffle { display: none; }
 	.pa-hero-arrow { display: none; }
 	.pa-hero-cover-card { right: 12px; border-radius: 12px; }
 	.pa-hero-cover-frame { border-radius: 12px; box-shadow: 0 10px 24px rgba(26, 36, 100, 0.32); }

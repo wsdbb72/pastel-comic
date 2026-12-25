@@ -780,6 +780,18 @@ onBeforeUnmount(() => {
 .sa-mobile-header--with-actions.sa-mobile-header--full-actions {
 	padding-top: var(--pastel-mobile-header-top, max(1.2rem, calc(env(safe-area-inset-top, 0px) + 0.4rem)));
 }
+@media (max-width: 359px) {
+	.sa-mobile-header--with-actions {
+		gap: 0.3rem;
+		padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+		padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+	}
+	.sa-mobile-header--with-actions :deep(.sa-menu-toggle) {
+		width: 3.2rem;
+		height: 3.2rem;
+		min-height: 3.2rem;
+	}
+}
 
 .sa-mobile-brand {
 	display: flex;

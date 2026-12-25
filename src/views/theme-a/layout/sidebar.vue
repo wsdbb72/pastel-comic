@@ -67,9 +67,16 @@
 					<span>动态媒体库</span>
 					<span v-if="!collapsed" class="sa-media-count">{{ mediaListData.length }}</span>
 				</div>
+				<div v-if="!collapsed && mediaListData.length >= 6" class="sa-media-filter">
+					<PastelIcon name="search" :size="12" />
+					<input v-model="mediaFilterKeyword" type="search" placeholder="筛选媒体库…" aria-label="筛选媒体库" autocomplete="off" />
+					<button v-if="mediaFilterKeyword" type="button" class="sa-media-filter-clear" aria-label="清空媒体库筛选" @click="mediaFilterKeyword = ''">
+						<PastelIcon name="x" :size="11" />
+					</button>
+				</div>
 				<nav class="sa-nav sa-media-nav">
 					<button
-						v-for="m in mediaListData"
+						v-for="m in filteredMediaList"
 						:key="m.mediaId"
 						type="button"
 						class="sa-nav-item sa-media-item"
@@ -82,6 +89,7 @@
 						<span v-if="!collapsed" class="sa-nav-count">{{ m.mangaCount || 0 }}</span>
 					</button>
 					<div v-if="mediaListData.length === 0" class="sa-nav-empty">{{ collapsed ? '—' : '暂无媒体库' }}</div>
+					<div v-else-if="filteredMediaList.length === 0" class="sa-nav-empty">无匹配媒体库</div>
 				</nav>
 
 				<div class="sa-sec-title"><span>系统</span></div>
@@ -380,6 +388,12 @@ function onGlobalClick(e: MouseEvent) {
 }
 
 const mediaListData = ref<any[]>([])
+const mediaFilterKeyword = ref('')
+const filteredMediaList = computed(() => {
+	const q = mediaFilterKeyword.value.trim().toLowerCase()
+	if (!q) return mediaListData.value
+	return mediaListData.value.filter((m: any) => String(m?.mediaName || m?.mediaId || '').toLowerCase().includes(q))
+})
 
 async function loadMediaList() {
 	try {
@@ -635,9 +649,65 @@ function goMedia(mediaId: number) {
 	padding: 1px 6px;
 	border-radius: 999px;
 	font-size: 10px;
+	font-variant-numeric: tabular-nums;
 	text-align: center;
 	background: color-mix(in srgb, var(--pastel-primary, #6689F5) 14%, transparent);
 	color: var(--pastel-primary, #6689F5);
+}
+
+.sa-media-filter {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 30px;
+	margin: 0 4px 6px;
+	padding: 0 8px;
+	border-radius: 10px;
+	border: 1px solid rgba(255, 255, 255, 0.52);
+	background: rgba(255, 255, 255, 0.42);
+	color: var(--pastel-text-3, #A0A4B8);
+	transition: border-color 160ms ease, background-color 160ms ease;
+}
+.sa-media-filter:focus-within {
+	background: rgba(255, 255, 255, 0.72);
+	border-color: rgba(102, 137, 245, 0.48);
+	color: var(--pastel-primary, #6689F5);
+}
+.sa-media-filter input {
+	flex: 1;
+	min-width: 0;
+	border: 0;
+	outline: none;
+	padding: 0;
+	background: transparent;
+	color: var(--pastel-text, #252840);
+	font-size: 12px;
+}
+.sa-media-filter input::placeholder { color: var(--pastel-text-3, #A0A4B8); }
+.sa-media-filter-clear {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: rgba(116, 122, 152, 0.16);
+	color: var(--pastel-text-2, #747A98);
+	cursor: pointer;
+}
+:global(.sa-dark) .sa-media-filter {
+	background: rgba(255, 255, 255, 0.06);
+	border-color: rgba(255, 255, 255, 0.10);
+}
+:global(.sa-dark) .sa-media-filter:focus-within {
+	background: rgba(255, 255, 255, 0.10);
+	border-color: rgba(130, 154, 255, 0.45);
+}
+:global(.sa-dark) .sa-media-filter input {
+	color: #F0F0FA !important;
+	background: transparent !important;
 }
 
 .sa-nav {
@@ -645,7 +715,7 @@ function goMedia(mediaId: number) {
 	flex-direction: column;
 	gap: 3px;
 }
-.sa-media-nav { max-height: 220px; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+.sa-media-nav { overflow: visible; }
 
 .sa-nav-item {
 	display: flex;
@@ -706,6 +776,7 @@ function goMedia(mediaId: number) {
 	margin-left: auto;
 	padding: 1px 7px;
 	font-size: 10.5px;
+	font-variant-numeric: tabular-nums;
 	color: var(--pastel-text-3, #A0A4B8);
 	background: color-mix(in srgb, var(--pastel-text-3, #A0A4B8) 12%, transparent);
 	border-radius: 999px;
