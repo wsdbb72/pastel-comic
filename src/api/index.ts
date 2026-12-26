@@ -5,6 +5,7 @@ import Response from '@/type/response';
 
 // 接口路径的设置
 const url = import.meta.env.DEV ? import.meta.env.VITE_APP_PROXY_HTTP_URL : import.meta.env.VITE_APP_PATH;
+let lastTokenErrorAt = 0;
 
 /**
  * 创建默认接口请求设置
@@ -63,10 +64,26 @@ const ajax = Axios.create({
 
       if (typeof response === 'string') {
         const raw = (response as string).trim();
-        response = raw ? JSON.parse(raw) : {code: 200, message: '', data: null};
+        if (!raw) {
+          response = {code: 200, message: '', data: null};
+        } else {
+          try {
+            response = JSON.parse(raw);
+          } catch {
+            // 反代 502/504/413 等非 JSON HTML 响应优雅降级，避免 transformResponse 抛 SyntaxError
+            response = {code: 500, message: '', data: null, status: 'non-json'} as any;
+          }
+        }
       }
 
-      if (response.message && !(response.status === 'failed' && response.availability)) {
+      const isTokenError = response.status === 'token error';
+      const now = Date.now();
+      const suppressTokenSpam = isTokenError && now - lastTokenErrorAt < 2500;
+      if (isTokenError && !suppressTokenSpam) {
+        lastTokenErrorAt = now;
+      }
+
+      if (response.message && !(response.status === 'failed' && response.availability) && !suppressTokenSpam) {
         let type: string;
         const code = Number(response.code);
         if (code >= 200 && code < 300) type = 'success';
@@ -102,8 +119,8 @@ const ajax = Axios.create({
         router.push('/init');
       }
 
-      // 登录信息错误，跳转到登录页。
-      if (response.status === 'token error') {
+      // 登录信息错误，跳转到登录页（并发请求去重，已在登录页不重复跳转）。
+      if (isTokenError && !suppressTokenSpam && router.currentRoute.value?.name !== 't-login') {
         router.push({ name: 't-login' });
       }
 

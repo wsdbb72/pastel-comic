@@ -200,7 +200,7 @@ export function setImmersive(enabled: boolean) {
     if (android) {
       if (typeof android.setImmersive === 'function') android.setImmersive(Boolean(enabled))
       else if (typeof android.setFullscreen === 'function') android.setFullscreen(Boolean(enabled))
-      else if (typeof android.postMessage === 'function') android.postMessage('setImmersive', { enabled: Boolean(enabled) })
+      else if (typeof android.postMessage === 'function') android.postMessage('setImmersive', JSON.stringify({ enabled: Boolean(enabled) }))
     }
     const ios = getIOSBridge()
     if (ios && typeof ios.postMessage === 'function') {
@@ -279,6 +279,35 @@ export async function dispatchNativeBack(): Promise<boolean> {
   }
 }
 
+/**
+ * 同步派发返回事件：专供 Android WebView.evaluateJavascript 立即拿到 boolean 返回值，
+ * 避免 Chromium 不 await Promise 导致原生返回键永远误判为未处理。
+ */
+export function dispatchNativeBackSync(): boolean {
+  if (dispatchingBack) return true
+  dispatchingBack = true
+  try {
+    const entries = [...backHandlers.values()].sort((a, b) => a.priority - b.priority || b.order - a.order)
+    for (const entry of entries) {
+      try {
+        const result = entry.handler()
+        if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+          void Promise.resolve(result).catch((error) => {
+            console.warn('[native-bridge] async back handler failed:', entry.id, error)
+          })
+          return true
+        }
+        if (result) return true
+      } catch (error) {
+        console.warn('[native-bridge] back handler failed:', entry.id, error)
+      }
+    }
+    return false
+  } finally {
+    dispatchingBack = false
+  }
+}
+
 let backBridgeInstalled = false
 /** 安装全局原生返回入口，供 Android/iOS 容器调用 */
 export function installNativeBackBridge() {
@@ -289,6 +318,7 @@ export function installNativeBackBridge() {
     const handled = await dispatchNativeBack()
     return handled
   }
+  w.smangaNativeBackSync = dispatchNativeBackSync
   w.smangaNativeBack = handleFromNative
   w.onBackPressed = handleFromNative
   w.onAndroidBackPressed = handleFromNative
@@ -307,7 +337,7 @@ export function openExternalUrl(url: string) {
     if (android) {
       if (typeof android.openExternal === 'function') { android.openExternal(url); return true }
       if (typeof android.openUrl === 'function') { android.openUrl(url); return true }
-      if (typeof android.postMessage === 'function') { android.postMessage('openExternal', { url }); return true }
+      if (typeof android.postMessage === 'function') { android.postMessage('openExternal', JSON.stringify({ url })); return true }
     }
     const ios = getIOSBridge()
     if (ios && typeof ios.postMessage === 'function') {
@@ -337,7 +367,7 @@ export function downloadFile(payload: string | DownloadPayload) {
   try {
     if (android && options.url) {
       if (typeof android.download === 'function') { android.download(options.url, options.filename || ''); return true }
-      if (typeof android.postMessage === 'function') { android.postMessage('download', options); return true }
+      if (typeof android.postMessage === 'function') { android.postMessage('download', JSON.stringify({ url: options.url, filename: options.filename || '' })); return true }
     }
     const ios = getIOSBridge()
     if (ios && options.url && typeof ios.postMessage === 'function') {
@@ -379,7 +409,7 @@ export async function shareContent(payload: SharePayload) {
         return { shared: true, method: 'android' as const }
       }
       if (typeof android.postMessage === 'function') {
-        android.postMessage('share', payload)
+        android.postMessage('share', JSON.stringify(payload))
         return { shared: true, method: 'android' as const }
       }
     }
@@ -475,6 +505,7 @@ export const nativeBridge = {
   setImmersive,
   registerBackHandler,
   dispatchBack: dispatchNativeBack,
+  dispatchBackSync: dispatchNativeBackSync,
   clearBackHandlers,
   installBackBridge: installNativeBackBridge,
   openExternal: openExternalUrl,

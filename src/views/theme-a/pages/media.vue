@@ -224,6 +224,7 @@ const mangaCoverCache = ref<{[key: string]: string}>({})
 
 // 媒体库封面图片缓存
 const mediaCoverCache = ref<{[key: string]: string}>({})
+let isActive = true
 
 // 监听路由变化
 watch(() => route.params.mediaId, (newMediaId) => {
@@ -289,7 +290,7 @@ async function loadMediaCover(item: any) {
   if (!item.mediaCover) return
   try {
     const blobUrl = await imageApi.get({ file: item.mediaCover })
-    if (blobUrl) {
+    if (blobUrl && isActive) {
       mediaCoverCache.value[item.mediaId] = blobUrl
     }
   } catch (e) {
@@ -326,7 +327,7 @@ async function loadMangaCover(item: any) {
   
   try {
     const blobUrl = await imageApi.getCover({ kind: 'manga', id: item.mangaId, file: item.mangaCover, version: item.updateTime })
-    if (blobUrl) {
+    if (blobUrl && isActive) {
       mangaCoverCache.value[item.mangaId] = blobUrl
     }
   } catch (e) {
@@ -335,7 +336,7 @@ async function loadMangaCover(item: any) {
 }
 
 function getMangaCover(manga: any) {
-  return mangaCoverCache.value[manga.mangaId] || manga.mangaCover
+  return mangaCoverCache.value[manga.mangaId] || ''
 }
 
 function pickMediaList(payload: any): mediaType[] {
@@ -369,7 +370,10 @@ function goChapters(m: any) {
 const stopMediaOperationListener = onMediaOperation(async () => {
   await loadMediaData()
 })
-onUnmounted(stopMediaOperationListener)
+onUnmounted(() => {
+  isActive = false
+  stopMediaOperationListener()
+})
 
 const batch = useBatchSelection()
 

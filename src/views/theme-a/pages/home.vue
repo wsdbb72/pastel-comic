@@ -384,6 +384,7 @@ import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state
 import { getServerKey, readScopedCookie } from '@/utils/persistence'
 import { cleanDisplayText, displayMangaName } from '@/utils/display'
 import { sortMediaLibraries } from '@/utils/media-categories'
+import { parseFlexibleTime } from '@/utils/time'
 
 const router = useRouter()
 const listState = useThemeListStateStore()
@@ -784,7 +785,7 @@ function coverOf(item: any): string {
 
 function descriptionOf(item: any, name: string) {
 	const raw = asText(
-		item?.mangaDesc || item?.description || item?.introduce || item?.intro
+		item?.describe || item?.mangaDesc || item?.description || item?.introduce || item?.intro
 			|| item?.bio || item?.summary || item?.mangaSummary || item?.desc
 	)
 	if (raw) return raw
@@ -1051,7 +1052,7 @@ async function loadHeroInfo(slide: HeroSlide, generation: number) {
 		if (nextSlide.title.startsWith('未命名')) nextSlide.title = previous.title
 		if (nextSlide.author === '未知作者') nextSlide.author = previous.author
 		if (!nextSlide.chapterCount) nextSlide.chapterCount = previous.chapterCount
-		if (!asText(info?.mangaDesc || info?.description || info?.introduce || info?.intro || info?.desc)) {
+		if (!asText(info?.describe || info?.mangaDesc || info?.description || info?.introduce || info?.intro || info?.desc)) {
 			nextSlide.description = previous.description
 		}
 		const nextSlides = [...heroSlides.value]
@@ -1500,7 +1501,7 @@ async function loadHot() {
 			const id = Number(item?.mangaId ?? item?.id)
 			if (Number.isFinite(id) && id > 0 && !rankById.has(id)) rankById.set(id, item)
 		}
-		const ids = [...rankById.keys()].slice(0, 10)
+		const ids = [...rankById.keys()].slice(0, 14)
 		if (!ids.length) {
 			if (active) hotList.value = []
 			return
@@ -1530,7 +1531,7 @@ async function loadHot() {
 		hotList.value = ids
 			.map(id => ({ ...(byId.get(id) || {}), ...(rankById.get(id) || {}), mangaId: id }))
 			.filter(item => item && Number(item.mangaId) > 0)
-			.slice(0, 10)
+			.slice(0, 14)
 	} catch {
 		if (!active) return
 		hotError.value = true
@@ -1568,15 +1569,7 @@ const filteredLatest = computed(() => {
 })
 
 function timeValue(raw: any): number {
-	if (raw === null || raw === undefined || raw === '') return 0
-	if (typeof raw === 'number') return raw < 1e12 ? raw * 1000 : raw
-	const text = String(raw).trim()
-	if (/^\d+$/.test(text)) {
-		const n = Number(text)
-		return n < 1e12 ? n * 1000 : n
-	}
-	const time = new Date(text.replace(/\//g, '-')).getTime()
-	return Number.isFinite(time) ? time : 0
+	return parseFlexibleTime(raw)
 }
 
 const sortedLatest = computed(() => {

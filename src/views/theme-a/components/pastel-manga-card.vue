@@ -55,6 +55,7 @@ import { useCollectionStatusStore } from '@/views/stores/collection-status'
 import collectApi from '@/api/collect'
 import { useThemeToast } from '@/views/composables/use-theme-toast'
 import { displayMangaName } from '@/utils/display'
+import { parseFlexibleTime } from '@/utils/time'
 
 const props = withDefaults(defineProps<{
   item: any
@@ -115,12 +116,12 @@ const latestChapter = computed(() => {
 })
 
 const updateStatus = computed(() => {
-  const raw = props.item?.updateTime
+  const raw = props.item?.chapterUpdate || props.item?.updateTime
   if (!raw) return ''
-  const date = new Date(raw)
-  if (Number.isNaN(date.getTime())) return ''
-  const diffDays = Math.floor((Date.now() - date.getTime()) / 86_400_000)
-  return diffDays <= 30 ? '更新' : ''
+  const ts = parseFlexibleTime(raw)
+  if (!ts) return ''
+  const diffDays = Math.floor((Date.now() - ts) / 86_400_000)
+  return diffDays >= 0 && diffDays <= 30 ? '更新' : ''
 })
 
 const collected = computed(() => {

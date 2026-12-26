@@ -1859,10 +1859,10 @@ async function main() {
 
     // Service Worker 缓存版本与入口刷新策略
     const swSource = await readFile(join(DIST, 'sw.js'), 'utf8')
-    assert.ok(swSource.includes("CACHE_VERSION = 'v6'"), 'service worker cache version not bumped to v6')
+    assert.ok(swSource.includes("CACHE_VERSION = 'v7'"), 'service worker cache version not bumped to v7')
     assert.ok(swSource.includes("cache: 'no-store'"), 'service worker navigation fetch not bypassing HTTP cache')
     results.push('service worker cache refresh: PASS')
-    console.log('✓ service worker cache refresh (v6 + no-store navigation)')
+    console.log('✓ service worker cache refresh (v7 + no-store navigation)')
   } finally {
     dbg?.close()
     if (browser?.pid && browser.exitCode === null) {

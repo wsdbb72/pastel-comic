@@ -1,5 +1,5 @@
 diff --git a/app/controllers/charts_controller.ts b/app/controllers/charts_controller.ts
-index 600758c..2c9d591 100644
+index 600758c..009cfb6 100644
 --- a/app/controllers/charts_controller.ts
 +++ b/app/controllers/charts_controller.ts
 @@ -3,6 +3,128 @@ import type { HttpContext } from '@adonisjs/core/http'
@@ -30,24 +30,16 @@ index 600758c..2c9d591 100644
 +    const cutoff7 = new Date(now - HEAT_RECENT_7D_MS)
 +    const cutoff30 = new Date(now - HEAT_RECENT_30D_MS)
 +    const countManga = { _count: { mangaId: true as const } }
++    // 仅按 (mangaId, userId) 聚合一次即可同时得出总次数与独立人数，将 13 次全表扫描缩减至 7 次且兼容 MySQL/PG/SQLite
 +    const [
-+      historyCounts,
-+      history7Counts,
-+      history30Counts,
 +      historyUsers,
 +      history7Users,
 +      history30Users,
-+      latestCounts,
 +      latestUsers,
 +      latest30Counts,
-+      collectCounts,
 +      collectUsers,
-+      bookmarkCounts,
 +      bookmarkUsers,
 +    ] = await Promise.all([
-+      prisma.history.groupBy({ by: ['mangaId'], ...countManga }),
-+      prisma.history.groupBy({ by: ['mangaId'], where: { createTime: { gte: cutoff7 } }, ...countManga }),
-+      prisma.history.groupBy({ by: ['mangaId'], where: { createTime: { gte: cutoff30 } }, ...countManga }),
 +      prisma.history.groupBy({ by: ['mangaId', 'userId'], ...countManga }),
 +      prisma.history.groupBy({
 +        by: ['mangaId', 'userId'],
@@ -59,16 +51,13 @@ index 600758c..2c9d591 100644
 +        where: { createTime: { gte: cutoff30 } },
 +        ...countManga,
 +      }),
-+      prisma.latest.groupBy({ by: ['mangaId'], ...countManga }),
 +      prisma.latest.groupBy({ by: ['mangaId', 'userId'], ...countManga }),
 +      prisma.latest.groupBy({ by: ['mangaId'], where: { updateTime: { gte: cutoff30 } }, ...countManga }),
-+      prisma.collect.groupBy({ by: ['mangaId'], where: { collectType: 'manga' }, ...countManga }),
 +      prisma.collect.groupBy({
 +        by: ['mangaId', 'userId'],
 +        where: { collectType: 'manga' },
 +        ...countManga,
 +      }),
-+      prisma.bookmark.groupBy({ by: ['mangaId'], ...countManga }),
 +      prisma.bookmark.groupBy({ by: ['mangaId', 'userId'], ...countManga }),
 +    ])
 +
@@ -95,20 +84,31 @@ index 600758c..2c9d591 100644
 +      set.add(Number(userId))
 +    }
 +
-+    for (const row of historyCounts) entryOf(row.mangaId).readCount += row._count.mangaId
-+    for (const row of history7Counts) entryOf(row.mangaId).recent7Reads += row._count.mangaId
-+    for (const row of history30Counts) entryOf(row.mangaId).recent30Reads += row._count.mangaId
-+    for (const row of latestCounts) entryOf(row.mangaId).latestCount += row._count.mangaId
++    for (const row of historyUsers) {
++      entryOf(row.mangaId).readCount += row._count.mangaId
++      addReader(readers, row.mangaId, row.userId)
++    }
++    for (const row of history7Users) {
++      entryOf(row.mangaId).recent7Reads += row._count.mangaId
++      addReader(readers7, row.mangaId, row.userId)
++    }
++    for (const row of history30Users) {
++      entryOf(row.mangaId).recent30Reads += row._count.mangaId
++      addReader(readers30, row.mangaId, row.userId)
++    }
++    for (const row of latestUsers) {
++      entryOf(row.mangaId).latestCount += row._count.mangaId
++      addReader(readers, row.mangaId, row.userId)
++    }
 +    for (const row of latest30Counts) entryOf(row.mangaId).recent30Latest += row._count.mangaId
-+    for (const row of collectCounts) entryOf(row.mangaId).collectCount += row._count.mangaId
-+    for (const row of bookmarkCounts) entryOf(row.mangaId).bookmarkCount += row._count.mangaId
-+
-+    for (const row of historyUsers) addReader(readers, row.mangaId, row.userId)
-+    for (const row of latestUsers) addReader(readers, row.mangaId, row.userId)
-+    for (const row of collectUsers) addReader(readers, row.mangaId, row.userId)
-+    for (const row of bookmarkUsers) addReader(readers, row.mangaId, row.userId)
-+    for (const row of history7Users) addReader(readers7, row.mangaId, row.userId)
-+    for (const row of history30Users) addReader(readers30, row.mangaId, row.userId)
++    for (const row of collectUsers) {
++      entryOf(row.mangaId).collectCount += row._count.mangaId
++      addReader(readers, row.mangaId, row.userId)
++    }
++    for (const row of bookmarkUsers) {
++      entryOf(row.mangaId).bookmarkCount += row._count.mangaId
++      addReader(readers, row.mangaId, row.userId)
++    }
 +
 +    for (const entry of entries.values()) {
 +      entry.readerCount = readers.get(entry.mangaId)?.size ?? 0
