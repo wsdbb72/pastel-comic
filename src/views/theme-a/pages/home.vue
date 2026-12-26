@@ -1494,10 +1494,12 @@ async function loadHot() {
 	hotError.value = false
 	try {
 		const ranking = await chartsApi.ranking(30)
-		const rawIds = Array.isArray(ranking)
-			? ranking.map((item: any) => Number(item?.mangaId ?? item?.id))
-			: []
-		const ids = [...new Set(rawIds.filter((id: number) => Number.isFinite(id) && id > 0))].slice(0, 10)
+		const rankById = new Map<number, any>()
+		for (const item of Array.isArray(ranking) ? ranking : []) {
+			const id = Number(item?.mangaId ?? item?.id)
+			if (Number.isFinite(id) && id > 0 && !rankById.has(id)) rankById.set(id, item)
+		}
+		const ids = [...rankById.keys()].slice(0, 10)
 		if (!ids.length) {
 			if (active) hotList.value = []
 			return
@@ -1507,7 +1509,13 @@ async function loadHot() {
 			const id = Number(item?.mangaId)
 			if (Number.isFinite(id) && id > 0 && !byId.has(id)) byId.set(id, item)
 		}
-		const missing = ids.filter(id => !byId.has(id)).slice(0, 8)
+		const missing = ids
+			.filter(id => {
+				if (byId.has(id)) return false
+				const ranked = rankById.get(id)
+				return !(ranked && ranked.mangaName && ranked.mangaCover !== undefined)
+			})
+			.slice(0, 8)
 		if (missing.length) {
 			const fetched = await Promise.allSettled(missing.map(id => mangaApi.get_manga_info(id)))
 			fetched.forEach((result, index) => {
@@ -1518,7 +1526,10 @@ async function loadHot() {
 			})
 		}
 		if (!active) return
-		hotList.value = ids.map(id => byId.get(id)).filter(Boolean).slice(0, 10)
+		hotList.value = ids
+			.map(id => ({ ...(byId.get(id) || {}), ...(rankById.get(id) || {}), mangaId: id }))
+			.filter(item => item && Number(item.mangaId) > 0)
+			.slice(0, 10)
 	} catch {
 		if (!active) return
 		hotError.value = true
@@ -1606,7 +1617,7 @@ function onHomeGlobalClick(event: MouseEvent) {
 const todayPicks = computed(() => {
 	const seen = new Set<number>()
 	const picked: any[] = []
-	for (const source of [shelfList.value, hotList.value, latestList.value, continueList.value]) {
+	for (const source of [hotList.value, shelfList.value, latestList.value, continueList.value]) {
 		for (const item of source) {
 			const id = Number(item?.mangaId)
 			if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue
@@ -1634,8 +1645,23 @@ function relativeUpdate(raw: any): string {
 	return ''
 }
 
+function todayHeatMeta(item: any): string {
+	const parts: string[] = []
+	const reader = Number(item?.readerCount)
+	const collect = Number(item?.collectCount)
+	if (item?.readerCount !== undefined && item?.readerCount !== null && Number.isFinite(reader) && reader > 0) {
+		parts.push(`${reader.toLocaleString('zh-CN')} 人在看`)
+	}
+	if (item?.collectCount !== undefined && item?.collectCount !== null && Number.isFinite(collect) && collect > 0) {
+		parts.push(`${collect.toLocaleString('zh-CN')} 收藏`)
+	}
+	return parts.join(' · ')
+}
+
 function todayMeta(item: any): string {
 	const parts: string[] = []
+	const heat = todayHeatMeta(item)
+	if (heat) parts.push(heat)
 	const count = Number(item?.chapterCount ?? item?.chapterNum ?? item?.latest?.chapterCount ?? 0)
 	if (Number.isFinite(count) && count > 0) parts.push(`共 ${count} 话`)
 	const rel = relativeUpdate(item?.chapterUpdate || item?.updateTime || item?.createTime)

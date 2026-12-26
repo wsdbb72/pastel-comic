@@ -1,0 +1,432 @@
+diff --git a/app/controllers/charts_controller.ts b/app/controllers/charts_controller.ts
+index 600758c..2c9d591 100644
+--- a/app/controllers/charts_controller.ts
++++ b/app/controllers/charts_controller.ts
+@@ -3,6 +3,128 @@ import type { HttpContext } from '@adonisjs/core/http'
+ import prisma from '#start/prisma'
+ import { sliceChartValidator } from '#validators/chart'
+ import { display_manga_name } from '#utils/display_name'
++import {
++  compare_heat_entries,
++  compute_heat_score,
++  empty_heat_activity,
++  HEAT_CACHE_TTL_MS,
++  HEAT_RECENT_7D_MS,
++  HEAT_RECENT_30D_MS,
++  type HeatActivity,
++} from '#utils/heat_ranking'
++
++type HeatActivityMap = Map<number, HeatActivity>
++
++let serverHeatCache: { expiresAt: number; entries: HeatActivityMap } | null = null
++let serverHeatLoading: Promise<HeatActivityMap> | null = null
++
++async function load_server_heat_activity(): Promise<HeatActivityMap> {
++  if (serverHeatCache && serverHeatCache.expiresAt > Date.now()) return serverHeatCache.entries
++  if (serverHeatLoading) return serverHeatLoading
++
++  const task = (async () => {
++    const now = Date.now()
++    const cutoff7 = new Date(now - HEAT_RECENT_7D_MS)
++    const cutoff30 = new Date(now - HEAT_RECENT_30D_MS)
++    const countManga = { _count: { mangaId: true as const } }
++    const [
++      historyCounts,
++      history7Counts,
++      history30Counts,
++      historyUsers,
++      history7Users,
++      history30Users,
++      latestCounts,
++      latestUsers,
++      latest30Counts,
++      collectCounts,
++      collectUsers,
++      bookmarkCounts,
++      bookmarkUsers,
++    ] = await Promise.all([
++      prisma.history.groupBy({ by: ['mangaId'], ...countManga }),
++      prisma.history.groupBy({ by: ['mangaId'], where: { createTime: { gte: cutoff7 } }, ...countManga }),
++      prisma.history.groupBy({ by: ['mangaId'], where: { createTime: { gte: cutoff30 } }, ...countManga }),
++      prisma.history.groupBy({ by: ['mangaId', 'userId'], ...countManga }),
++      prisma.history.groupBy({
++        by: ['mangaId', 'userId'],
++        where: { createTime: { gte: cutoff7 } },
++        ...countManga,
++      }),
++      prisma.history.groupBy({
++        by: ['mangaId', 'userId'],
++        where: { createTime: { gte: cutoff30 } },
++        ...countManga,
++      }),
++      prisma.latest.groupBy({ by: ['mangaId'], ...countManga }),
++      prisma.latest.groupBy({ by: ['mangaId', 'userId'], ...countManga }),
++      prisma.latest.groupBy({ by: ['mangaId'], where: { updateTime: { gte: cutoff30 } }, ...countManga }),
++      prisma.collect.groupBy({ by: ['mangaId'], where: { collectType: 'manga' }, ...countManga }),
++      prisma.collect.groupBy({
++        by: ['mangaId', 'userId'],
++        where: { collectType: 'manga' },
++        ...countManga,
++      }),
++      prisma.bookmark.groupBy({ by: ['mangaId'], ...countManga }),
++      prisma.bookmark.groupBy({ by: ['mangaId', 'userId'], ...countManga }),
++    ])
++
++    const entries: HeatActivityMap = new Map()
++    const entryOf = (mangaId: number) => {
++      const id = Number(mangaId)
++      let entry = entries.get(id)
++      if (!entry) {
++        entry = empty_heat_activity(id)
++        entries.set(id, entry)
++      }
++      return entry
++    }
++    const readers = new Map<number, Set<number>>()
++    const readers7 = new Map<number, Set<number>>()
++    const readers30 = new Map<number, Set<number>>()
++    const addReader = (sets: Map<number, Set<number>>, mangaId: number, userId: number) => {
++      const id = Number(mangaId)
++      let set = sets.get(id)
++      if (!set) {
++        set = new Set()
++        sets.set(id, set)
++      }
++      set.add(Number(userId))
++    }
++
++    for (const row of historyCounts) entryOf(row.mangaId).readCount += row._count.mangaId
++    for (const row of history7Counts) entryOf(row.mangaId).recent7Reads += row._count.mangaId
++    for (const row of history30Counts) entryOf(row.mangaId).recent30Reads += row._count.mangaId
++    for (const row of latestCounts) entryOf(row.mangaId).latestCount += row._count.mangaId
++    for (const row of latest30Counts) entryOf(row.mangaId).recent30Latest += row._count.mangaId
++    for (const row of collectCounts) entryOf(row.mangaId).collectCount += row._count.mangaId
++    for (const row of bookmarkCounts) entryOf(row.mangaId).bookmarkCount += row._count.mangaId
++
++    for (const row of historyUsers) addReader(readers, row.mangaId, row.userId)
++    for (const row of latestUsers) addReader(readers, row.mangaId, row.userId)
++    for (const row of collectUsers) addReader(readers, row.mangaId, row.userId)
++    for (const row of bookmarkUsers) addReader(readers, row.mangaId, row.userId)
++    for (const row of history7Users) addReader(readers7, row.mangaId, row.userId)
++    for (const row of history30Users) addReader(readers30, row.mangaId, row.userId)
++
++    for (const entry of entries.values()) {
++      entry.readerCount = readers.get(entry.mangaId)?.size ?? 0
++      entry.recent7Readers = readers7.get(entry.mangaId)?.size ?? 0
++      entry.recent30Readers = readers30.get(entry.mangaId)?.size ?? 0
++      entry.heat = compute_heat_score(entry)
++    }
++
++    serverHeatCache = { expiresAt: Date.now() + HEAT_CACHE_TTL_MS, entries }
++    return entries
++  })()
++
++  serverHeatLoading = task
++  try {
++    return await task
++  } finally {
++    if (serverHeatLoading === task) serverHeatLoading = null
++  }
++}
+ 
+ export default class ChartsController {
+   public async count({ request, response }: HttpContext) {
+@@ -106,42 +228,108 @@ export default class ChartsController {
+   }
+ 
+   public async ranking({ request, response }: HttpContext) {
+-    const { slice } = await sliceChartValidator.validate(request.qs())
+-    const sliceNum = slice ?? 5
++    const { slice, page, pageSize, mediaId } = await sliceChartValidator.validate(request.qs())
++    const requestedLimit = pageSize ?? slice ?? 30
++    const limit = Math.min(Math.max(1, Math.trunc(Number(requestedLimit) || 30)), 200)
++    const pageNum = Math.max(1, Math.trunc(Number(page) || 1))
++    const offset = page ? (pageNum - 1) * limit : 0
+ 
+-    const mangaRanking = await prisma.history.groupBy({
+-      by: ['mangaId'],
+-      where: { manga: activeManga, chapter: activeChapter },
+-      _count: {
++    const authUser = (request as any).user
++    const userId = (request as any).userId as number | undefined
++    if (!authUser && !userId) {
++      return response.status(401).json({ code: 401, message: '用户不存在', status: 'token error' })
++    }
++
++    const isAdmin = authUser?.role === 'admin' || authUser?.mediaPermit === 'all'
++    let allowedMediaIds: number[] | null = null
++    if (!isAdmin) {
++      if (Array.isArray(authUser?.mediaLimit)) {
++        allowedMediaIds = authUser.mediaLimit.map((id: any) => Number(id)).filter(Number.isFinite)
++      } else if (Array.isArray(authUser?.mediaPermissons)) {
++        allowedMediaIds = authUser.mediaPermissons.map((item: any) => Number(item.mediaId)).filter(Number.isFinite)
++      } else if (userId) {
++        const rows = await prisma.mediaPermisson.findMany({ where: { userId }, select: { mediaId: true } })
++        allowedMediaIds = rows.map((row) => Number(row.mediaId))
++      } else {
++        allowedMediaIds = []
++      }
++    }
++
++    const requestedMediaId = mediaId ? Number(mediaId) : null
++    if (
++      requestedMediaId &&
++      allowedMediaIds &&
++      !allowedMediaIds.includes(requestedMediaId)
++    ) {
++      return response.json({ code: 200, data: [], message: '', total: 0 })
++    }
++    if (allowedMediaIds && allowedMediaIds.length === 0) {
++      return response.json({ code: 200, data: [], message: '', total: 0 })
++    }
++
++    const activity = await load_server_heat_activity()
++    const activityIds = [...activity.keys()]
++    if (!activityIds.length) {
++      return response.json({ code: 200, data: [], message: '', total: 0 })
++    }
++
++    const where: any = { mangaId: { in: activityIds }, ...activeManga }
++    if (requestedMediaId) {
++      where.mediaId = requestedMediaId
++    } else if (allowedMediaIds) {
++      where.mediaId = { in: allowedMediaIds }
++    }
++
++    const mangas = await prisma.manga.findMany({
++      where,
++      select: {
+         mangaId: true,
++        mediaId: true,
++        mangaName: true,
++        title: true,
++        subTitle: true,
++        mangaPath: true,
++        mangaCover: true,
++        chapterCount: true,
++        updateTime: true,
++        chapterUpdate: true,
++        media: { select: { mediaName: true } },
+       },
+-      orderBy: {
+-        _count: {
+-          mangaId: 'desc',
+-        },
+-      },
+-      take: sliceNum,
+     })
+ 
+-    // 批量查询 manga 名称（过滤脏标题并在接口边界归一化）
+-    const mangaIds = mangaRanking.map((m) => m.mangaId)
+-    const mangas = await prisma.manga.findMany({
+-      where: { mangaId: { in: mangaIds }, ...activeManga },
+-      select: { mangaId: true, mangaName: true, title: true, subTitle: true, mangaPath: true },
++    const rows = mangas.map((manga) => {
++      const stats = activity.get(Number(manga.mangaId)) || empty_heat_activity(manga.mangaId)
++      return {
++        mangaId: Number(manga.mangaId),
++        mangaName: display_manga_name(manga),
++        mediaId: Number(manga.mediaId),
++        mediaName: manga.media?.mediaName || '',
++        mangaCover: manga.mangaCover || '',
++        chapterCount: Number(manga.chapterCount || 0),
++        updateTime: manga.updateTime,
++        chapterUpdate: manga.chapterUpdate,
++        count: stats.readCount,
++        heat: stats.heat,
++        readerCount: stats.readerCount,
++        readCount: stats.readCount,
++        collectCount: stats.collectCount,
++        bookmarkCount: stats.bookmarkCount,
++        latestCount: stats.latestCount,
++        recent7Readers: stats.recent7Readers,
++        recent30Readers: stats.recent30Readers,
++      }
+     })
+-    const mangaMap = new Map(mangas.map((m) => [m.mangaId, display_manga_name(m)]))
+ 
+-    return response.json({
+-      code: 200,
+-      data: mangaRanking
+-        .filter((item) => mangaMap.has(item.mangaId))
+-        .map((item) => ({
+-          mangaId: item.mangaId,
+-          mangaName: mangaMap.get(item.mangaId) || '',
+-          count: item._count.mangaId,
+-        })),
+-      message: '',
+-    })
++    rows.sort((a, b) =>
++      compare_heat_entries(
++        { ...(activity.get(a.mangaId) || empty_heat_activity(a.mangaId)), heat: a.heat, readerCount: a.readerCount, readCount: a.readCount, collectCount: a.collectCount },
++        { ...(activity.get(b.mangaId) || empty_heat_activity(b.mangaId)), heat: b.heat, readerCount: b.readerCount, readCount: b.readCount, collectCount: b.collectCount }
++      )
++    )
++
++    const total = rows.length
++    const data = rows.slice(offset, offset + limit)
++    return response.json({ code: 200, data, message: '', total })
+   }
+ 
+   public async frequency({ request, response }: HttpContext) {
+diff --git a/app/utils/heat_ranking.ts b/app/utils/heat_ranking.ts
+new file mode 100644
+index 0000000..3f72b92
+--- /dev/null
++++ b/app/utils/heat_ranking.ts
+@@ -0,0 +1,82 @@
++export const HEAT_CACHE_TTL_MS = 90_000
++export const HEAT_RECENT_7D_MS = 7 * 24 * 60 * 60 * 1000
++export const HEAT_RECENT_30D_MS = 30 * 24 * 60 * 60 * 1000
++
++export type HeatActivity = {
++  mangaId: number
++  readerCount: number
++  readCount: number
++  collectCount: number
++  bookmarkCount: number
++  latestCount: number
++  recent7Readers: number
++  recent30Readers: number
++  recent7Reads: number
++  recent30Reads: number
++  recent30Latest: number
++  heat: number
++}
++
++export type HeatActivityInput = Partial<Omit<HeatActivity, 'mangaId' | 'heat'>> & { mangaId: number }
++
++export function empty_heat_activity(mangaId: number): HeatActivity {
++  return {
++    mangaId: Number(mangaId),
++    readerCount: 0,
++    readCount: 0,
++    collectCount: 0,
++    bookmarkCount: 0,
++    latestCount: 0,
++    recent7Readers: 0,
++    recent30Readers: 0,
++    recent7Reads: 0,
++    recent30Reads: 0,
++    recent30Latest: 0,
++    heat: 0,
++  }
++}
++
++/**
++ * 全服综合热度：以独立阅读人数为主，收藏/书签/阅读量及 7d/30d 活跃加权为辅。
++ * 缺失维度按 0 参与计算，不会伪造数据；任意真实维度有记录即可产生热度。
++ */
++export function compute_heat_score(input: HeatActivityInput): number {
++  const value = (n: unknown) => {
++    const num = Number(n)
++    return Number.isFinite(num) && num > 0 ? num : 0
++  }
++  const readerCount = value(input.readerCount)
++  const readCount = value(input.readCount)
++  const collectCount = value(input.collectCount)
++  const bookmarkCount = value(input.bookmarkCount)
++  const latestCount = value(input.latestCount)
++  const recent7Readers = value(input.recent7Readers)
++  const recent30Readers = value(input.recent30Readers)
++  const recent7Reads = value(input.recent7Reads)
++  const recent30Reads = value(input.recent30Reads)
++  const recent30Latest = value(input.recent30Latest)
++
++  const score =
++    readerCount * 100 +
++    recent7Readers * 40 +
++    recent30Readers * 15 +
++    Math.min(readCount, 500) +
++    Math.min(recent7Reads, 200) * 3 +
++    Math.min(recent30Reads, 500) +
++    collectCount * 25 +
++    bookmarkCount * 5 +
++    latestCount * 3 +
++    recent30Latest * 2
++
++  return Math.max(0, Math.round(score))
++}
++
++export function compare_heat_entries(a: HeatActivity, b: HeatActivity): number {
++  return (
++    b.heat - a.heat ||
++    b.readerCount - a.readerCount ||
++    b.readCount - a.readCount ||
++    b.collectCount - a.collectCount ||
++    b.mangaId - a.mangaId
++  )
++}
+diff --git a/app/validators/chart.ts b/app/validators/chart.ts
+index c650c58..bae273f 100644
+--- a/app/validators/chart.ts
++++ b/app/validators/chart.ts
+@@ -3,5 +3,8 @@ import vine from '@vinejs/vine'
+ export const sliceChartValidator = vine.compile(
+   vine.object({
+     slice: vine.number().positive().optional(),
++    page: vine.number().positive().optional(),
++    pageSize: vine.number().positive().optional(),
++    mediaId: vine.number().positive().optional(),
+   })
+ )
+diff --git a/start/routes.ts b/start/routes.ts
+index 1327a45..7ccdf95 100644
+--- a/start/routes.ts
++++ b/start/routes.ts
+@@ -302,6 +302,7 @@ router.get('chart-count', [ChartsController, 'count'])
+ router.get('chart-browse', [ChartsController, 'browse'])
+ router.get('chart-tag', [ChartsController, 'tag'])
+ router.get('chart-ranking', [ChartsController, 'ranking'])
++router.get('chart-heat', [ChartsController, 'ranking'])
+ router.get('chart-frequency', [ChartsController, 'frequency'])
+ 
+ // 搜索
+diff --git a/tests/unit/heat_ranking.spec.ts b/tests/unit/heat_ranking.spec.ts
+new file mode 100644
+index 0000000..9966256
+--- /dev/null
++++ b/tests/unit/heat_ranking.spec.ts
+@@ -0,0 +1,42 @@
++import { test } from '@japa/runner'
++import { compare_heat_entries, compute_heat_score, empty_heat_activity } from '#utils/heat_ranking'
++
++test.group('server-wide heat ranking', () => {
++  test('weights distinct readers above raw single-user reading volume', ({ assert }) => {
++    const singleUserHeavy = compute_heat_score({
++      mangaId: 1,
++      readerCount: 1,
++      readCount: 80,
++      recent7Readers: 1,
++      recent7Reads: 20,
++    })
++    const multiUser = compute_heat_score({
++      mangaId: 2,
++      readerCount: 4,
++      readCount: 12,
++      recent7Readers: 3,
++      recent7Reads: 10,
++      collectCount: 2,
++    })
++    assert.isAbove(multiUser, singleUserHeavy)
++  })
++
++  test('keeps real dimensions when sibling dimensions are empty and never invents heat', ({ assert }) => {
++    const empty = empty_heat_activity(9)
++    assert.equal(empty.heat, 0)
++
++    const collectOnly = compute_heat_score({ mangaId: 9, collectCount: 2 })
++    assert.isAbove(collectOnly, 0)
++
++    const noData = compute_heat_score({ mangaId: 9, readerCount: 0, readCount: 0, collectCount: 0 })
++    assert.equal(noData, 0)
++  })
++
++  test('sorts by heat then reader count deterministically', ({ assert }) => {
++    const a = { ...empty_heat_activity(1), readerCount: 2, heat: 200 }
++    const b = { ...empty_heat_activity(2), readerCount: 3, heat: 200 }
++    const c = { ...empty_heat_activity(3), readerCount: 5, heat: 100 }
++    assert.isBelow(compare_heat_entries(b, a), 0)
++    assert.isBelow(compare_heat_entries(a, c), 0)
++  })
++})

@@ -3,7 +3,7 @@
 		<div class="pa-ranking-head">
 			<div class="pa-page-title">
 				<h1>热门排行榜</h1>
-				<p>基于全站真实阅读热度</p>
+				<p>基于全站真实阅读人数 · 收藏与近期活跃</p>
 			</div>
 			<button type="button" class="pa-ranking-refresh" :disabled="loading" @click="loadData">
 				{{ loading ? '加载中…' : '刷新' }}
@@ -32,7 +32,6 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import chartsApi from '@/api/charts'
-import mangaApi from '@/api/manga'
 import PastelSkeleton from '@/components/pastel-skeleton.vue'
 import PastelEmpty from '@/components/pastel-empty.vue'
 import PastelErrorState from '@/components/pastel-error-state.vue'
@@ -45,42 +44,19 @@ const loading = ref(true)
 const error = ref(false)
 let active = true
 
-async function mapWithConcurrency<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
-	const results = new Array<R>(items.length)
-	let cursor = 0
-	const runners = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
-		while (cursor < items.length) {
-			const index = cursor++
-			results[index] = await worker(items[index])
-		}
-	})
-	await Promise.all(runners)
-	return results
-}
-
 async function loadData() {
 	loading.value = true
 	error.value = false
 	try {
 		const ranking = await chartsApi.ranking(100)
-		const rawIds = Array.isArray(ranking)
-			? ranking.map((item: any) => Number(item?.mangaId ?? item?.id))
-			: []
-		const ids = [...new Set(rawIds.filter((id: number) => Number.isFinite(id) && id > 0))].slice(0, 60)
-		if (!ids.length) {
-			if (active) list.value = []
-			return
-		}
-		const results = await mapWithConcurrency(ids, 4, async (mangaId) => {
-			try {
-				const info: any = await mangaApi.get_manga_info(mangaId)
-				return { mangaId, ...(info && typeof info === 'object' ? info : {}) }
-			} catch {
-				return null
-			}
-		})
+		const items = (Array.isArray(ranking) ? ranking : [])
+			.map((item: any) => ({
+				...(item || {}),
+				mangaId: Number(item?.mangaId ?? item?.id),
+			}))
+			.filter((item: any) => Number.isFinite(item.mangaId) && item.mangaId > 0)
 		if (!active) return
-		list.value = results.filter(Boolean)
+		list.value = items.slice(0, 60)
 	} catch {
 		if (!active) return
 		error.value = true

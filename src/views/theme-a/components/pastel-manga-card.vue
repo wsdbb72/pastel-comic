@@ -30,6 +30,7 @@
         <div class="pa-manga-chapter" :title="latestChapter">
           <span>{{ latestChapter }}</span>
         </div>
+        <div v-if="heatText" class="pa-manga-heat" :title="heatText">{{ heatText }}</div>
       </div>
       <button
         type="button"
@@ -89,6 +90,20 @@ const progressPct = computed(() => {
     return Math.min(100, Math.max(0, Math.round((Number(latest.page || 0) / Number(latest.count)) * 100)))
   }
   return 0
+})
+
+const heatText = computed(() => {
+  const item = props.item || {}
+  const parts: string[] = []
+  const readerRaw = item.readerCount
+  const collectRaw = item.collectCount
+  if (readerRaw !== undefined && readerRaw !== null && Number.isFinite(Number(readerRaw)) && Number(readerRaw) > 0) {
+    parts.push(`${Number(readerRaw).toLocaleString('zh-CN')} 人在看`)
+  }
+  if (collectRaw !== undefined && collectRaw !== null && Number.isFinite(Number(collectRaw)) && Number(collectRaw) > 0) {
+    parts.push(`${Number(collectRaw).toLocaleString('zh-CN')} 收藏`)
+  }
+  return parts.join(' · ')
 })
 
 const latestChapter = computed(() => {
@@ -320,6 +335,17 @@ async function toggleCollect() {
   flex-direction: column;
   gap: 2.5px;
 }
+.pa-manga-heat {
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  color: var(--pastel-text-3, #8a90aa);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:global(.sa-dark .pa-manga-heat) { color: #a6accd; }
 .pa-manga-name {
   margin: 0;
   font-size: 13px;

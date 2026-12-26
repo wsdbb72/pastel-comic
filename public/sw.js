@@ -1,6 +1,6 @@
 /* Pastel Comic PWA service worker: minimal app-shell cache with strict boundaries. */
 const CACHE_PREFIX = 'pastel-pwa-';
-const CACHE_VERSION = 'v5';
+const CACHE_VERSION = 'v6';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 const PRECACHE_URLS = [
   '/',

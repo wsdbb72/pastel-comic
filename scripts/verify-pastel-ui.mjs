@@ -147,7 +147,7 @@ function mockApi(request, response, url) {
     return jsonResponse(response, { mangaCount: 1280, chapterCount: 34210, mangaWeekAdd: 12, chapterWeekAdd: 86, readToday: 6, readThisWeek: 37 })
   }
   if (endpoint === 'chart-ranking') {
-    return jsonResponse(response, latest.slice(0, 10).map((item, index) => ({ mangaId: item.mangaId, count: 1000 - index * 30 })))
+    return jsonResponse(response, latest.slice(0, 10).map((item, index) => ({ ...item, mangaId: item.mangaId, mangaName: item.mangaName, count: 1000 - index * 30, readerCount: 8 - (index % 5), readCount: 1000 - index * 30, collectCount: Math.max(1, 6 - index), heat: 1200 - index * 80 })))
   }
   if (endpoint === 'collect') {
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ code: 200, list: [], count: 0 }))

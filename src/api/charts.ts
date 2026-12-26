@@ -34,8 +34,12 @@ const chartsApi = {
 		return response.data;
 	},
 
-	async ranking(slice: number) {
-		const http = await ajax.get('chart-ranking', {params: {slice}});
+	async ranking(slice: number, options: {page?: number; pageSize?: number; mediaId?: number} = {}) {
+		const params: Record<string, number> = {slice};
+		if (options.page) params.page = options.page;
+		if (options.pageSize) params.pageSize = options.pageSize;
+		if (options.mediaId) params.mediaId = options.mediaId;
+		const http = await ajax.get('chart-ranking', {params});
 
 		const response = http.data;
 
