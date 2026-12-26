@@ -1538,11 +1538,11 @@ async function main() {
       if (!mobile && width === 1440 && height === 900 && themeMode === 'light') {
         await eventually(() => evaluate(`Boolean(document.querySelector('.sa-sidebar .sa-media-item'))`), `${label}: sidebar media item not ready`)
         await evaluate(`document.querySelector('.sa-sidebar .sa-media-item')?.click()`)
-        await eventually(() => evaluate(`location.pathname === '/media/1' && document.querySelectorAll('.t-manga-card, .ta-manga-card').length > 0`), `${label}: media -> manga list SPA navigation failed`)
+        await eventually(() => evaluate(`/^\\/media\\/\\d+$/.test(location.pathname) && document.querySelectorAll('.t-manga-card, .ta-manga-card').length > 0`), `${label}: media -> manga list SPA navigation failed`)
         await delay(180)
         await routeContentAudit(label + ' manga-list')
         await evaluate(`document.querySelector('.ta-manga-card, .t-manga-card')?.click()`)
-        await eventually(() => evaluate(`location.pathname === '/manga/1'`), `${label}: manga list -> detail SPA navigation failed`)
+        await eventually(() => evaluate(`/^\\/manga\\/\\d+$/.test(location.pathname)`), `${label}: manga list -> detail SPA navigation failed`)
         await delay(220)
         await routeContentAudit(label + ' manga-detail')
         await captureScreenshot('desktop-1440-manga-detail-light.png')
@@ -1859,10 +1859,10 @@ async function main() {
 
     // Service Worker 缓存版本与入口刷新策略
     const swSource = await readFile(join(DIST, 'sw.js'), 'utf8')
-    assert.ok(swSource.includes("CACHE_VERSION = 'v5'"), 'service worker cache version not bumped to v5')
+    assert.ok(swSource.includes("CACHE_VERSION = 'v6'"), 'service worker cache version not bumped to v6')
     assert.ok(swSource.includes("cache: 'no-store'"), 'service worker navigation fetch not bypassing HTTP cache')
     results.push('service worker cache refresh: PASS')
-    console.log('✓ service worker cache refresh (v5 + no-store navigation)')
+    console.log('✓ service worker cache refresh (v6 + no-store navigation)')
   } finally {
     dbg?.close()
     if (browser?.pid && browser.exitCode === null) {

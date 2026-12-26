@@ -26,6 +26,21 @@
           </button>
         </div>
       </div>
+      <div v-if="mediaCategoryTabs.length > 2" class="ta-media-group-tabs" role="tablist" aria-label="媒体库分类">
+        <button
+          v-for="tab in mediaCategoryTabs"
+          :key="tab.key"
+          type="button"
+          role="tab"
+          class="ta-media-group-pill"
+          :class="{ 'is-active': selectedMediaGroup === tab.key }"
+          :aria-selected="selectedMediaGroup === tab.key"
+          @click="selectedMediaGroup = tab.key"
+        >
+          <span>{{ tab.label }}</span>
+          <span class="ta-media-group-count">{{ tab.count }}</span>
+        </button>
+      </div>
       <BatchToolbar :batch="mediaBatch" kind="media" :rows="filteredMedia" :refresh="loadMediaData" />
       <div class="ta-grid">
         <div v-for="m in filteredMedia" v-batch-item="mediaBatch.item('media', m)" :key="m.mediaId" class="ta-media-card" v-long-press="() => openThemeActionSheet('media', m)" @click="selectMedia(m)" @contextmenu="openThemeContextMenu($event, 'media', m)">
@@ -34,6 +49,7 @@
             <div v-else class="ta-media-placeholder">
               <span class="ta-placeholder-icon"><PastelIcon name="folder" :size="38" /></span>
             </div>
+            <span class="ta-media-group-badge" :class="`is-${mediaGroupOf(m).group}`">{{ mediaGroupOf(m).meta.label }}</span>
             <span class="ta-media-count-badge">{{ m.mangaCount || 0 }} 部</span>
           </div>
           <div class="ta-media-body">
@@ -119,6 +135,12 @@ import MediaLibraryCreateDialog from '@/views/components/media-library-create-di
 import PastelIcon from '@/components/pastel-icon.vue'
 import { useSessionStore } from '@/store/session'
 import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state'
+import {
+  classifyMediaLibrary,
+  MEDIA_CATEGORY_GROUPS,
+  sortMediaLibraries,
+  type MediaCategoryGroupKey,
+} from '@/utils/media-categories'
 
 const router = useRouter()
 const route = useRoute()
@@ -133,6 +155,28 @@ const mediaList = ref<mediaType[]>([])
 const showAdd = ref(false)
 const mediaKeyword = ref('')
 const mediaSort = ref<'default' | 'countDesc' | 'nameAsc'>('default')
+const selectedMediaGroup = ref<'all' | MediaCategoryGroupKey>('all')
+
+function mediaGroupOf(m: any) {
+  return classifyMediaLibrary(m)
+}
+
+const mediaCategoryTabs = computed(() => {
+  const counts = new Map<MediaCategoryGroupKey, number>()
+  for (const m of mediaList.value) {
+    const key = classifyMediaLibrary(m).group
+    counts.set(key, (counts.get(key) || 0) + 1)
+  }
+  const tabs: Array<{ key: 'all' | MediaCategoryGroupKey; label: string; count: number }> = [
+    { key: 'all', label: '全部分类', count: mediaList.value.length },
+  ]
+  const orderedGroups = Object.values(MEDIA_CATEGORY_GROUPS).sort((a, b) => a.order - b.order)
+  for (const g of orderedGroups) {
+    const count = counts.get(g.key) || 0
+    if (count > 0) tabs.push({ key: g.key, label: g.label, count })
+  }
+  return tabs
+})
 
 const totalMangaAcrossLibraries = computed(() =>
   mediaList.value.reduce((sum, m: any) => sum + (Number(m?.mangaCount) || 0), 0)
@@ -140,15 +184,22 @@ const totalMangaAcrossLibraries = computed(() =>
 
 const filteredMedia = computed(() => {
   const q = mediaKeyword.value.trim().toLowerCase()
-  let list = q
-    ? mediaList.value.filter((m: any) =>
-        String(m?.mediaName || '').toLowerCase().includes(q) ||
-        String(m?.mediaPath || '').toLowerCase().includes(q))
-    : [...mediaList.value]
+  let list = mediaList.value.filter((m: any) => {
+    const cls = classifyMediaLibrary(m)
+    if (selectedMediaGroup.value !== 'all' && cls.group !== selectedMediaGroup.value) return false
+    if (!q) return true
+    return (
+      String(m?.mediaName || '').toLowerCase().includes(q) ||
+      String(m?.mediaPath || '').toLowerCase().includes(q) ||
+      cls.meta.label.toLowerCase().includes(q)
+    )
+  })
   if (mediaSort.value === 'countDesc') {
     list = [...list].sort((a: any, b: any) => (Number(b?.mangaCount) || 0) - (Number(a?.mangaCount) || 0))
   } else if (mediaSort.value === 'nameAsc') {
     list = [...list].sort((a: any, b: any) => String(a?.mediaName || '').localeCompare(String(b?.mediaName || ''), 'zh-Hans-CN'))
+  } else {
+    list = sortMediaLibraries(list)
   }
   return list
 })
@@ -377,6 +428,79 @@ const mediaBatch = useBatchSelection()
   flex-wrap: wrap;
   gap: 0.8rem;
 }
+
+.ta-media-group-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0 0 1.4rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 0.2rem;
+}
+.ta-media-group-tabs::-webkit-scrollbar { display: none; }
+
+.ta-media-group-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  height: 3.1rem;
+  padding: 0 1.25rem;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border-color, rgba(255, 255, 255, 0.65));
+  background: var(--pastel-panel-control-bg, rgba(255, 255, 255, 0.66));
+  color: var(--pastel-text-2, #5c6382);
+  font-size: 1.2rem;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+.ta-media-group-pill:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--pastel-primary, #6689F5) 42%, transparent);
+}
+.ta-media-group-pill.is-active {
+  background: linear-gradient(135deg, #6689F5, #8E84F7);
+  border-color: transparent;
+  color: #fff;
+}
+.ta-media-group-count {
+  font-size: 1.05rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.82;
+}
+:global(.sa-dark) .ta-media-group-pill {
+  background: rgba(39, 43, 66, 0.72);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #c5cae3;
+}
+:global(.sa-dark) .ta-media-group-pill.is-active {
+  background: linear-gradient(135deg, #7492FF, #9B84FA);
+  color: #fff;
+}
+
+.ta-media-group-badge {
+  position: absolute;
+  top: 0.9rem;
+  left: 0.9rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  height: 2.2rem;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(82, 118, 232, 0.84);
+  backdrop-filter: blur(8px);
+}
+.ta-media-group-badge.is-doujin { background: rgba(149, 108, 240, 0.84); }
+.ta-media-group-badge.is-adult { background: rgba(235, 105, 156, 0.86); }
+.ta-media-group-badge.is-photo { background: rgba(48, 165, 168, 0.84); }
+.ta-media-group-badge.is-other { background: rgba(98, 106, 134, 0.84); }
 
 .ta-media-search {
   display: inline-flex;

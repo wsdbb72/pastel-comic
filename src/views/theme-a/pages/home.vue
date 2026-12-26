@@ -383,6 +383,7 @@ import { useCollectionStatusStore } from '@/views/stores/collection-status'
 import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state'
 import { getServerKey, readScopedCookie } from '@/utils/persistence'
 import { cleanDisplayText, displayMangaName } from '@/utils/display'
+import { sortMediaLibraries } from '@/utils/media-categories'
 
 const router = useRouter()
 const listState = useThemeListStateStore()
@@ -1547,9 +1548,9 @@ function retryHot() { void loadHot() }
 
 const categoryOptions = computed(() => [
 	{ id: 'all' as const, label: '全部' },
-	...mediaList.value
-		.filter((media: any) => media && media.mediaId !== undefined && media.mediaId !== null)
-		.map((media: any) => ({ id: Number(media.mediaId), label: String(media.mediaName || `媒体库 ${media.mediaId}`) })),
+	...sortMediaLibraries(
+		mediaList.value.filter((media: any) => media && media.mediaId !== undefined && media.mediaId !== null)
+	).map((media: any) => ({ id: Number(media.mediaId), label: String(media.mediaName || `媒体库 ${media.mediaId}`) })),
 ])
 
 const currentCategoryLabel = computed(() => {

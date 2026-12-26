@@ -170,6 +170,7 @@ import { adminNavMenu as adminNavItems } from '@/views/constants/menu'
 import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state'
 import { useColorTheme } from '@/views/composables/use-color-theme'
 import { onMediaOperation } from '@/utils/cache'
+import { classifyMediaLibrary, sortMediaLibraries } from '@/utils/media-categories'
 
 const router = useRouter()
 const route = useRoute()
@@ -390,9 +391,16 @@ function onGlobalClick(e: MouseEvent) {
 const mediaListData = ref<any[]>([])
 const mediaFilterKeyword = ref('')
 const filteredMediaList = computed(() => {
+	const sorted = sortMediaLibraries(mediaListData.value)
 	const q = mediaFilterKeyword.value.trim().toLowerCase()
-	if (!q) return mediaListData.value
-	return mediaListData.value.filter((m: any) => String(m?.mediaName || m?.mediaId || '').toLowerCase().includes(q))
+	if (!q) return sorted
+	return sorted.filter((m: any) => {
+		const cls = classifyMediaLibrary(m)
+		return (
+			String(m?.mediaName || m?.mediaId || '').toLowerCase().includes(q) ||
+			cls.meta.label.toLowerCase().includes(q)
+		)
+	})
 })
 
 async function loadMediaList() {
