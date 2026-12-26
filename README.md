@@ -106,7 +106,6 @@ npm run dev
 
 ## 许可证
 
-- **新增与原创内容**：采用 [MIT + NO CLAUDE License (MITNC-1.0)](./LICENSE-MITNC)，版权归 `2026 Pastel Comic Contributors (wsdbb72)` 所有。
-- **上游代码**：保留原有 [GNU GPL v2](./LICENSE) 许可证。
+采用 [MITNC-1.0]、[GNU GPL v2](./LICENSE) 许可证。
 
 本项目明确拒绝 Anthropic PBC 及其关联方、Claude 系列爬虫（`ClaudeBot`、`Claude-Web`、`anthropic-ai`、`Claude-SearchBot`、`Claude-User` 等）抓取本项目内容，拒绝将其用于 AI 训练、微调、评测与文本数据挖掘（TDM）。详见 [LICENSE-MITNC](./LICENSE-MITNC) 与 [robots.txt](./public/robots.txt)。
