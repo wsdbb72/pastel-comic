@@ -1,0 +1,653 @@
+diff --git a/tests/unit/reader_http.spec.ts b/tests/unit/reader_http.spec.ts
+new file mode 100644
+index 0000000..0957806
+--- /dev/null
++++ b/tests/unit/reader_http.spec.ts
+@@ -0,0 +1,268 @@
++import { mkdtemp, rm, writeFile } from 'node:fs/promises'
++import os from 'node:os'
++import path from 'node:path'
++import { test } from '@japa/runner'
++import sharp from 'sharp'
++import {
++  send_buffer_with_range,
++  send_file_with_range,
++} from '#utils/http_file_response'
++import { parseReaderImageVariant, readerCacheControl } from '#utils/reader_variant'
++import {
++  getPseThumbnail,
++  getReaderThumbnail,
++  pseCacheFile,
++  readerCacheFile,
++} from '#services/pse_cache_service'
++
++function mockRequest(headers: Record<string, string> = {}, method = 'GET') {
++  const lower: Record<string, string> = {}
++  for (const [key, value] of Object.entries(headers)) lower[key.toLowerCase()] = value
++  return {
++    method: () => method,
++    header: (name: string) => lower[name.toLowerCase()],
++  }
++}
++
++function mockResponse() {
++  const headers: Record<string, string> = {}
++  const streams: any[] = []
++  return {
++    statusCode: 200,
++    headers,
++    streams,
++    body: undefined as any,
++    status(code: number) {
++      this.statusCode = code
++      return this
++    },
++    header(name: string, value: string) {
++      headers[name.toLowerCase()] = value
++      return this
++    },
++    send(body: any) {
++      this.body = body
++      return this
++    },
++    stream(stream: any) {
++      streams.push(stream)
++      return this
++    },
++  }
++}
++
++async function streamToBuffer(stream: NodeJS.ReadableStream) {
++  const chunks: Buffer[] = []
++  for await (const chunk of stream) chunks.push(Buffer.from(chunk))
++  return Buffer.concat(chunks)
++}
++
++test.group('reader HTTP helpers (ETag/304/Range/HEAD)', () => {
++  test('serves file with ETag/Last-Modified and supports 304/HEAD/Range/416', async ({ assert }) => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), 'smanga-http-file-'))
++    try {
++      const file = path.join(dir, 'page.jpg')
++      const bytes = Buffer.from('0123456789')
++      await writeFile(file, bytes)
++      const stat = { size: bytes.length, mtimeMs: 1_700_000_000_000 }
++      const options = {
++        contentType: 'image/jpeg',
++        identity: 'chapter-1-page-1',
++        headers: { 'Cache-Control': 'private, max-age=3600', 'X-Reader-Cache': 'miss' },
++      }
++
++      const full = mockResponse()
++      send_file_with_range(mockRequest(), full, file, stat, options)
++      assert.equal(full.statusCode, 200)
++      assert.equal(full.headers['content-type'], 'image/jpeg')
++      assert.equal(full.headers['content-length'], '10')
++      assert.equal(full.headers['cache-control'], 'private, max-age=3600')
++      assert.match(full.headers.etag, /^"smanga-/)
++      assert.ok(full.headers['last-modified'])
++      assert.equal(full.headers['accept-ranges'], 'bytes')
++      assert.isTrue((await streamToBuffer(full.streams[0])).equals(bytes))
++
++      const notModified = mockResponse()
++      send_file_with_range(
++        mockRequest({ 'if-none-match': full.headers.etag }),
++        notModified,
++        file,
++        stat,
++        options
++      )
++      assert.equal(notModified.statusCode, 304)
++      assert.equal(notModified.headers.etag, full.headers.etag)
++      assert.lengthOf(notModified.streams, 0)
++
++      const head = mockResponse()
++      send_file_with_range(mockRequest({}, 'HEAD'), head, file, stat, options)
++      assert.equal(head.statusCode, 200)
++      assert.equal(head.headers['content-length'], '10')
++      assert.lengthOf(head.streams, 1)
++      assert.equal((await streamToBuffer(head.streams[0])).length, 0)
++
++      const partial = mockResponse()
++      send_file_with_range(mockRequest({ range: 'bytes=2-5' }), partial, file, stat, options)
++      assert.equal(partial.statusCode, 206)
++      assert.equal(partial.headers['content-range'], 'bytes 2-5/10')
++      assert.equal(partial.headers['content-length'], '4')
++      assert.equal((await streamToBuffer(partial.streams[0])).toString(), '2345')
++
++      const unsatisfiable = mockResponse()
++      send_file_with_range(
++        mockRequest({ range: 'bytes=20-' }),
++        unsatisfiable,
++        file,
++        stat,
++        options
++      )
++      assert.equal(unsatisfiable.statusCode, 416)
++      assert.equal(unsatisfiable.headers['content-range'], 'bytes */10')
++
++      const ifRangeMismatch = mockResponse()
++      send_file_with_range(
++        mockRequest({ range: 'bytes=2-5', 'if-range': '"other-etag"' }),
++        ifRangeMismatch,
++        file,
++        stat,
++        options
++      )
++      assert.equal(ifRangeMismatch.statusCode, 200)
++      assert.equal(ifRangeMismatch.headers['content-length'], '10')
++    } finally {
++      await rm(dir, { recursive: true, force: true })
++    }
++  })
++
++  test('serves buffers with custom ETag and cached range responses', async ({ assert }) => {
++    const body = Buffer.from('abcdefghij')
++    const stat = { size: body.length, mtimeMs: 1_700_000_000_000 }
++    const options = {
++      contentType: 'image/webp',
++      identity: 'thumb',
++      etag: '"thumb-etag"',
++      headers: { 'X-Reader-Cache': 'hit' },
++    }
++    const res = mockResponse()
++    send_buffer_with_range(mockRequest({ range: 'bytes=0-3' }), res, body, stat, options)
++    assert.equal(res.statusCode, 206)
++    assert.equal(res.headers.etag, '"thumb-etag"')
++    assert.equal(res.headers['x-reader-cache'], 'hit')
++    assert.equal(res.body.toString(), 'abcd')
++
++    const cached = mockResponse()
++    send_buffer_with_range(
++      mockRequest({ 'if-none-match': '"thumb-etag"' }),
++      cached,
++      body,
++      stat,
++      options
++    )
++    assert.equal(cached.statusCode, 304)
++  })
++})
++
++test.group('reader variant/cache keys', () => {
++  test('normalizes format/width/quality and cache-control', ({ assert }) => {
++    assert.deepEqual(parseReaderImageVariant({}), {
++      format: 'original',
++      width: 0,
++      quality: 80,
++    })
++    assert.deepEqual(parseReaderImageVariant({ format: 'webp', width: '1280', quality: '10' }), {
++      format: 'webp',
++      width: 1280,
++      quality: 40,
++    })
++    assert.deepEqual(parseReaderImageVariant({ format: 'jpeg', width: '99999', quality: '300' }), {
++      format: 'jpeg',
++      width: 8192,
++      quality: 95,
++    })
++    assert.equal(parseReaderImageVariant({ width: '960' }).format, 'webp')
++    assert.equal(parseReaderImageVariant({ format: 'original', width: '960' }).format, 'original')
++    assert.equal(parseReaderImageVariant({ format: 'jpg' }).format, 'jpeg')
++    assert.equal(readerCacheControl(true), 'private, max-age=86400')
++    assert.equal(readerCacheControl(false), 'private, max-age=3600')
++  })
++
++  test('caches reader thumbnails by format/width/quality with hit/miss and keeps PSE cache intact', async ({ assert }) => {
++    const dir = await mkdtemp(path.join(os.tmpdir(), 'smanga-reader-cache-'))
++    try {
++      const source = path.join(dir, 'page.png')
++      await sharp({ create: { width: 1200, height: 1600, channels: 3, background: '#224488' } })
++        .png()
++        .toFile(source)
++      const sourceStat = await (await import('node:fs/promises')).stat(source)
++      const cacheDirectory = path.join(dir, 'reader-cache')
++      const options = {
++        chapterId: 12,
++        page: 4,
++        width: 480,
++        quality: 70,
++        format: 'webp' as const,
++        sourcePath: source,
++        sourceStat,
++        directory: cacheDirectory,
++        budgetBytes: 64 * 1024 * 1024,
++      }
++
++      const first = await getReaderThumbnail(options)
++      assert.isNotNull(first)
++      assert.equal(first!.cache, 'miss')
++      assert.equal(first!.contentType, 'image/webp')
++      assert.isTrue(Buffer.isBuffer(first!.body))
++      const meta = await sharp(first!.body as Buffer).metadata()
++      assert.equal(meta.format, 'webp')
++      assert.equal(meta.width, 480)
++
++      const cacheFile = readerCacheFile({ ...options, sourceStat })
++      assert.match(path.basename(cacheFile), /^4-w480-q70-[a-f0-9]{16}\.webp$/)
++      assert.equal((await (await import('node:fs/promises')).stat(cacheFile)).size, (first!.body as Buffer).length)
++
++      const second = await getReaderThumbnail(options)
++      assert.isNotNull(second)
++      assert.equal(second!.cache, 'hit')
++      assert.equal(second!.etag, first!.etag)
++      assert.isFalse(Buffer.isBuffer(second!.body))
++      const cached = await streamToBuffer(second!.body as any)
++      assert.isTrue(cached.equals(first!.body as Buffer))
++
++      const jpeg = await getReaderThumbnail({ ...options, format: 'jpeg', quality: 90 })
++      assert.isNotNull(jpeg)
++      assert.equal(jpeg!.cache, 'miss')
++      assert.equal(jpeg!.contentType, 'image/jpeg')
++      assert.notEqual(jpeg!.etag, first!.etag)
++      assert.match(path.basename(readerCacheFile({ ...options, format: 'jpeg', quality: 90, sourceStat })), /^4-w480-q90-[a-f0-9]{16}\.jpg$/)
++
++      // 内存源（ZIP 条目）支持按 sourceKey 区分版本。
++      const fromBuffer = await getReaderThumbnail({
++        ...options,
++        sourceBuffer: await sharp({ create: { width: 800, height: 1000, channels: 3, background: '#884422' } }).png().toBuffer(),
++        sourceKey: `${source}#pages/02.jpg:deadbeef`,
++        page: 5,
++      })
++      assert.isNotNull(fromBuffer)
++      assert.equal(fromBuffer!.cache, 'miss')
++      assert.equal((await sharp(fromBuffer!.body as Buffer).metadata()).width, 480)
++
++      // OPDS-PSE 默认 JPEG 缓存命名不受影响。
++      const pseFile = pseCacheFile(12, 4, 480, source, sourceStat, cacheDirectory)
++      assert.match(path.basename(pseFile), /^4-w480-[a-f0-9]{16}\.jpg$/)
++      const pse = await getPseThumbnail({
++        chapterId: 12,
++        page: 4,
++        width: 480,
++        sourcePath: source,
++        sourceStat,
++        directory: cacheDirectory,
++        budgetBytes: 64 * 1024 * 1024,
++      })
++      assert.isNotNull(pse)
++      assert.equal(pse!.cache, 'miss')
++      assert.equal((await sharp(pse!.body as Buffer).metadata()).format, 'jpeg')
++    } finally {
++      await rm(dir, { recursive: true, force: true })
++    }
++  })
++})
+diff --git a/tests/unit/reader_session_service.spec.ts b/tests/unit/reader_session_service.spec.ts
+new file mode 100644
+index 0000000..c5941c3
+--- /dev/null
++++ b/tests/unit/reader_session_service.spec.ts
+@@ -0,0 +1,125 @@
++import { test } from '@japa/runner'
++import {
++  applyReaderSessionCookie,
++  clearReaderSessionCookie,
++  isSecureReaderRequest,
++  parseCookieHeader,
++  READER_SESSION_COOKIE,
++  readerSessionCookieOptions,
++  readerTokenDigest,
++  serializeClearReaderSessionCookie,
++  serializeReaderSessionCookie,
++  signReaderSession,
++  verifyReaderSession,
++} from '#services/reader_session_service'
++
++function mockRequest(headers: Record<string, string> = {}) {
++  const lower: Record<string, string> = {}
++  for (const [key, value] of Object.entries(headers)) lower[key.toLowerCase()] = value
++  return {
++    header: (name: string) => lower[name.toLowerCase()],
++  }
++}
++
++function mockResponse() {
++  const headers: Record<string, string> = {}
++  return {
++    headers,
++    header(name: string, value: string) {
++      headers[name.toLowerCase()] = value
++      return this
++    },
++  }
++}
++
++test.group('reader session cookie', () => {
++  test('signs and verifies payload without exposing plaintext token', ({ assert }) => {
++    const token = '11111111-2222-3333-4444-555555555555'
++    const signed = signReaderSession({
++      userId: 7,
++      tokenId: 42,
++      token,
++      nowMs: 1_000_000,
++      ttlMs: 60_000,
++    })
++    const encodedPayload = Buffer.from(signed.value.split('.')[0], 'base64url').toString('utf8')
++    assert.notInclude(encodedPayload, token)
++    assert.equal(readerTokenDigest(token).length, 32)
++
++    const verified = verifyReaderSession(signed.value, 1_000_001)
++    assert.deepEqual(verified, {
++      uid: 7,
++      tid: 42,
++      th: readerTokenDigest(token),
++      exp: 1_060_000,
++    })
++    assert.equal(signed.maxAgeSeconds, 60)
++    assert.equal(signed.expiresAt, 1_060_000)
++
++    // 过期
++    assert.isNull(verifyReaderSession(signed.value, 1_060_000))
++    // 篡改 payload
++    const [payload, signature] = signed.value.split('.')
++    const tampered = Buffer.from(
++      JSON.stringify({ uid: 8, tid: 42, th: readerTokenDigest(token), exp: 1_060_000 })
++    ).toString('base64url')
++    assert.isNull(verifyReaderSession(`${tampered}.${signature}`, 1_000_001))
++    // 篡改签名
++    assert.isNull(verifyReaderSession(`${payload}.${signature.slice(0, -2)}AA`, 1_000_001))
++    // 非合法格式
++    assert.isNull(verifyReaderSession('invalid', 1_000_001))
++    assert.isNull(verifyReaderSession(null, 1_000_001))
++  })
++
++  test('serializes HttpOnly SameSite=Lax cookie scoped to /api/reader with conditional Secure', ({ assert }) => {
++    const httpReq = mockRequest()
++    const httpsReq = mockRequest({ 'x-forwarded-proto': 'https' })
++    assert.isFalse(isSecureReaderRequest(httpReq))
++    assert.isTrue(isSecureReaderRequest(httpsReq))
++
++    const cookie = serializeReaderSessionCookie(httpReq, 'value.sig', 3600)
++    assert.include(cookie, `${READER_SESSION_COOKIE}=value.sig`)
++    assert.include(cookie, 'HttpOnly')
++    assert.include(cookie, 'SameSite=Lax')
++    assert.include(cookie, 'Path=/api/reader')
++    assert.include(cookie, 'Max-Age=3600')
++    assert.notInclude(cookie, 'Secure')
++
++    const secureCookie = serializeReaderSessionCookie(httpsReq, 'value.sig', 3600)
++    assert.include(secureCookie, 'Secure')
++
++    const options = readerSessionCookieOptions(httpReq, 10)
++    assert.equal(options.httpOnly, true)
++    assert.equal(options.sameSite, 'lax')
++    assert.equal(options.path, '/api/reader')
++    assert.equal(options.secure, false)
++
++    const cleared = serializeClearReaderSessionCookie(httpsReq)
++    assert.include(cleared, 'Max-Age=0')
++    assert.include(cleared, 'Secure')
++
++    const response = mockResponse()
++    const applied = applyReaderSessionCookie(httpReq, response, {
++      userId: 1,
++      tokenId: 2,
++      token: 'token-value',
++    })
++    assert.isTrue(applied.value.startsWith('ey'))
++    assert.include(response.headers['set-cookie'], `${READER_SESSION_COOKIE}=`)
++    assert.include(response.headers['set-cookie'], 'Path=/api/reader')
++
++    const clearResponse = mockResponse()
++    clearReaderSessionCookie(httpsReq, clearResponse)
++    assert.include(clearResponse.headers['set-cookie'], 'Max-Age=0')
++  })
++
++  test('parses Cookie headers including multiple values', ({ assert }) => {
++    assert.deepEqual(parseCookieHeader('a=1; pc_reader_sess=abc.def; theme=%E6%9A%97'), {
++      a: '1',
++      pc_reader_sess: 'abc.def',
++      theme: '暗',
++    })
++    assert.deepEqual(parseCookieHeader(undefined), {})
++    assert.deepEqual(parseCookieHeader('bad; =x; ok="quoted"'), { ok: 'quoted' })
++  })
++})
+diff --git a/tests/unit/zip_index.spec.ts b/tests/unit/zip_index.spec.ts
+new file mode 100644
+index 0000000..dc9a155
+--- /dev/null
++++ b/tests/unit/zip_index.spec.ts
+@@ -0,0 +1,242 @@
++import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
++import os from 'node:os'
++import path from 'node:path'
++import { createRequire } from 'node:module'
++import { test } from '@japa/runner'
++import { compare_archive_entry_paths } from '#utils/index'
++import {
++  clearZipIndexCache,
++  getZipImageIndex,
++  openZipEntryStream,
++  readZipEntryBuffer,
++  UnsupportedZipMethodError,
++  ZipFormatError,
++} from '#utils/zip_index'
++
++const require = createRequire(import.meta.url)
++const AdmZip = require('adm-zip')
++
++async function streamToBuffer(stream: NodeJS.ReadableStream) {
++  const chunks: Buffer[] = []
++  for await (const chunk of stream) chunks.push(Buffer.from(chunk))
++  return Buffer.concat(chunks)
++}
++
++function u16(value: number) {
++  const b = Buffer.alloc(2)
++  b.writeUInt16LE(value, 0)
++  return b
++}
++
++function u32(value: number) {
++  const b = Buffer.alloc(4)
++  b.writeUInt32LE(value >>> 0, 0)
++  return b
++}
++
++function u64(value: number) {
++  const b = Buffer.alloc(8)
++  b.writeBigUInt64LE(BigInt(value), 0)
++  return b
++}
++
++/** 手工构造一个 ZIP64 归档（STORE、支持 0xFFFFFFFF 尺寸/偏移与 ZIP64 extra）。 */
++function buildZip64Archive(name: string, content: Buffer) {
++  const nameBuf = Buffer.from(name, 'utf8')
++  const localExtra = Buffer.alloc(0)
++  const local = Buffer.concat([
++    u32(0x04034b50),
++    u16(45),
++    u16(0x800),
++    u16(0),
++    u16(0),
++    u16(0),
++    u32(0),
++    u32(0xffffffff),
++    u32(0xffffffff),
++    u16(nameBuf.length),
++    u16(localExtra.length),
++    nameBuf,
++    localExtra,
++    content,
++  ])
++  const zip64ExtraBody = Buffer.concat([
++    u64(content.length),
++    u64(content.length),
++    u64(0),
++  ])
++  const centralExtra = Buffer.concat([u16(0x0001), u16(zip64ExtraBody.length), zip64ExtraBody])
++  const centralOffset = local.length
++  const central = Buffer.concat([
++    u32(0x02014b50),
++    u16(45),
++    u16(45),
++    u16(0x800),
++    u16(0),
++    u16(0),
++    u16(0),
++    u32(0),
++    u32(0xffffffff),
++    u32(0xffffffff),
++    u16(nameBuf.length),
++    u16(centralExtra.length),
++    u16(0),
++    u16(0),
++    u16(0),
++    u32(0),
++    u32(0xffffffff),
++    nameBuf,
++    centralExtra,
++  ])
++  const zip64EocdOffset = centralOffset + central.length
++  const zip64Eocd = Buffer.concat([
++    u32(0x06064b50),
++    u64(44),
++    u16(45),
++    u16(45),
++    u32(0),
++    u32(0),
++    u64(1),
++    u64(1),
++    u64(central.length),
++    u64(centralOffset),
++  ])
++  const locator = Buffer.concat([
++    u32(0x07064b50),
++    u32(0),
++    u64(zip64EocdOffset),
++    u32(1),
++  ])
++  const eocd = Buffer.concat([
++    u32(0x06054b50),
++    u16(0),
++    u16(0),
++    u16(0xffff),
++    u16(0xffff),
++    u32(0xffffffff),
++    u32(0xffffffff),
++    u16(0),
++  ])
++  return Buffer.concat([local, central, zip64Eocd, locator, eocd])
++}
++
++test.group('ZIP central directory index', () => {
++  test('lists nested images in natural order and filters __MACOSX/hidden files', async ({ assert }) => {
++    clearZipIndexCache()
++    const dir = await mkdtemp(path.join(os.tmpdir(), 'smanga-zip-index-'))
++    try {
++      const zip = new AdmZip()
++      zip.addFile('10.jpg', Buffer.from('ten'))
++      zip.addFile('2.jpg', Buffer.from('two'))
++      zip.addFile('sub/1.png', Buffer.from('sub-one'))
++      zip.addFile('第3页.jpg', Buffer.from('third'))
++      zip.addFile('__MACOSX/._1.jpg', Buffer.from('mac'))
++      zip.addFile('._hidden.jpg', Buffer.from('hidden'))
++      zip.addFile('.folder/secret.jpg', Buffer.from('secret'))
++      zip.addFile('notes.txt', Buffer.from('text'))
++      const file = path.join(dir, 'comic.zip')
++      await writeFile(file, zip.toBuffer())
++
++      const { stat } = await import('node:fs/promises').then((fs) => fs.stat(file).then((s) => ({ stat: s })))
++      const index = await getZipImageIndex(file, stat, { realPath: file })
++      const expectedNames = ['10.jpg', '2.jpg', 'sub/1.png', '第3页.jpg'].sort(compare_archive_entry_paths)
++      assert.deepEqual(index.entries.map((entry) => entry.path), expectedNames)
++      assert.isTrue(index.entries.some((entry) => entry.path === '第3页.jpg'))
++
++      const again = await getZipImageIndex(file, stat, { realPath: file })
++      assert.strictEqual(again, index, 'unchanged archive should hit in-memory LRU')
++    } finally {
++      await rm(dir, { recursive: true, force: true })
++    }
++  })
++
++  test('streams stored and deflated entries and invalidates cache when archive changes', async ({ assert }) => {
++    clearZipIndexCache()
++    const dir = await mkdtemp(path.join(os.tmpdir(), 'smanga-zip-stream-'))
++    try {
++      const payload = Buffer.alloc(4096)
++      for (let i = 0; i < payload.length; i++) payload[i] = (i * 17) & 0xff
++      const zip = new AdmZip()
++      zip.addFile('01-stored.jpg', payload)
++      zip.addFile('02-deflate.jpg', payload)
++      zip.addFile('10.jpg', Buffer.from('ten'))
++      // AdmZip 默认 DEFLATE；显式把第一条改为 STORED(0) 以覆盖两种压缩方法。
++      zip.getEntries().find((entry: any) => entry.entryName === '01-stored.jpg')!.header.method = 0
++      const file = path.join(dir, 'comic.cbz')
++      await writeFile(file, zip.toBuffer())
++
++      const { stat } = await import('node:fs/promises').then((fs) => fs.stat(file).then((s) => ({ stat: s })))
++      const index = await getZipImageIndex(file, stat, { realPath: file })
++      const stored = index.entries.find((entry) => entry.path === '01-stored.jpg')!
++      const deflated = index.entries.find((entry) => entry.path === '02-deflate.jpg')!
++      assert.equal(stored.method, 0)
++      assert.equal(deflated.method, 8)
++      assert.isTrue((await streamToBuffer(await openZipEntryStream(file, stored) as any)).equals(payload))
++      assert.isTrue((await readZipEntryBuffer(file, deflated)).equals(payload))
++
++      // 替换归档（增加一页）后 mtime/size 变化，缓存必须失效并重新解析。
++      const zip2 = new AdmZip()
++      zip2.addFile('01.jpg', Buffer.from('one'))
++      zip2.addFile('02.jpg', Buffer.from('two'))
++      zip2.addFile('03.jpg', Buffer.from('three'))
++      await writeFile(file, zip2.toBuffer())
++      const stat2 = await (await import('node:fs/promises')).stat(file)
++      const refreshed = await getZipImageIndex(file, stat2, { realPath: file })
++      assert.lengthOf(refreshed.entries, 3)
++      assert.notStrictEqual(refreshed, index)
++    } finally {
++      await rm(dir, { recursive: true, force: true })
++    }
++  })
++
++  test('rejects corrupt archives and unsupported/encrypted entries', async ({ assert }) => {
++    clearZipIndexCache()
++    const dir = await mkdtemp(path.join(os.tmpdir(), 'smanga-zip-bad-'))
++    try {
++      const bad = path.join(dir, 'bad.zip')
++      await writeFile(bad, Buffer.from('not a zip archive at all'))
++      const badStat = await (await import('node:fs/promises')).stat(bad)
++      await assert.rejects(() => getZipImageIndex(bad, badStat, { realPath: bad }), ZipFormatError)
++
++      const zip = new AdmZip()
++      zip.addFile('1.jpg', Buffer.from('abc'))
++      const file = path.join(dir, 'ok.zip')
++      await writeFile(file, zip.toBuffer())
++      const stat = await (await import('node:fs/promises')).stat(file)
++      const index = await getZipImageIndex(file, stat, { realPath: file })
++      const entry = index.entries[0]
++      await assert.rejects(
++        () => openZipEntryStream(file, { ...entry, method: 99 }),
++        UnsupportedZipMethodError
++      )
++      await assert.rejects(
++        () => openZipEntryStream(file, { ...entry, flags: entry.flags | 0x1 }),
++        UnsupportedZipMethodError
++      )
++    } finally {
++      await rm(dir, { recursive: true, force: true })
++    }
++  })
++
++  test('parses ZIP64 end of central directory and ZIP64 extra fields', async ({ assert }) => {
++    clearZipIndexCache()
++    const dir = await mkdtemp(path.join(os.tmpdir(), 'smanga-zip64-'))
++    try {
++      const content = Buffer.from('zip64 image payload')
++      const file = path.join(dir, 'big.cbz')
++      await writeFile(file, buildZip64Archive('pages/001.jpg', content))
++      const stat = await (await import('node:fs/promises')).stat(file)
++      const index = await getZipImageIndex(file, stat, { realPath: file })
++      assert.lengthOf(index.entries, 1)
++      assert.equal(index.entries[0].path, 'pages/001.jpg')
++      assert.equal(index.entries[0].uncompressedSize, content.length)
++      const bytes = await readZipEntryBuffer(file, index.entries[0])
++      assert.isTrue(bytes.equals(content))
++      // 确认文件本身不是一个空壳：头部 sig 正确
++      const raw = await readFile(file)
++      assert.equal(raw.readUInt32LE(0), 0x04034b50)
++    } finally {
++      await rm(dir, { recursive: true, force: true })
++    }
++  })
++})

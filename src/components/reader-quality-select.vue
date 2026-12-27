@@ -9,7 +9,7 @@
 		</select>
 		<small v-if="unavailable">{{ $t('option.imageQualityUnavailable') }}</small>
 		<ReaderQualityHint
-			:profile="draftProfile === 'default' ? followedProfile : draftProfile"
+			:profile="hintProfile"
 			:follow-server="draftProfile === 'default'"
 			:server-width="readerServerCustomWidth"
 			:server-quality="readerServerCustomQuality"
@@ -51,6 +51,12 @@ const profile = computed(() => props.preference
 	? readerImagePreference(userConfig.readImageQuality)
 	: readerImageRequestOptions.value.profile);
 const draftProfile = ref(profile.value);
+const hintProfile = computed(() => {
+	if (draftProfile.value === 'default' || draftProfile.value === 'auto') {
+		return followedProfile.value || 'original';
+	}
+	return draftProfile.value;
+});
 const width = ref(userConfig.readImageCustomWidth);
 const quality = ref(userConfig.readImageCustomQuality);
 const valid = computed(() => inIntegerRange(width.value, 400, 3200) && inIntegerRange(quality.value, 40, 95));

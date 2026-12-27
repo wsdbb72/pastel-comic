@@ -31,6 +31,7 @@ export const STORAGE_KEYS = {
 	language: 'language',
 	pendingReaderPage: 'smanga.reader.pending-page',
 	tagFilterMatchMode: 'smanga.tag.match-mode',
+	readerPrefs: 'smanga.reader.prefs',
 } as const
 
 function escapeRegExp(value: string) {

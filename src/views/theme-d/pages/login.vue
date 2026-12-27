@@ -55,6 +55,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import loginApi from '@/api/login'
+import { ensureReaderSession } from '@/api/reader'
 import { useSessionStore } from '@/store/session'
 import PastelIcon from '@/components/pastel-icon.vue'
 import { useColorTheme } from '@/views/composables/use-color-theme'
@@ -89,6 +90,7 @@ async function login() {
     const r = await loginApi.login({ userName, passWord: form.password })
     if (r?.token && r?.serverKey) {
       session.start(r)
+      void ensureReaderSession().catch(() => {})
       await router.push('/')
     } else {
       error.value = '用户名或密码错误'

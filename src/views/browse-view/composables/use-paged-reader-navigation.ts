@@ -8,34 +8,53 @@ const MAX_DRAG_RATIO = 0.42
 const OVER_DRAG_RESISTANCE = 0.2
 const DRAG_SETTLE_DURATION = 180
 const FOLLOW_UP_CLICK_TIMEOUT = 400
-const TAP_SIDE_RATIO = 1 / 3
+/** 左右各 30% 为上一页/下一页热区，中间 40% 用来切换控件。 */
+export const TAP_SIDE_RATIO = 0.3
+const DOUBLE_TAP_INTERVAL = 320
+const DOUBLE_TAP_DISTANCE = 32
+const DOUBLE_TAP_MAX_DURATION = 320
 
 interface PagedReaderNavigationOptions {
-	previous: () => false | void | Promise<void>
-	next: () => false | void | Promise<void>
+	previous: () => boolean | void | Promise<boolean | void>
+	next: () => boolean | void | Promise<boolean | void>
 	canPrevious: () => boolean
 	canNext: () => boolean
 	toggleControls: () => void
 	isReversed: () => boolean
+	/** 双击图片切换 2x 缩放（桌面也可使用 Ctrl + 滚轮）。 */
+	onDoubleTap?: () => void
+	/** 放大后左右拖动改为平移画面，不再触发翻页滑动。 */
+	isZoomed?: () => boolean
+	onPan?: (deltaX: number, deltaY: number) => void
+	onPanEnd?: () => void
 }
 
 /**
- * Paged-reader navigation with side tap zones.
+ * Paged-reader navigation with 30/40/30 tap zones.
  *
- * Taps on the left/right thirds turn pages; the middle toggles the reader
- * chrome. Touch/pen horizontal swipes turn pages, while vertical movement
- * remains available to manually enlarged images. Keyboard navigation works
- * on desktop.
+ * Taps on the outer 30% turn pages (direction-aware); the middle 40% toggles
+ * reader chrome. Touch/pen horizontal swipes turn pages, double tap toggles
+ * zoom, and while zoomed the surface pans instead of turning pages.
  */
 export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) {
 	let pointerId: number | null = null
 	let readerSurface: HTMLElement | null = null
 	let startX = 0
 	let startY = 0
-	let gestureAxis: 'pending' | 'horizontal' | 'vertical' = 'pending'
+	let lastPanX = 0
+	let lastPanY = 0
+	let pointerStartTime = 0
+	let pointerType = ''
+	let gestureAxis: 'pending' | 'horizontal' | 'vertical' | 'pan' = 'pending'
 	let gestureTransitioning = false
 	let suppressClick = false
 	let suppressClickTimer = 0
+	let lastTapTime = 0
+	let lastTapX = 0
+	let lastTapY = 0
+	let pendingTapTimer = 0
+	let pendingTapX = 0
+	let pendingTapY = 0
 
 	function turnLeft() {
 		if (options.isReversed()) return options.next()
@@ -57,15 +76,26 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		return options.canNext()
 	}
 
+	function zoomed() {
+		return Boolean(options.isZoomed?.())
+	}
+
 	function handleReaderPointerDown(event: PointerEvent) {
 		if (gestureTransitioning) return
-		if (!event.isPrimary || (event.pointerType !== 'touch' && event.pointerType !== 'pen')) return
+		if (!event.isPrimary) return
+		const isTouch = event.pointerType === 'touch' || event.pointerType === 'pen'
+		// 桌面端只有放大后才允许鼠标拖动平移；普通鼠标点击走 click 热区。
+		if (!isTouch && !(event.pointerType === 'mouse' && zoomed() && event.button === 0)) return
 		pointerId = event.pointerId
+		pointerType = event.pointerType || 'mouse'
+		pointerStartTime = Date.now()
 		readerSurface = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
 		startX = event.clientX
 		startY = event.clientY
-		gestureAxis = 'pending'
-		resetDragPosition()
+		lastPanX = event.clientX
+		lastPanY = event.clientY
+		gestureAxis = zoomed() ? 'pan' : 'pending'
+		if (!zoomed()) resetDragPosition()
 
 		try {
 			readerSurface?.setPointerCapture(event.pointerId)
@@ -75,8 +105,25 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 	}
 
 	function handleReaderPointerMove(event: PointerEvent) {
-		if (pointerId !== event.pointerId || !readerSurface || gestureAxis === 'vertical') return
+		if (pointerId !== event.pointerId || !readerSurface) return
 
+		if (zoomed()) {
+			const deltaX = event.clientX - lastPanX
+			const deltaY = event.clientY - lastPanY
+			lastPanX = event.clientX
+			lastPanY = event.clientY
+			if (Math.max(Math.abs(event.clientX - startX), Math.abs(event.clientY - startY)) > 6) {
+				suppressFollowUpClick()
+			}
+			if (gestureAxis !== 'pan') gestureAxis = 'pan'
+			if (deltaX || deltaY) {
+				event.preventDefault()
+				options.onPan?.(deltaX, deltaY)
+			}
+			return
+		}
+
+		if (gestureAxis === 'vertical' || gestureAxis === 'pan') return
 		const deltaX = event.clientX - startX
 		const deltaY = event.clientY - startY
 		const horizontalDistance = Math.abs(deltaX)
@@ -107,14 +154,52 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		const horizontalDistance = Math.abs(deltaX)
 		const verticalDistance = Math.abs(deltaY)
 		const wasHorizontalDrag = gestureAxis === 'horizontal'
+		const wasPan = gestureAxis === 'pan'
+		const duration = Date.now() - pointerStartTime
+		const isMoved = Math.max(horizontalDistance, verticalDistance) > 10
+
+		if (wasPan || (zoomed() && isMoved)) {
+			finishPointer(event.pointerId)
+			if (isMoved) suppressFollowUpClick()
+			options.onPanEnd?.()
+			return
+		}
 
 		const isSwipe = wasHorizontalDrag
 			&& horizontalDistance >= SWIPE_DISTANCE
 			&& horizontalDistance > verticalDistance * SWIPE_AXIS_RATIO
-		const isMovedTouch = Math.max(horizontalDistance, verticalDistance) > 12
 		if (!isSwipe) {
-			finishPointer(event.pointerId)
-			if (isMovedTouch) suppressFollowUpClick()
+			const surface = finishPointer(event.pointerId)
+			if (isMoved) {
+				suppressFollowUpClick()
+				return
+			}
+			if (pointerType !== 'mouse' && surface) {
+				// 触屏点击在 pointerup 统一处理；双击窗口内延迟单次点击，
+				// 避免第一下就翻页导致双击缩放作用到新页面。
+				suppressFollowUpClick()
+				const now = Date.now()
+				const isDoubleTap = duration <= DOUBLE_TAP_MAX_DURATION
+					&& now - lastTapTime <= DOUBLE_TAP_INTERVAL
+					&& Math.hypot(event.clientX - lastTapX, event.clientY - lastTapY) <= DOUBLE_TAP_DISTANCE
+				if (isDoubleTap) {
+					window.clearTimeout(pendingTapTimer)
+					pendingTapTimer = 0
+					lastTapTime = 0
+					options.onDoubleTap?.()
+					return
+				}
+				lastTapTime = now
+				lastTapX = event.clientX
+				lastTapY = event.clientY
+				pendingTapX = event.clientX
+				pendingTapY = event.clientY
+				window.clearTimeout(pendingTapTimer)
+				pendingTapTimer = window.setTimeout(() => {
+					pendingTapTimer = 0
+					applyTap(surface, pendingTapX, pendingTapY)
+				}, DOUBLE_TAP_INTERVAL)
+			}
 			return
 		}
 
@@ -133,12 +218,16 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		}
 
 		void settleCommittedSwipe(surface, deltaX, turnPage).catch((error) => {
-			console.error('Failed to change reader page after swipe', error)
+			console.warn('Failed to change reader page after swipe', error)
 		})
 	}
 
 	function handleReaderPointerCancel(event: PointerEvent) {
-		if (pointerId === event.pointerId) finishPointer(event.pointerId)
+		if (pointerId === event.pointerId) {
+			const wasPan = gestureAxis === 'pan' || zoomed()
+			finishPointer(event.pointerId)
+			if (wasPan) options.onPanEnd?.()
+		}
 	}
 
 	function getResistedDrag(deltaX: number, surfaceWidth: number) {
@@ -174,7 +263,7 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 	async function settleCommittedSwipe(
 		surface: HTMLElement,
 		deltaX: number,
-		turnPage: () => false | void | Promise<void>,
+		turnPage: () => boolean | void | Promise<boolean | void>,
 	) {
 		gestureTransitioning = true
 		const pageElement = surface.querySelector<HTMLElement>('.single-page-img-box, .double-page-img-box')
@@ -226,6 +315,24 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		}, FOLLOW_UP_CLICK_TIMEOUT)
 	}
 
+	function applyTap(surface: HTMLElement, clientX: number, _clientY: number) {
+		if (gestureTransitioning) return
+		const bounds = surface.getBoundingClientRect()
+		if (!bounds.width) return
+		if (zoomed()) {
+			options.toggleControls()
+			return
+		}
+		const tapRatio = (clientX - bounds.left) / bounds.width
+		if (tapRatio < TAP_SIDE_RATIO) {
+			turnLeft()
+		} else if (tapRatio > 1 - TAP_SIDE_RATIO) {
+			turnRight()
+		} else {
+			options.toggleControls()
+		}
+	}
+
 	function handleReaderClick(event: MouseEvent) {
 		if (suppressClick) {
 			suppressClick = false
@@ -237,16 +344,8 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		if (gestureTransitioning || event.button !== 0 || isEditableTarget(event.target)) return
 		const surface = event.currentTarget
 		if (!(surface instanceof HTMLElement)) return
-		const bounds = surface.getBoundingClientRect()
-		if (!bounds.width) return
-		const tapRatio = (event.clientX - bounds.left) / bounds.width
-		if (tapRatio < TAP_SIDE_RATIO) {
-			turnLeft()
-		} else if (tapRatio > 1 - TAP_SIDE_RATIO) {
-			turnRight()
-		} else {
-			options.toggleControls()
-		}
+		// 触屏点击已在 pointerup 处理并通过 suppressClick 吞掉合成 click。
+		applyTap(surface, event.clientX, event.clientY)
 	}
 
 	function isEditableTarget(target: EventTarget | null) {
@@ -254,25 +353,12 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		return target.isContentEditable || !!target.closest('input, textarea, select, button, [role="slider"]')
 	}
 
-	function handleKeydown(event: KeyboardEvent) {
-		if (gestureTransitioning) return
-		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return
-		if (isEditableTarget(event.target)) return
-		if (document.querySelector('.pastel-backable, .el-overlay')) return
-
-		if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
-			event.preventDefault()
-			turnLeft()
-		} else if (event.key === 'ArrowRight' || event.key === 'PageDown') {
-			event.preventDefault()
-			turnRight()
-		}
-	}
-
-	onMounted(() => window.addEventListener('keydown', handleKeydown))
+	onMounted(() => {
+		// 键盘导航由 ReaderShell 统一接管（需与抽屉/设置/全屏分层协作）。
+	})
 	onUnmounted(() => {
-		window.removeEventListener('keydown', handleKeydown)
 		window.clearTimeout(suppressClickTimer)
+		window.clearTimeout(pendingTapTimer)
 		resetDragPosition()
 	})
 

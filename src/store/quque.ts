@@ -45,7 +45,7 @@ class Queue {
 const globalQueue = new Queue();
 const mangaQueue = new Queue(userConfig.loadCoverConcurrency);
 const chapterQueue = new Queue(userConfig.loadCoverConcurrency);
-const flowQueue = new Queue(1);
+const flowQueue = new Queue(4);
 const saveLatestQueue = new Queue(1);
 const queue = reactive({
 	globalQueue,

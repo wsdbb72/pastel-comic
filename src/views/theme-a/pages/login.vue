@@ -136,6 +136,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import loginApi from '@/api/login'
+import { ensureReaderSession } from '@/api/reader'
 import { useSessionStore } from '@/store/session'
 import PastelIcon from '@/components/pastel-icon.vue'
 import { useColorTheme } from '@/views/composables/use-color-theme'
@@ -192,6 +193,7 @@ async function doLogin() {
     const res = await loginApi.login({ userName, passWord: password.value })
     if (res?.token && res?.serverKey) {
       session.start(res, { remember: remember.value })
+      void ensureReaderSession().catch(() => {})
       await router.push('/')
     } else {
       error.value = res && res.token === undefined ? '用户名或密码错误' : '登录失败，请重试'

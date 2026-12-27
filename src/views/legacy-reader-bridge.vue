@@ -1,17 +1,10 @@
 <template>
   <main
     :class="['theme-legacy-reader', `theme-legacy-reader-${themeState.current.toLowerCase()}`, { 'has-android-top-seat': config.androidTopSeat }]"
-    @contextmenu.prevent="openControlPanel"
-    v-long-press="openControlPanel"
   >
     <template v-if="ready">
-      <theme-reader-topbar :manga-name="mangaName" :class="{ 'is-controls-hidden': !config.browseTop }" />
-      <theme-reader-control-panel :manga-name="mangaName" />
-      <theme-reader-chapter-drawer />
-      <theme-reader-dialogs />
-      <theme-reader-footer />
       <section class="theme-legacy-reader-content" :class="readerMode">
-        <component :is="readerComponent" :key="`${readerMode}-${route.params.chapterId}`" />
+        <component :is="readerComponent" :key="`${readerMode}-${route.params.chapterId}`" :manga-name="mangaName" />
       </section>
     </template>
     <section v-else class="legacy-reader-bridge" aria-live="polite">
@@ -32,26 +25,23 @@ import { themeState } from '@/views/store'
 import chapterApi from '@/api/chapter'
 import mangaApi from '@/api/manga'
 import useBrowseStore from '@/store/browse'
-import ThemeReaderTopbar from './legacy-reader/topbar.vue'
-import ThemeReaderControlPanel from './legacy-reader/control-panel.vue'
-import ThemeReaderChapterDrawer from './legacy-reader/chapter-drawer.vue'
-import ThemeReaderDialogs from './legacy-reader/reader-dialogs.vue'
-import ThemeReaderFooter from './legacy-reader/reader-footer.vue'
+import { useReaderUiStore } from '@/store/reader'
 import { useNavigationStore } from '@/store/navigation'
 import { readerImageQualityOverride, refreshReaderCompressionAvailability } from '@/utils/reader-image-quality'
-import { BACK_PRIORITIES, registerBackHandler, setImmersive, setStatusBarStyle } from '@/utils/native-bridge'
+import { setImmersive, setStatusBarStyle } from '@/utils/native-bridge'
 import { preferencesStore } from '@/store/preferences'
 import { displayMangaName } from '@/utils/display'
 
 const route = useRoute()
 const router = useRouter()
-// theme 阅读器暂时复用 src/views/browse-view/**。这些旧内容组件以 browse 为
-// 唯一状态源，所以桥接层只负责初始化兼容状态，不建立第二套 reader store。
+// 阅读模式视图共享 browse store 的页码、图片路径与章节列表，新壳层只通过 readerUi store 管理偏好和命令。
 const browseStore = useBrowseStore()
+const readerUi = useReaderUiStore()
 const navigationStore = useNavigationStore()
 const error = ref('')
 const ready = ref(false)
 const mangaName = ref('')
+
 function restoreStatusBar() {
   const dark = preferencesStore.shellTheme === 'D'
     ? preferencesStore.themeDColor === 'dark'
@@ -81,35 +71,6 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 
-// 3. 退出阅读器沉浸式/浮层（弹窗由全局优先级 1 处理）
-onBeforeUnmount(registerBackHandler(() => {
-  const cfg = config as any
-  if (cfg.chapterDrawer) { cfg.chapterDrawer = false; return true }
-  if (cfg.rightSidebar) { cfg.rightSidebar = false; return true }
-  const mode = String(route.query.readerMode || 'flow')
-  const controlsVisible = mode === 'flow' ? Boolean(config.browseTop) : Boolean(config.browseTop || config.browseFooter)
-  if (!controlsVisible) {
-    config.browseTop = true
-    config.browseFooter = true
-    return true
-  }
-  return false
-}, { priority: BACK_PRIORITIES.READER, id: 'legacy-reader-controls-back' }))
-
-// 4. 返回漫画详情
-onBeforeUnmount(registerBackHandler(() => {
-  const mangaId = Number(route.query.mangaId)
-  if (mangaId > 0) {
-    void router.push(`/manga/${mangaId}`)
-    return true
-  }
-  return false
-}, { priority: BACK_PRIORITIES.MANGA_DETAIL, id: 'legacy-reader-detail-back' }))
-
-function openControlPanel() {
-  config.controlPanel = true
-}
-
 const readerRoutes = new Set(['flow', 'single', 'double', 'half', 'pdfView'])
 const readerMode = computed(() => String(route.query.readerMode || 'flow'))
 const readerComponent = computed(() => {
@@ -134,7 +95,7 @@ async function prepareReader() {
   }
 
   try {
-    let chapter: any = null
+    let chapter: { mangaId?: number; mediaId?: number; chapterType?: string; chapterPath?: string } | null = null
     let mangaId = Number(route.query.mangaId)
     let mediaId = Number(route.query.mediaId)
     const requestedMode = String(route.query.readerMode || '')
@@ -144,20 +105,24 @@ async function prepareReader() {
     chapter ||= { mangaId, mediaId }
     if (!chapter?.mangaId || !chapter?.mediaId) throw new Error('章节不存在或无权访问')
 
-    // 阅读模式来自漫画配置；接口暂时不可用时仍可用条漫模式打开旧阅读器。
-    let manga: any = {}
+    // 阅读模式来自漫画配置；接口暂时不可用时仍可用条漫模式打开阅读器。
+    let manga: { mangaName?: string; title?: string; subTitle?: string; mangaPath?: string; browseType?: string; direction?: number } = {}
     try {
       manga = await mangaApi.get_manga_info(Number(chapter.mangaId))
     } catch (cause) {
       console.warn('读取漫画阅读模式失败，使用条漫模式:', cause)
     }
-    mangaName.value = displayMangaName({ mangaId: Number(chapter.mangaId), mangaName: manga?.mangaName, title: manga?.title, subTitle: manga?.subTitle, mangaPath: manga?.mangaPath }, '漫画')
+    mangaName.value = displayMangaName(
+      { mangaId: Number(chapter.mangaId), mangaName: manga?.mangaName, title: manga?.title, subTitle: manga?.subTitle, mangaPath: manga?.mangaPath },
+      '漫画',
+    )
     // 双页的初始左右顺序来自漫画记录。新漫画在扫描入库时会继承媒体库配置；
     // 旧数据或接口暂时不可用时按数据库默认值 1（从右到左）处理。
     browseStore.readerFlags.direction = Number(manga?.direction ?? 1) === 1
+    readerUi.ensureDirection(browseStore.readerFlags.direction ? 'rtl' : 'ltr')
     const browseType = chapter.chapterType === 'pdf'
       ? 'pdfView'
-      : readerRoutes.has(requestedMode) ? requestedMode : readerRoutes.has(manga?.browseType) ? manga.browseType : 'flow'
+      : readerRoutes.has(requestedMode) ? requestedMode : (manga?.browseType && readerRoutes.has(manga.browseType) ? manga.browseType : 'flow')
 
     const query = {
       ...route.query,
@@ -173,7 +138,7 @@ async function prepareReader() {
       await router.replace({ name: 't-reader', params: { chapterId }, query })
     }
 
-    // 旧阅读内容组件使用 1 起始的 browseStore.page。
+    // 阅读内容使用 1 起始的 browseStore.page。
     // 首页/历史/书签会在跳转前通过 pageJump 传入上次阅读页码。
     const pendingPage = navigationStore.consumeReaderPage()
 
@@ -182,11 +147,14 @@ async function prepareReader() {
     browseStore.imagePathList = []
     browseStore.imageFileList = []
     browseStore.pageImage = ''
-    browseStore.page = pendingPage
+    browseStore.pdfPath = ''
+    browseStore.imageLoaded = false
+    browseStore.lastPageCount = 0
+    browseStore.page = Math.max(1, Number(pendingPage) || 1)
 
     ready.value = true
   } catch (cause) {
-    console.error('打开旧阅读器失败:', cause)
+    console.error('打开阅读器失败:', cause)
     error.value = '无法打开该章节'
   }
 }
@@ -199,13 +167,9 @@ watch(() => route.params.chapterId, prepareReader)
 .theme-legacy-reader {
   --reader-top-inset: 0px;
   --reader-topbar-padding: env(safe-area-inset-top, 0px);
-  --theme-reader-topbar-bg: #111827;
-  --theme-reader-chapter-bg: #1f2937;
-  --theme-reader-topbar-text: #f8fafc;
-  --theme-reader-topbar-accent: #60a5fa;
   min-height: 100vh;
   min-height: 100dvh;
-  background: #111;
+  background: var(--pastel-bg, #F6F5FC);
 }
 
 .theme-legacy-reader.has-android-top-seat {
@@ -226,40 +190,9 @@ watch(() => route.params.chapterId, prepareReader)
   pointer-events: none;
 }
 
-.theme-legacy-reader-a {
-  --theme-reader-topbar-bg: var(--reader-glass-bg, rgba(255, 255, 255, 0.68));
-  --theme-reader-chapter-bg: var(--reader-glass-bg-strong, rgba(255, 255, 255, 0.84));
-  --theme-reader-topbar-text: var(--reader-glass-text, #252840);
-  --theme-reader-topbar-accent: var(--reader-glass-accent, #6689F5);
-}
-
-.theme-legacy-reader-b {
-  --theme-reader-topbar-bg: #2e1065;
-  --theme-reader-chapter-bg: #4c1d95;
-  --theme-reader-topbar-accent: #f0abfc;
-}
-
-.theme-legacy-reader-d {
-  --theme-reader-topbar-bg: #ffffff;
-  --theme-reader-chapter-bg: #f8fafc;
-  --theme-reader-topbar-text: #1f2937;
-  --theme-reader-topbar-accent: #2563eb;
-}
-
 .theme-legacy-reader-content {
-  padding-left: env(safe-area-inset-left, 0px);
-  padding-right: env(safe-area-inset-right, 0px);
-  box-sizing: border-box;
   min-height: calc(100vh - var(--reader-top-inset));
   min-height: calc(100dvh - var(--reader-top-inset));
-}
-
-.theme-legacy-reader-content.single,
-.theme-legacy-reader-content.double,
-.theme-legacy-reader-content.half {
-  height: calc(100vh - var(--reader-top-inset));
-  height: calc(100dvh - var(--reader-top-inset));
-  overflow: hidden;
 }
 
 .legacy-reader-bridge {
@@ -284,16 +217,5 @@ button {
   backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
   -webkit-backdrop-filter: var(--reader-glass-blur, blur(22px) saturate(155%));
   cursor: pointer;
-}
-</style>
-
-<!-- 主题阅读页使用自绘底部条 (reader-footer.vue), 隐藏旧皮肤视图内的 element 底部条/footer;
-     旧皮肤路由不含 .theme-legacy-reader 容器, 不受影响。
-     直接子级选择器避免误伤阅读内容内部可能存在的同名元素。 -->
-<style>
-.theme-legacy-reader .browse-view > .bottom,
-.theme-legacy-reader .single-page > .footer,
-.theme-legacy-reader .double-page > .footer {
-  display: none !important;
 }
 </style>

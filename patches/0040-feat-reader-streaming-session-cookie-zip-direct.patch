@@ -1,0 +1,2983 @@
+diff --git a/app/controllers/chapters_controller.ts b/app/controllers/chapters_controller.ts
+index 9ee2585..01cc645 100644
+--- a/app/controllers/chapters_controller.ts
++++ b/app/controllers/chapters_controller.ts
+@@ -21,8 +21,13 @@ import {
+ import {
+   extract_chapter_archive,
+   is_extractable_archive_type,
++  normalize_archive_type,
+   UnsupportedArchiveTypeError,
+ } from '#services/chapter_archive_service'
++import {
++  listPartialArchiveImages,
++  listZipChapterImages,
++} from '#services/reader_content_service'
+ import {
+   LibraryPathError,
+   LibraryPathContext,
+@@ -56,6 +61,16 @@ export default class ChaptersController {
+     })
+   }
+ 
++  /** 解压中的部分已落盘页面（自然排序），供压缩包阅读期间渐进返回。 */
++  private async partialImagePaths(chapterId: number, exclude: string) {
++    try {
++      const partial = await listPartialArchiveImages(chapterId, exclude)
++      return partial.map((item) => item.file)
++    } catch {
++      return []
++    }
++  }
++
+   private sourceError(response: HttpContext['response'], availability: ResourceAvailability, imageRequest = false) {
+     const code = availability.code === 'SOURCE_MISSING' ? 404 : 503
+     return response.status(code).json({
+@@ -346,6 +361,25 @@ export default class ChaptersController {
+     const exclude = pathInfo?.exclude
+ 
+     const compressPathExists = compress && fs.existsSync(compress.compressPath)
++
++    // ZIP/CBZ（含 EPUB 容器）：直接解析中央目录返回条目清单，不等待解压。
++    // 损坏、加密或使用了不支持的压缩方法时回退到原有解压流程。
++    if (
++      !isDirectoryChapterType(chapter.chapterType) &&
++      chapter.chapterType !== 'pdf' &&
++      normalize_archive_type(chapter.chapterType) === 'zip'
++    ) {
++      try {
++        const chapterStat = await fs.promises.stat(chapterPath)
++        const zipImages = await listZipChapterImages(chapterPath, chapterStat, exclude || '')
++        if (zipImages !== null) {
++          return response.json({ code: 200, message: '', data: zipImages, status: 'compressed' })
++        }
++      } catch {
++        // 无法读取归档元数据：继续走下方原有解压流程。
++      }
++    }
++
+     if (isDirectoryChapterType(chapter.chapterType)) {
+       // 纯图片章节
+       try {
+@@ -405,8 +439,13 @@ export default class ChaptersController {
+         })
+       } catch (error: any) {
+         if (error?.code === 'P2002') {
+-          // 另一个并发请求正在解压同一章节，先让客户端稍后重试。
+-          imagesResponse = { code: 202, message: '', data: [], status: 'compressing' }
++          // 另一个并发请求正在解压同一章节，先返回已解出的自然排序部分页。
++          imagesResponse = {
++            code: 202,
++            message: '',
++            data: await this.partialImagePaths(chapterId, exclude || ''),
++            status: 'compressing',
++          }
+           return response.json(imagesResponse)
+         }
+         throw error
+@@ -513,7 +552,7 @@ export default class ChaptersController {
+       imagesResponse = {
+         code: 202,
+         message: '',
+-        data: images,
++        data: await this.partialImagePaths(chapterId, exclude || ''),
+         status: 'compressing',
+       }
+     } else if (compress.compressStatus === 'compressing' || !compressPathExists) {
+@@ -521,7 +560,12 @@ export default class ChaptersController {
+       // 队列里仍有活跃任务时继续等待；否则重新提交解压任务。
+       const activeJob = await hasActiveCompressJob(chapter.chapterId)
+       if (activeJob) {
+-        imagesResponse = { code: 202, message: '', data: [], status: 'compressing' }
++        imagesResponse = {
++          code: 202,
++          message: '',
++          data: await this.partialImagePaths(chapterId, exclude || ''),
++          status: 'compressing',
++        }
+       } else {
+         const compressPath = path.join(path_compress(), `smanga_chapter_${chapter.chapterId}`)
+         try {
+@@ -549,7 +593,12 @@ export default class ChaptersController {
+           })
+         }
+         compress.compressStatus = 'compressing'
+-        imagesResponse = { code: 202, message: '', data: [], status: 'compressing' }
++        imagesResponse = {
++          code: 202,
++          message: '',
++          data: await this.partialImagePaths(chapterId, exclude || ''),
++          status: 'compressing',
++        }
+       }
+     } else if (compressPathExists) {
+       // 已完成解压缩的章节
+diff --git a/app/controllers/images_controller.ts b/app/controllers/images_controller.ts
+index 20913d4..30df622 100644
+--- a/app/controllers/images_controller.ts
++++ b/app/controllers/images_controller.ts
+@@ -6,18 +6,28 @@ import { imageFileBodyValidator, uploadImageBodyValidator } from '#validators/im
+ import { compressReaderImage, readerImageContentType } from '#services/reader_image_service'
+ import {
+   authorizeImageFile,
+-  resolveChapterImagePage,
+   resolveRealFile,
+-  type ResolvedRealFile,
+ } from '#services/media_file_access_service'
++import {
++  openZipEntryReadable,
++  resolveReaderPageSource,
++} from '#services/reader_content_service'
++import { image_mime } from '#utils/opds'
++import { make_file_validators } from '#utils/http_range'
++import { is_not_modified } from '#utils/http_etag'
++import { send_file_with_range, send_stream_with_range } from '#utils/http_file_response'
++import { zipEntryVersionKey } from '#utils/zip_index'
+ 
+ export default class ImagesController {
+   public async index({ request, response }: HttpContext) {
+     const payload = await imageFileBodyValidator.validate(request.all())
+     const { file: requestedFile, chapterId, page, profile = 'original', width, quality } = payload
+     const user = (request as any).user
++    const cacheControl = 'private, max-age=3600'
+ 
+-    let target: ResolvedRealFile | null = null
++    let file = ''
++    let stat: { size: number; mtimeMs: number; ino?: number }
++    let forcedContentType: string | undefined
+ 
+     if (chapterId != null || page != null) {
+       // 阅读器传 chapterId + page 时，完全忽略客户端 file，由服务端查库/磁盘定位。
+@@ -36,8 +46,13 @@ export default class ImagesController {
+         })
+       }
+ 
+-      const located = await resolveChapterImagePage(user, chapterId, page)
++      const located = await resolveReaderPageSource(user, chapterId, page, {
++        allowZipExtract: false,
++      })
+       if (!located.ok) {
++        if (located.status === 503) {
++          response.header('Retry-After', String(located.retryAfterSeconds ?? 2))
++        }
+         return response.status(located.status).json({
+           code: located.status,
+           message: located.message,
+@@ -45,7 +60,32 @@ export default class ImagesController {
+         })
+       }
+ 
+-      target = await resolveRealFile(located.file)
++      // ZIP/CBZ 免解压直出：旧 /api/image 作为新接口 401 降级路径同样可用。
++      if (located.kind === 'zip') {
++        const entry = located.entry
++        const contentType = image_mime(entry.path)
++        const headers: Record<string, string> = {
++          'Cache-Control': cacheControl,
++          'X-Content-Type-Options': 'nosniff',
++          'X-Image-Compressed': '0',
++          'X-Image-Cache': 'bypass',
++        }
++        if (contentType === 'image/svg+xml') headers['Content-Security-Policy'] = 'sandbox'
++        return send_stream_with_range(
++          request,
++          response,
++          () => openZipEntryReadable(located.zipPath, entry),
++          entry.uncompressedSize,
++          { size: entry.uncompressedSize, mtimeMs: located.zipStat.mtimeMs },
++          {
++            contentType,
++            identity: `image-zip-${chapterId}-p${page}-${zipEntryVersionKey(entry)}`,
++            headers,
++          }
++        )
++      }
++
++      const target = await resolveRealFile(located.file)
+       if (!target) {
+         return response.status(404).json({
+           code: 404,
+@@ -60,6 +100,9 @@ export default class ImagesController {
+           error: 'image access denied.',
+         })
+       }
++      file = target.realPath
++      stat = target.stat
++      forcedContentType = located.contentType
+     } else {
+       if (!requestedFile) {
+         return response.status(400).json({
+@@ -69,7 +112,7 @@ export default class ImagesController {
+         })
+       }
+ 
+-      target = await resolveRealFile(requestedFile)
++      const target = await resolveRealFile(requestedFile)
+       if (!target) {
+         return response.status(400).json({
+           code: 400,
+@@ -85,16 +128,35 @@ export default class ImagesController {
+           error: 'image access denied.',
+         })
+       }
++      file = target.realPath
++      stat = target.stat
+     }
+ 
+     // 后续只使用已通过 realpath 边界校验的真实路径。
+-    const file = target.realPath
+-    const stat = target.stat
++    const identity = `image:${file}:${profile}:${width ?? ''}:${quality ?? ''}`
++    const validators = make_file_validators(stat, identity)
++    response.header('Cache-Control', cacheControl)
++    response.header('ETag', validators.etag)
++    response.header('Last-Modified', validators.lastModified)
++
++    if (
++      is_not_modified({
++        ifNoneMatch: request.header('if-none-match'),
++        ifModifiedSince: request.header('if-modified-since'),
++        etag: validators.etag,
++        lastModifiedMs: validators.lastModifiedMs,
++      })
++    ) {
++      response.status(304)
++      return response.send('')
++    }
+ 
+-    response.header('Cache-Control', 'private, no-cache')
+     if (profile !== 'original') {
+       const config = normalizeImageCompressionConfig(get_config().imageCompress)
+-      const converted = await compressReaderImage(file, stat, profile, config, { width, quality })
++      const converted = await compressReaderImage(file, stat as any, profile, config, {
++        width,
++        quality,
++      })
+       if (converted) {
+         response.header('Content-Type', 'image/webp')
+         response.header('X-Content-Type-Options', 'nosniff')
+@@ -106,23 +168,33 @@ export default class ImagesController {
+       }
+     }
+ 
+-    const original = await fs.promises.open(file, 'r')
+-    const signature = Buffer.alloc(16)
+-    try {
+-      await original.read(signature, 0, signature.length, 0)
+-    } catch (error) {
+-      await original.close()
+-      throw error
++    let fileType: string
++    if (forcedContentType) {
++      fileType = forcedContentType
++    } else {
++      const original = await fs.promises.open(file, 'r')
++      const signature = Buffer.alloc(16)
++      try {
++        await original.read(signature, 0, signature.length, 0)
++      } finally {
++        await original.close()
++      }
++      fileType = readerImageContentType(file, signature)
++    }
++    const headers: Record<string, string> = {
++      'Cache-Control': cacheControl,
++      'X-Content-Type-Options': 'nosniff',
++      'X-Image-Compressed': '0',
++      'X-Image-Cache': 'bypass',
+     }
+-    const fileType = readerImageContentType(file, signature)
+-    response.header('Content-Type', fileType)
+-    response.header('X-Content-Type-Options', 'nosniff')
+-    response.header('X-Image-Compressed', '0')
+-    response.header('X-Image-Cache', 'bypass')
+     if (fileType === 'image/svg+xml' || fileType === 'application/pdf') {
+-      response.header('Content-Security-Policy', 'sandbox')
++      headers['Content-Security-Policy'] = 'sandbox'
+     }
+-    return response.stream(original.createReadStream({ start: 0 }))
++    return send_file_with_range(request, response, file, stat, {
++      contentType: fileType,
++      identity,
++      headers,
++    })
+   }
+ 
+   /**
+diff --git a/app/controllers/login_controller.ts b/app/controllers/login_controller.ts
+index 5478047..948bcf9 100644
+--- a/app/controllers/login_controller.ts
++++ b/app/controllers/login_controller.ts
+@@ -9,6 +9,7 @@ import {
+   createLoginValidator,
+   updateLoginValidator,
+ } from '#validators/login'
++import { applyReaderSessionCookie } from '#services/reader_session_service'
+ 
+ function resolveClientIp(request: any): string {
+   let raw = ''
+@@ -136,6 +137,13 @@ export default class LoginController {
+       userAgent,
+     }
+     const avatarPath = user.header ? path.join(path_avatars(), path.basename(user.header)) : ''
++    // 登录成功后同时种下阅读器同源 HttpOnly Cookie（Path=/api/reader），
++    // 让 <img> 请求无需把长期 token 放进 URL。
++    applyReaderSessionCookie(request, response, {
++      userId: user.userId,
++      tokenId: token.tokenId,
++      token: token.token,
++    })
+     return response.json({
+       code: 200,
+       message: '登录成功',
+diff --git a/app/controllers/opds_controller.ts b/app/controllers/opds_controller.ts
+index 5e94882..368348a 100644
+--- a/app/controllers/opds_controller.ts
++++ b/app/controllers/opds_controller.ts
+@@ -16,9 +16,7 @@ import { activeManga, activeChapter } from '#services/library_visibility'
+ import type { HttpContext } from '@adonisjs/core/http'
+ import prisma from '#start/prisma'
+ import { Prisma } from '@prisma/client'
+-import * as fs from 'fs'
+ import * as path from 'path'
+-import { Readable } from 'node:stream'
+ import {
+   OPDS_NAV_TYPE,
+   OPDS_ACQ_TYPE,
+@@ -61,16 +59,27 @@ import {
+   streaming_zip_limit_status,
+   streaming_zip_total_size,
+ } from '#utils/streaming_zip'
+-import { make_file_validators, select_http_range } from '#utils/http_range'
++import { select_http_range } from '#utils/http_range'
++import {
++  is_head_request,
++  send_empty_response,
++  send_file_with_range,
++  send_stream_with_range,
++} from '#utils/http_file_response'
++import { zipEntryVersionKey } from '#utils/zip_index'
+ import { slice_sorted_chapter_page } from '#utils/chapter_order'
+ import { if_none_match_matches, is_not_modified, strong_etag } from '#utils/http_etag'
+ import {
+   authorizeImageFile,
+   listChapterImages,
+-  resolveChapterImagePage,
+   resolveChapterSource,
+   resolveRealFile,
+ } from '#services/media_file_access_service'
++import {
++  openZipEntryReadable,
++  readReaderZipEntry,
++  resolveReaderPageSource,
++} from '#services/reader_content_service'
+ 
+ mark_module_loaded('controller:opds')
+ 
+@@ -98,19 +107,6 @@ export function positive_page(value: unknown): number {
+   return Math.min(page, OPDS_MAX_PAGE)
+ }
+ 
+-function is_head_request(request: any): boolean {
+-  return String(request?.method?.() || '').toUpperCase() === 'HEAD'
+-}
+-
+-/**
+- * 发送无响应体但保留已设置头（如 Content-Length）的响应。
+- * Adonis 的 response.send('') 会在 writeBody 中移除 Content-Length，因此这里用空流结束。
+- */
+-function send_empty_response(response: any) {
+-  response.stream(Readable.from([]))
+-  return response
+-}
+-
+ /**
+  * 统一发送 Atom XML 响应（Issue #13：ETag + 条件请求）。
+  *
+@@ -1524,73 +1520,6 @@ export default class OpdsController {
+   // 二进制资源接口: 下载/封面
+   // --------------------------------------------------------------------------
+ 
+-  /**
+-   * 统一发送磁盘文件：Content-Length、Accept-Ranges、ETag/Last-Modified、
+-   * 单段 Range（206/416/If-Range）以及 HEAD 探测（无响应体）。
+-   */
+-  private send_file_with_range(
+-    request: any,
+-    response: any,
+-    filePath: string,
+-    stat: { size: number; mtimeMs: number },
+-    options: { contentType: string; identity: string; headers?: Record<string, string> }
+-  ) {
+-    const validators = make_file_validators(stat, options.identity)
+-    response.header('Content-Type', options.contentType)
+-    for (const [name, value] of Object.entries(options.headers || {})) {
+-      response.header(name, value)
+-    }
+-    response.header('Accept-Ranges', 'bytes')
+-    response.header('ETag', validators.etag)
+-    response.header('Last-Modified', validators.lastModified)
+-
+-    if (
+-      is_not_modified({
+-        ifNoneMatch: request.header('if-none-match'),
+-        ifModifiedSince: request.header('if-modified-since'),
+-        etag: validators.etag,
+-        lastModifiedMs: validators.lastModifiedMs,
+-      })
+-    ) {
+-      response.status(304)
+-      return response.send('')
+-    }
+-
+-    if (is_head_request(request)) {
+-      response.status(200)
+-      response.header('Content-Length', String(stat.size))
+-      return send_empty_response(response)
+-    }
+-
+-    const selected = select_http_range({
+-      range: request.header('range'),
+-      ifRange: request.header('if-range'),
+-      size: stat.size,
+-      etag: validators.etag,
+-      lastModifiedMs: validators.lastModifiedMs,
+-    })
+-
+-    if (selected.kind === 'unsatisfiable') {
+-      response.status(416)
+-      response.header('Content-Range', `bytes */${stat.size}`)
+-      response.header('Content-Length', '0')
+-      return send_empty_response(response)
+-    }
+-
+-    if (selected.kind === 'fulfilled') {
+-      response.status(206)
+-      response.header('Content-Range', selected.contentRange)
+-      response.header('Content-Length', String(selected.length))
+-      response.stream(fs.createReadStream(filePath, { start: selected.start, end: selected.end }))
+-      return response
+-    }
+-
+-    response.status(200)
+-    response.header('Content-Length', String(stat.size))
+-    response.stream(fs.createReadStream(filePath))
+-    return response
+-  }
+-
+   /** 下载章节文件 */
+   public async chapter_download({ request, response, params }: HttpContext) {
+     const user = (request as any).user
+@@ -1613,7 +1542,7 @@ export default class OpdsController {
+     }
+ 
+     const fileName = path.basename(realChapterPath)
+-    return this.send_file_with_range(request, response, realChapterPath, stat, {
++    return send_file_with_range(request, response, realChapterPath, stat, {
+       contentType: download_mime_for_chapter(chapter),
+       identity: `chapter-${chapter.chapterId}`,
+       headers: {
+@@ -1768,7 +1697,7 @@ export default class OpdsController {
+       'X-Content-Type-Options': 'nosniff',
+     }
+     if (/\.svg$/i.test(resolved.realPath)) headers['Content-Security-Policy'] = 'sandbox'
+-    return this.send_file_with_range(request, response, resolved.realPath, resolved.stat, {
++    return send_file_with_range(request, response, resolved.realPath, resolved.stat, {
+       contentType: image_mime(resolved.realPath),
+       identity: `${identity}:${resolved.realPath}`,
+       headers,
+@@ -1806,7 +1735,7 @@ export default class OpdsController {
+     }
+ 
+     const apiPage = pageIndex + 1
+-    const located = await resolveChapterImagePage(user, chapterId, apiPage, {
++    const located = await resolveReaderPageSource(user, chapterId, apiPage, {
+       allowZipExtract: true,
+       includeProgress: true,
+     })
+@@ -1817,22 +1746,18 @@ export default class OpdsController {
+       return response.status(located.status).send(located.message)
+     }
+ 
+-    const target = await resolveRealFile(located.file)
+-    if (!target) return response.status(404).send('image missing')
+-    const imgPath = target.realPath
+-
+     // Issue #27: 异步去抖回写阅读进度；任何失败都不能影响页面返回。
+     // HEAD 只是客户端探测，不代表用户真的翻到了该页，不写进度。
+     if (!is_head_request(request)) {
+       try {
+         schedule_opds_progress({
+           userId: Number(user?.userId),
+-          chapterId: located.chapterId,
+-          mangaId: located.mangaId,
+-          mediaId: located.mediaId,
+-          mangaName: located.mangaName,
+-          chapterName: located.chapterName,
+-          chapterPath: located.chapterPath,
++          chapterId: located.meta.chapterId,
++          mangaId: located.meta.mangaId,
++          mediaId: located.meta.mediaId,
++          mangaName: located.meta.mangaName,
++          chapterName: located.meta.chapterName,
++          chapterPath: located.meta.chapterPath,
+           pageIndex,
+           pageCount: located.pageCount,
+         })
+@@ -1844,26 +1769,96 @@ export default class OpdsController {
+     response.header('Cache-Control', 'private, max-age=300')
+     response.header('X-Content-Type-Options', 'nosniff')
+ 
++    // 可选按 width 缩图 (PSE maxWidth 语义: 不放大, 仅等比缩小)
++    const widthRaw = request.input('width', '')
++    const width = Number(widthRaw)
++    const targetWidth = Number.isFinite(width) ? Math.floor(width) : 0
++    const wantResize = targetWidth >= 1 && targetWidth < 10000
++
++    // ZIP/CBZ 单页免解压直出：直接从中央目录定位条目并流式解压。
++    if (located.kind === 'zip') {
++      const { entry, zipPath, zipStat } = located
++      const serveOriginal = () => {
++        const fileType = image_mime(entry.path)
++        const headers: Record<string, string> = { 'Cache-Control': 'private, max-age=300' }
++        if (fileType === 'image/svg+xml') headers['Content-Security-Policy'] = 'sandbox'
++        return send_stream_with_range(
++          request,
++          response,
++          () => openZipEntryReadable(zipPath, entry),
++          entry.uncompressedSize,
++          { size: entry.uncompressedSize, mtimeMs: zipStat.mtimeMs },
++          {
++            contentType: fileType,
++            identity: `chapter-${chapterId}-${apiPage}-${zipEntryVersionKey(entry)}`,
++            headers,
++          }
++        )
++      }
++
++      if (!wantResize) {
++        response.header('X-PSE-Cache', 'bypass')
++        return serveOriginal()
++      }
++
++      try {
++        const buffer = await readReaderZipEntry(zipPath, entry)
++        const thumbnail = await getPseThumbnail({
++          chapterId,
++          page: apiPage,
++          width: targetWidth,
++          sourcePath: zipPath,
++          sourceStat: zipStat,
++          sourceKey: `${zipPath}#${zipEntryVersionKey(entry)}`,
++          sourceBuffer: buffer,
++        })
++        if (thumbnail) {
++          response.header('Content-Type', 'image/jpeg')
++          response.header('Cache-Control', 'private, max-age=86400')
++          response.header('X-PSE-Cache', thumbnail.cache)
++          response.header('ETag', thumbnail.etag)
++          const lastModifiedMs = Math.floor(zipStat.mtimeMs / 1000) * 1000
++          response.header('Last-Modified', new Date(lastModifiedMs).toUTCString())
++          if (
++            is_not_modified({
++              ifNoneMatch: request.header('if-none-match'),
++              ifModifiedSince: request.header('if-modified-since'),
++              etag: thumbnail.etag,
++              lastModifiedMs,
++            })
++          ) {
++            response.status(304)
++            return response.send('')
++          }
++          response.header('Content-Length', String(thumbnail.length))
++          if (Buffer.isBuffer(thumbnail.body)) return response.send(thumbnail.body)
++          return response.stream(thumbnail.body)
++        }
++      } catch {
++        // 缩图失败时降级为原图流，保证 OPDS-PSE 仍可阅读。
++      }
++      response.header('X-PSE-Cache', 'bypass')
++      return serveOriginal()
++    }
++
++    const target = await resolveRealFile(located.file)
++    if (!target) return response.status(404).send('image missing')
++    const imgPath = target.realPath
++
+     // PDF 章节的 page=0（内部第 1 页）直接返回原 PDF，不按图片缩图。
+-    if (located.mimeType === 'application/pdf') {
+-      return this.send_file_with_range(request, response, imgPath, target.stat, {
++    if (located.contentType === 'application/pdf') {
++      return send_file_with_range(request, response, imgPath, target.stat, {
+         contentType: 'application/pdf',
+         identity: `chapter-${chapterId}-pdf`,
+         headers: { 'Content-Security-Policy': 'sandbox' },
+       })
+     }
+ 
+-    // 可选按 width 缩图 (PSE maxWidth 语义: 不放大, 仅等比缩小)
+-    const widthRaw = request.input('width', '')
+-    const width = Number(widthRaw)
+-    const targetWidth = Number.isFinite(width) ? Math.floor(width) : 0
+-    const wantResize = targetWidth >= 1 && targetWidth < 10000
+-
+     if (!wantResize) {
+       const fileType = image_mime(imgPath)
+       const headers: Record<string, string> = {}
+       if (fileType === 'image/svg+xml') headers['Content-Security-Policy'] = 'sandbox'
+-      return this.send_file_with_range(request, response, imgPath, target.stat, {
++      return send_file_with_range(request, response, imgPath, target.stat, {
+         contentType: fileType,
+         identity: `chapter-${chapterId}-${apiPage}`,
+         headers,
+@@ -1911,7 +1906,7 @@ export default class OpdsController {
+     const fileType = image_mime(imgPath)
+     const fallbackHeaders: Record<string, string> = {}
+     if (fileType === 'image/svg+xml') fallbackHeaders['Content-Security-Policy'] = 'sandbox'
+-    return this.send_file_with_range(request, response, imgPath, target.stat, {
++    return send_file_with_range(request, response, imgPath, target.stat, {
+       contentType: fileType,
+       identity: `chapter-${chapterId}-${apiPage}`,
+       headers: fallbackHeaders,
+diff --git a/app/controllers/reader_controller.ts b/app/controllers/reader_controller.ts
+new file mode 100644
+index 0000000..ca4e4fa
+--- /dev/null
++++ b/app/controllers/reader_controller.ts
+@@ -0,0 +1,240 @@
++import fs from 'node:fs/promises'
++import type { HttpContext } from '@adonisjs/core/http'
++import { image_mime } from '#utils/opds'
++import { zipEntryVersionKey } from '#utils/zip_index'
++import {
++  parseReaderImageVariant,
++  readerCacheControl,
++} from '#utils/reader_variant'
++import {
++  send_buffer_with_range,
++  send_file_with_range,
++  send_stream_with_range,
++} from '#utils/http_file_response'
++import {
++  applyReaderSessionCookie,
++  clearReaderSessionCookie,
++} from '#services/reader_session_service'
++import {
++  getReaderThumbnail,
++} from '#services/pse_cache_service'
++import {
++  openZipEntryReadable,
++  resolveReaderManifest,
++  resolveReaderPageSource,
++  type ReaderPageSource,
++} from '#services/reader_content_service'
++import {
++  resolveChapterImagePage,
++  resolveRealFile,
++} from '#services/media_file_access_service'
++import { readZipEntryBuffer } from '#utils/zip_index'
++import { readerImageContentType } from '#services/reader_image_service'
++
++async function detectFileContentType(file: string, fallback?: string) {
++  if (fallback) return fallback
++  try {
++    const handle = await fs.open(file, 'r')
++    try {
++      const signature = Buffer.alloc(16)
++      const { bytesRead } = await handle.read(signature, 0, signature.length, 0)
++      return readerImageContentType(file, bytesRead === signature.length ? signature : signature.subarray(0, bytesRead))
++    } finally {
++      await handle.close()
++    }
++  } catch {
++    return image_mime(file)
++  }
++}
++
++function errorJson(response: any, status: number, message: string) {
++  return response.status(status).json({ code: status, message, data: null })
++}
++
++export default class ReaderController {
++  /** 用当前登录 token 签发同源 HttpOnly 阅读器会话 Cookie（也支持用已有 Cookie 续期）。 */
++  public async session({ request, response }: HttpContext) {
++    const user = (request as any).user
++    const token = (request as any).authToken
++    if (!user || !token) {
++      return errorJson(response, 401, '用户信息失效')
++    }
++    const session = applyReaderSessionCookie(request, response, {
++      userId: Number(user.userId),
++      tokenId: Number(token.tokenId),
++      token: String(token.token),
++    })
++    return response.json({
++      code: 200,
++      message: '',
++      data: {
++        expiresAt: session.expiresAt,
++        ttlSeconds: session.maxAgeSeconds,
++      },
++    })
++  }
++
++  public async destroy_session({ request, response }: HttpContext) {
++    clearReaderSessionCookie(request, response)
++    return response.json({ code: 200, message: '' })
++  }
++
++  public async manifest({ params, request, response }: HttpContext) {
++    const chapterId = Number(params.chapterId)
++    if (!Number.isSafeInteger(chapterId) || chapterId <= 0) {
++      return errorJson(response, 400, '章节参数无效')
++    }
++    const user = (request as any).user
++    const result = await resolveReaderManifest(user, chapterId)
++    if (!result.ok) {
++      if (result.status === 503) {
++        response.header('Retry-After', String(result.retryAfterSeconds ?? 2))
++      }
++      return errorJson(response, result.status, result.message)
++    }
++    return response.json({ code: 200, message: '', data: result.data })
++  }
++
++  public async page({ params, request, response }: HttpContext) {
++    const chapterId = Number(params.chapterId)
++    const page = Number(params.page)
++    if (!Number.isSafeInteger(chapterId) || chapterId <= 0 || !Number.isSafeInteger(page) || page <= 0) {
++      return errorJson(response, 400, '章节图片参数无效')
++    }
++    const user = (request as any).user
++    let source = await resolveReaderPageSource(user, chapterId, page, { allowZipExtract: false })
++    if (!source.ok) {
++      if (source.status === 503) {
++        response.header('Retry-After', String(source.retryAfterSeconds ?? 2))
++      }
++      return errorJson(response, source.status, source.message)
++    }
++
++    const query = request.qs()
++    const variant = parseReaderImageVariant(query)
++    const versionRaw = query?.v
++    const hasVersion = versionRaw !== undefined && versionRaw !== null && String(versionRaw) !== ''
++    const cacheControl = readerCacheControl(hasVersion)
++    const baseHeaders: Record<string, string> = {
++      'Cache-Control': cacheControl,
++      'X-Content-Type-Options': 'nosniff',
++    }
++
++    const chapterPage = Number(source.meta.chapterId)
++
++    if (variant.format !== 'original') {
++      let sourceBuffer: Buffer | undefined
++      if (source.kind === 'zip') {
++        try {
++          sourceBuffer = await readZipEntryBuffer(source.zipPath, source.entry)
++        } catch {
++          // ZIP 条目读取失败（损坏/方法不支持）时回退到原有解压流程。
++          const fallback = await resolveChapterImagePage(user, chapterId, page, {
++            allowZipExtract: true,
++            includeProgress: true,
++          })
++          if (!fallback.ok) {
++            if (fallback.status === 503) {
++              response.header('Retry-After', String(fallback.retryAfterSeconds ?? 2))
++            }
++            return errorJson(response, fallback.status, fallback.message)
++          }
++          const resolvedFile = await resolveRealFile(fallback.file)
++          if (!resolvedFile) return errorJson(response, 404, '图片文件不存在')
++          source = {
++            ok: true,
++            kind: 'file',
++            file: resolvedFile.realPath,
++            stat: resolvedFile.stat,
++            contentType: fallback.mimeType,
++            pageCount: fallback.pageCount,
++            meta: {
++              chapterId: fallback.chapterId,
++              mangaId: fallback.mangaId,
++              mediaId: fallback.mediaId,
++              chapterName: fallback.chapterName || '',
++              chapterPath: fallback.chapterPath || '',
++              mangaName: fallback.mangaName ?? null,
++            },
++          }
++        }
++      }
++
++      const effectiveStat = source.kind === 'file' ? source.stat : source.zipStat
++      const sourcePath = source.kind === 'file' ? source.file : source.zipPath
++      const sourceKey =
++        source.kind === 'zip'
++          ? `${source.zipPath}#${zipEntryVersionKey(source.entry)}`
++          : undefined
++      const thumb = await getReaderThumbnail({
++        chapterId: chapterPage,
++        page,
++        width: variant.width,
++        quality: variant.quality,
++        format: variant.format === 'jpeg' ? 'jpeg' : 'webp',
++        sourcePath,
++        sourceStat: effectiveStat,
++        sourceKey,
++        sourceBuffer,
++      })
++      if (thumb) {
++        const thumbHeaders: Record<string, string> = {
++          ...baseHeaders,
++          'X-Reader-Cache': thumb.cache,
++        }
++        const thumbStat = { size: thumb.length, mtimeMs: effectiveStat.mtimeMs }
++        const responseOptions = {
++          contentType: thumb.contentType,
++          identity: `reader-thumb-${chapterPage}-${page}`,
++          etag: thumb.etag,
++          headers: thumbHeaders,
++        }
++        if (Buffer.isBuffer(thumb.body)) {
++          return send_buffer_with_range(request, response, thumb.body, thumbStat, responseOptions)
++        }
++        const stream = thumb.body
++        return send_stream_with_range(
++          request,
++          response,
++          () => stream,
++          thumb.length,
++          thumbStat,
++          responseOptions
++        )
++      }
++      // 编码失败（损坏/动画等）：降级原图，不阻断阅读。
++    }
++
++    if (source.kind === 'zip') {
++      const entry = source.entry
++      const contentType = image_mime(entry.path)
++      const headers: Record<string, string> = { ...baseHeaders, 'X-Reader-Cache': 'bypass' }
++      if (contentType === 'image/svg+xml') headers['Content-Security-Policy'] = 'sandbox'
++      return send_stream_with_range(
++        request,
++        response,
++        () => openZipEntryReadable(source.zipPath, entry),
++        entry.uncompressedSize,
++        { size: entry.uncompressedSize, mtimeMs: source.zipStat.mtimeMs },
++        {
++          contentType,
++          identity: `reader-zip-${chapterPage}-p${page}-${zipEntryVersionKey(entry)}`,
++          headers,
++        }
++      )
++    }
++
++    const contentType = await detectFileContentType(source.file, source.contentType)
++    const headers: Record<string, string> = { ...baseHeaders, 'X-Reader-Cache': 'bypass' }
++    if (contentType === 'image/svg+xml' || contentType === 'application/pdf') {
++      headers['Content-Security-Policy'] = 'sandbox'
++    }
++    return send_file_with_range(request, response, source.file, source.stat, {
++      contentType,
++      identity: `reader-file-${chapterPage}-p${page}-${source.file}`,
++      headers,
++    })
++  }
++}
++
++export type { ReaderPageSource }
+diff --git a/app/middleware/auth_middleware.ts b/app/middleware/auth_middleware.ts
+index c2fcf00..17ed390 100644
+--- a/app/middleware/auth_middleware.ts
++++ b/app/middleware/auth_middleware.ts
+@@ -17,6 +17,11 @@ import {
+   BASIC_REALM,
+ } from '../utils/basic_auth.js'
+ import { is_opds_enabled_setting } from '../utils/opds.js'
++import {
++  readReaderSessionCookie,
++  readerTokenDigest,
++  verifyReaderSession,
++} from '../services/reader_session_service.js'
+ 
+ mark_module_loaded('middleware:auth')
+ 
+@@ -110,18 +115,28 @@ export default class AuthMiddleware {
+     }
+ 
+     const userToken = request.header('token')
+-
+-    if (!userToken) {
+-      return response
+-        .status(401)
+-        .json(new SResponse({ code: 1, message: '用户信息失效', status: 'token error' }))
++    // 阅读器同源 Cookie 会话仅对 /api/reader/* 生效，其它接口仍必须携带 token 头。
++    const isReaderRoute = url === '/reader' || url.startsWith('/reader/')
++    let token: any = null
++
++    if (userToken) {
++      token = await prisma.token.findFirst({ where: { token: userToken } })
++    } else if (isReaderRoute) {
++      const session = verifyReaderSession(readReaderSessionCookie(request))
++      if (session) {
++        const candidate = await prisma.token.findUnique({ where: { tokenId: session.tid } })
++        const expiresAt = candidate?.expires ? new Date(candidate.expires).getTime() : 0
++        if (
++          candidate &&
++          Number(candidate.userId) === session.uid &&
++          readerTokenDigest(candidate.token) === session.th &&
++          (!expiresAt || expiresAt > Date.now())
++        ) {
++          token = candidate
++        }
++      }
+     }
+ 
+-    // 动态引入 Prisma，只在需要的时候才加载它
+-    // const { default: prisma } = await import('#start/prisma')
+-
+-    const token = await prisma.token.findFirst({ where: { token: userToken } })
+-
+     if (!token) {
+       return response
+         .status(401)
+@@ -167,6 +182,7 @@ export default class AuthMiddleware {
+     user.moduleLimit = user.userPermissons.map((item: any) => item.module)
+     request.userId = token.userId
+     request.user = user
++    ;(request as any).authToken = token
+ 
+     await next()
+   }
+diff --git a/app/services/media_file_access_service.ts b/app/services/media_file_access_service.ts
+index 4e284f4..2fe7304 100644
+--- a/app/services/media_file_access_service.ts
++++ b/app/services/media_file_access_service.ts
+@@ -328,6 +328,18 @@ async function findActiveCompress(realFile: string) {
+   const topDirectory = relative.split(path.sep)[0]
+   if (!topDirectory || topDirectory === '.' || topDirectory === '..') return null
+ 
++  // 原子解压写入中的临时目录（.smanga_chapter_<id>.<uuid>.tmp）：允许读取已落盘的部分页。
++  const tempMatch = /^\.smanga_chapter_(\d+)\.[^/\\]+\.tmp$/.exec(topDirectory)
++  if (tempMatch) {
++    return prisma.compress.findFirst({
++      where: {
++        chapterId: Number(tempMatch[1]),
++        chapter: activeChapter,
++      },
++      select: { mediaId: true },
++    })
++  }
++
+   const rawCandidate = path.join(rawRoot, topDirectory)
+   const realCandidate = path.join(realRoot, topDirectory)
+   return prisma.compress.findFirst({
+diff --git a/app/services/pse_cache_service.ts b/app/services/pse_cache_service.ts
+index 7f0e153..b55ba47 100644
+--- a/app/services/pse_cache_service.ts
++++ b/app/services/pse_cache_service.ts
+@@ -15,6 +15,7 @@ import { etag_identity_token } from '#utils/http_etag'
+  */
+ const PSE_CACHE_VERSION = 1
+ const PSE_JPEG_QUALITY = 82
++const READER_CACHE_VERSION = 1
+ export const PSE_LIMIT_INPUT_PIXELS = 40_000_000
+ const MAX_CONCURRENT_ENCODES = 2
+ const MAX_PENDING = 64
+@@ -31,12 +32,40 @@ export type PseThumbnailOptions = {
+   width: number
+   sourcePath: string
+   sourceStat: Stats
++  /** 可选来源标识（ZIP 条目等），默认使用 sourcePath。 */
++  sourceKey?: string
++  /** 可选内存源（ZIP 条目），提供时不再从 sourcePath 读图。 */
++  sourceBuffer?: Buffer
+   /** 测试或自定义部署可覆盖缓存目录。 */
+   directory?: string
+   /** 测试可覆盖字节预算；0 表示不写磁盘缓存。 */
+   budgetBytes?: number
+ }
+ 
++export type ReaderThumbnailFormat = 'webp' | 'jpeg'
++
++export type ReaderThumbnailOptions = {
++  chapterId: number
++  page: number
++  width: number
++  quality: number
++  format: ReaderThumbnailFormat
++  sourcePath: string
++  sourceStat: Stats
++  sourceKey?: string
++  sourceBuffer?: Buffer
++  directory?: string
++  budgetBytes?: number
++}
++
++export type ReaderThumbnailResult = {
++  body: Buffer | ReadStream
++  length: number
++  cache: 'hit' | 'miss'
++  etag: string
++  contentType: string
++}
++
+ export type PseThumbnailResult = {
+   body: Buffer | ReadStream
+   length: number
+@@ -50,11 +79,16 @@ let activeEncodes = 0
+ const encodeQueue: Array<() => void> = []
+ let cleanupTimer: ReturnType<typeof setTimeout> | undefined
+ let lastCleanupAt = 0
++const pendingCleanupTargets = new Map<string, number>()
+ 
+ export function pseCacheDirectory() {
+   return path.join(path_cache(), 'pse')
+ }
+ 
++export function readerCacheDirectory() {
++  return path.join(path_cache(), 'reader')
++}
++
+ function cacheBudgetBytes() {
+   const raw = Number(process.env.SMANGA_PSE_CACHE_MAX_MB)
+   if (process.env.SMANGA_PSE_CACHE_MAX_MB !== undefined && Number.isFinite(raw) && raw >= 0) {
+@@ -69,11 +103,12 @@ export function pseCacheFile(
+   width: number,
+   sourcePath: string,
+   sourceStat: Stats,
+-  directory: string = pseCacheDirectory()
++  directory: string = pseCacheDirectory(),
++  sourceKey: string = path.resolve(sourcePath)
+ ) {
+   const version = JSON.stringify([
+     PSE_CACHE_VERSION,
+-    path.resolve(sourcePath),
++    sourceKey,
+     sourceStat.mtimeMs,
+     sourceStat.size,
+     sourceStat.ino,
+@@ -90,6 +125,48 @@ export function pseCacheEtag(chapterId: number, cacheFile: string): string {
+   return `"smanga-pse-${chapterId}-${token}"`
+ }
+ 
++function readerCacheExtension(format: ReaderThumbnailFormat) {
++  return format === 'webp' ? 'webp' : 'jpg'
++}
++
++/** 阅读器缩图缓存键：源文件版本 + 页码 + 宽度 + 质量 + 格式。 */
++export function readerCacheFile(options: {
++  chapterId: number
++  page: number
++  width: number
++  quality: number
++  format: ReaderThumbnailFormat
++  sourcePath: string
++  sourceStat: Stats
++  directory?: string
++  sourceKey?: string
++}) {
++  const directory = options.directory ?? readerCacheDirectory()
++  const version = JSON.stringify([
++    READER_CACHE_VERSION,
++    options.sourceKey ?? path.resolve(options.sourcePath),
++    options.sourceStat.mtimeMs,
++    options.sourceStat.size,
++    options.sourceStat.ino,
++    options.width,
++    options.quality,
++    options.format,
++  ])
++  const fingerprint = createHash('sha256').update(version).digest('hex').slice(0, 16)
++  const ext = readerCacheExtension(options.format)
++  return path.join(
++    directory,
++    String(options.chapterId),
++    `${options.page}-w${options.width}-q${options.quality}-${fingerprint}.${ext}`
++  )
++}
++
++export function readerCacheEtag(chapterId: number, cacheFile: string): string {
++  const ext = path.extname(cacheFile) || '.jpg'
++  const token = etag_identity_token(path.basename(cacheFile, ext))
++  return `"smanga-reader-${chapterId}-${token}"`
++}
++
+ function runLimited<T>(job: () => Promise<T>): Promise<T> {
+   return new Promise<T>((resolve, reject) => {
+     const start = () => {
+@@ -131,27 +208,43 @@ async function openCacheFile(file: string) {
+   }
+ }
+ 
+-async function encodeThumbnail(sourcePath: string, sourceStat: Stats, width: number) {
++type ThumbnailEncodeSpec = {
++  sourcePath: string
++  sourceStat: Stats
++  width: number
++  quality: number
++  format: ReaderThumbnailFormat
++  sourceBuffer?: Buffer
++}
++
++async function encodeThumbnail(spec: ThumbnailEncodeSpec) {
+   try {
+     // 保持 Issue #9 的冷启动优化：sharp 只在真正需要缩图且缓存 miss 时加载。
+     const { default: sharp } = await import('sharp')
+-    const image = sharp(sourcePath, { limitInputPixels: PSE_LIMIT_INPUT_PIXELS })
++    const input = spec.sourceBuffer ?? spec.sourcePath
++    const image = sharp(input, { limitInputPixels: PSE_LIMIT_INPUT_PIXELS })
+     try {
+-      const output = await image
+-        .resize({ width, withoutEnlargement: true })
+-        .jpeg({ quality: PSE_JPEG_QUALITY })
+-        .toBuffer()
++      let pipeline: any = image
++      if (spec.width > 0) {
++        pipeline = pipeline.resize({ width: spec.width, withoutEnlargement: true })
++      }
++      const output: Buffer =
++        spec.format === 'webp'
++          ? await pipeline.webp({ quality: spec.quality }).toBuffer()
++          : await pipeline.jpeg({ quality: spec.quality }).toBuffer()
+       if (!output.length) return null
+ 
+-      // 编码期间源文件被替换则放弃本次结果，避免把旧内容写入新版本缓存。
+-      const current = await fs.stat(sourcePath).catch(() => null)
+-      if (
+-        !current ||
+-        current.mtimeMs !== sourceStat.mtimeMs ||
+-        current.size !== sourceStat.size ||
+-        current.ino !== sourceStat.ino
+-      ) {
+-        return null
++      if (!spec.sourceBuffer) {
++        // 编码期间源文件被替换则放弃本次结果，避免把旧内容写入新版本缓存。
++        const current = await fs.stat(spec.sourcePath).catch(() => null)
++        if (
++          !current ||
++          current.mtimeMs !== spec.sourceStat.mtimeMs ||
++          current.size !== spec.sourceStat.size ||
++          current.ino !== spec.sourceStat.ino
++        ) {
++          return null
++        }
+       }
+       return output
+     } finally {
+@@ -192,6 +285,7 @@ async function removeOldVariants(target: string, page: number, width: number) {
+ }
+ 
+ function scheduleCleanup(directory: string, budgetBytes: number) {
++  pendingCleanupTargets.set(directory, budgetBytes)
+   if (cleanupTimer) return
+   const now = Date.now()
+   const waitForInterval = lastCleanupAt
+@@ -200,7 +294,11 @@ function scheduleCleanup(directory: string, budgetBytes: number) {
+   cleanupTimer = setTimeout(() => {
+     cleanupTimer = undefined
+     lastCleanupAt = Date.now()
+-    void trimPseCache({ directory, budgetBytes }).catch(() => {})
++    const targets = [...pendingCleanupTargets.entries()]
++    pendingCleanupTargets.clear()
++    for (const [targetDirectory, targetBudget] of targets) {
++      void trimPseCache({ directory: targetDirectory, budgetBytes: targetBudget }).catch(() => {})
++    }
+   }, Math.max(CLEANUP_DELAY_MS, waitForInterval))
+   cleanupTimer.unref()
+ }
+@@ -209,8 +307,17 @@ export async function getPseThumbnail(options: PseThumbnailOptions): Promise<Pse
+   const { chapterId, page, width, sourcePath, sourceStat } = options
+   const directory = options.directory ?? pseCacheDirectory()
+   const budgetBytes = options.budgetBytes ?? cacheBudgetBytes()
+-  const target = pseCacheFile(chapterId, page, width, sourcePath, sourceStat, directory)
++  const sourceKey = options.sourceKey ?? path.resolve(sourcePath)
++  const target = pseCacheFile(chapterId, page, width, sourcePath, sourceStat, directory, sourceKey)
+   const etag = pseCacheEtag(chapterId, target)
++  const encodeSpec: ThumbnailEncodeSpec = {
++    sourcePath,
++    sourceStat,
++    width,
++    quality: PSE_JPEG_QUALITY,
++    format: 'jpeg',
++    sourceBuffer: options.sourceBuffer,
++  }
+ 
+   if (budgetBytes > 0) {
+     const cached = await openCacheFile(target)
+@@ -221,12 +328,12 @@ export async function getPseThumbnail(options: PseThumbnailOptions): Promise<Pse
+   let job = pending.get(target)
+   if (!job) {
+     if (pending.size >= MAX_PENDING) {
+-      const output = await runLimited(() => encodeThumbnail(sourcePath, sourceStat, width))
++      const output = await runLimited(() => encodeThumbnail(encodeSpec))
+       return output
+         ? { body: output, length: output.length, cache: 'bypass', etag }
+         : null
+     }
+-    job = runLimited(() => encodeThumbnail(sourcePath, sourceStat, width))
++    job = runLimited(() => encodeThumbnail(encodeSpec))
+       .then(async (output) => {
+         if (output && budgetBytes > 0) {
+           try {
+@@ -257,6 +364,87 @@ export async function getPseThumbnail(options: PseThumbnailOptions): Promise<Pse
+     : null
+ }
+ 
++/**
++ * 阅读器缩图（WebP/JPEG，可调 quality/width）：磁盘缓存命中返回流 + hit，
++ * 未命中即时编码并写入缓存后返回 Buffer + miss；编码失败返回 null 由调用方降级原图。
++ */
++export async function getReaderThumbnail(
++  options: ReaderThumbnailOptions
++): Promise<ReaderThumbnailResult | null> {
++  const format: ReaderThumbnailFormat = options.format === 'webp' ? 'webp' : 'jpeg'
++  const quality = Math.min(95, Math.max(40, Math.round(Number(options.quality) || 80)))
++  const width = Math.max(0, Math.floor(Number(options.width) || 0))
++  const directory = options.directory ?? readerCacheDirectory()
++  const budgetBytes = options.budgetBytes ?? cacheBudgetBytes()
++  const sourceKey = options.sourceKey ?? path.resolve(options.sourcePath)
++  const target = readerCacheFile({
++    chapterId: options.chapterId,
++    page: options.page,
++    width,
++    quality,
++    format,
++    sourcePath: options.sourcePath,
++    sourceStat: options.sourceStat,
++    directory,
++    sourceKey,
++  })
++  const etag = readerCacheEtag(options.chapterId, target)
++  const contentType = format === 'webp' ? 'image/webp' : 'image/jpeg'
++
++  if (budgetBytes > 0) {
++    const cached = await openCacheFile(target)
++    if (cached) return { body: cached.stream, length: cached.size, cache: 'hit', etag, contentType }
++  }
++
++  let job = pending.get(target)
++  if (!job) {
++    const encodeSpec: ThumbnailEncodeSpec = {
++      sourcePath: options.sourcePath,
++      sourceStat: options.sourceStat,
++      width,
++      quality,
++      format,
++      sourceBuffer: options.sourceBuffer,
++    }
++    if (pending.size >= MAX_PENDING) {
++      const output = await runLimited(() => encodeThumbnail(encodeSpec))
++      return output
++        ? { body: output, length: output.length, cache: 'miss', etag, contentType }
++        : null
++    }
++    job = runLimited(() => encodeThumbnail(encodeSpec))
++      .then(async (output) => {
++        if (output && budgetBytes > 0) {
++          try {
++            await writeCacheFile(target, output)
++            const variantKey = `${directory}\0${options.chapterId}\0${options.page}\0${width}\0${quality}\0${format}`
++            const previous = lastVariantByKey.get(variantKey)
++            const currentName = path.basename(target)
++            if (previous && previous !== currentName) {
++              await fs.unlink(path.join(path.dirname(target), previous)).catch(() => {})
++            }
++            lastVariantByKey.delete(variantKey)
++            lastVariantByKey.set(variantKey, currentName)
++            scheduleCleanup(directory, budgetBytes)
++          } catch {
++            // 缓存盘只读或已满时仍然返回即时缩图，不将缓存故障暴露给客户端。
++          }
++        }
++        return output
++      })
++      .catch(() => null)
++      .finally(() => {
++        pending.delete(target)
++      })
++    pending.set(target, job)
++  }
++
++  const output = await job
++  return output
++    ? { body: output, length: output.length, cache: 'miss', etag, contentType }
++    : null
++}
++
+ /**
+  * 按 mtime（LRU）淘汰旧 PSE 缩图，并清理超过 15 分钟未完成的临时文件。
+  * 默认在写入缩图后延迟 15 秒执行，避免阻塞请求路径。
+@@ -294,7 +482,7 @@ export async function trimPseCache(
+         if (Date.now() - stat.mtimeMs > TMP_STALE_MS) await fs.unlink(file).catch(() => {})
+         continue
+       }
+-      if (!entry.name.endsWith('.jpg')) continue
++      if (!entry.name.endsWith('.jpg') && !entry.name.endsWith('.webp')) continue
+       files.push({ file, stat })
+       totalBytes += stat.size
+     }
+diff --git a/app/services/reader_content_service.ts b/app/services/reader_content_service.ts
+new file mode 100644
+index 0000000..a93bb54
+--- /dev/null
++++ b/app/services/reader_content_service.ts
+@@ -0,0 +1,557 @@
++import fs from 'node:fs/promises'
++import type { Stats } from 'node:fs'
++import path from 'node:path'
++import prisma from '#start/prisma'
++import { activeChapter } from './library_visibility.js'
++import { isWithinLibraryDirectory } from './library_path_service.js'
++import { listDirectoryChapterImages } from './chapter_image_service.js'
++import { path_compress, compare_archive_entry_paths } from '#utils/index'
++import { isDirectoryChapterType } from '#utils/archive_types'
++import { Readable } from 'node:stream'
++import {
++  getZipImageIndex,
++  openZipEntryStream,
++  readZipEntryBuffer,
++  UnsupportedZipMethodError,
++  ZipFormatError,
++  type ZipImageEntry,
++} from '#utils/zip_index'
++import { normalize_archive_type } from './chapter_archive_service.js'
++import {
++  listChapterImages,
++  resolveChapterImagePage,
++  resolveChapterSource,
++  resolveRealFile,
++  userCanAccessMedia,
++  type FileAccessUser,
++} from './media_file_access_service.js'
++
++export type ReaderChapterMeta = {
++  chapterId: number
++  mangaId: number
++  mediaId: number
++  chapterName: string
++  chapterPath: string
++  mangaName: string | null
++}
++
++export type ReaderPageSource =
++  | {
++      ok: true
++      kind: 'file'
++      file: string
++      stat: Stats
++      contentType?: string
++      pageCount: number
++      meta: ReaderChapterMeta
++    }
++  | {
++      ok: true
++      kind: 'zip'
++      zipPath: string
++      zipStat: Stats
++      entry: ZipImageEntry
++      pageCount: number
++      meta: ReaderChapterMeta
++    }
++  | {
++      ok: false
++      status: 403 | 404 | 415 | 422 | 503
++      message: string
++      retryAfterSeconds?: number
++    }
++
++export type ReaderManifest = {
++  chapterId: number
++  mangaId: number
++  mediaId: number
++  chapterName: string
++  mangaName: string | null
++  chapterType: string
++  pageCount: number
++  complete: boolean
++  status: 'compressed' | 'compressing' | 'uncompressed' | 'failed'
++  source: 'directory' | 'zip' | 'archive' | 'pdf'
++  pages: Array<{ page: number; url: string }>
++}
++
++export type ReaderManifestResult =
++  | { ok: true; data: ReaderManifest }
++  | {
++      ok: false
++      status: 403 | 404 | 415 | 422 | 503
++      message: string
++      retryAfterSeconds?: number
++    }
++
++type LoadedChapter = {
++  ok: true
++  chapter: any
++  realChapterPath: string
++  chapterStat: Stats
++  pathInfo: any
++  meta: ReaderChapterMeta
++}
++
++async function loadChapter(user: FileAccessUser, chapterId: number): Promise<LoadedChapter | { ok: false; status: 403 | 404; message: string }> {
++  if (!Number.isSafeInteger(chapterId) || chapterId <= 0) {
++    return { ok: false, status: 404, message: '章节不存在' }
++  }
++  const chapter: any = await prisma.chapter.findUnique({
++    where: { chapterId, ...activeChapter },
++    include: { manga: { select: { mangaName: true } } },
++  })
++  if (!chapter) return { ok: false, status: 404, message: '章节不存在' }
++  if (!userCanAccessMedia(user, chapter.mediaId)) {
++    return { ok: false, status: 403, message: '没有权限访问该章节' }
++  }
++  const source = await resolveChapterSource(chapter)
++  if (!source.ok) return source
++  return {
++    ok: true,
++    chapter,
++    realChapterPath: source.source.realChapterPath,
++    chapterStat: source.source.stat,
++    pathInfo: source.source.pathInfo,
++    meta: {
++      chapterId: Number(chapter.chapterId),
++      mangaId: Number(chapter.mangaId),
++      mediaId: Number(chapter.mediaId),
++      chapterName: chapter.chapterName || '',
++      chapterPath: chapter.chapterPath || '',
++      mangaName: chapter.manga?.mangaName ?? null,
++    },
++  }
++}
++
++function isZipChapter(chapter: any, realChapterPath: string, chapterStat: Stats) {
++  if (chapterStat.isDirectory()) return false
++  if (isDirectoryChapterType(chapter.chapterType) || chapter.chapterType === 'pdf') return false
++  const type = normalize_archive_type(chapter.chapterType)
++  if (type === 'zip') return true
++  if (type) return false
++  return /\.(zip|cbz|epub)$/i.test(realChapterPath)
++}
++
++function isRarOr7zChapter(chapter: any) {
++  const type = normalize_archive_type(chapter.chapterType)
++  return type === 'rar' || type === '7z'
++}
++
++/** 判断 ZIP 索引是否可用于直接流式读取（存在不支持的压缩方法/加密时回退原解压）。 */
++export function isZipEntryDirectlyReadable(entry: ZipImageEntry) {
++  if (entry.flags & 0x1) return false
++  return entry.method === 0 || entry.method === 8
++}
++
++export function canStreamZipIndex(entries: ZipImageEntry[]) {
++  return entries.every(isZipEntryDirectlyReadable)
++}
++
++/**
++ * 免解压枚举 ZIP/CBZ 图片页（供 chapter-images 使用）。
++ * 返回条目路径列表；损坏/加密/不支持压缩方法时返回 null，让调用方回退原解压流程。
++ */
++export async function listZipChapterImages(
++  realChapterPath: string,
++  chapterStat: Stats,
++  exclude = ''
++): Promise<string[] | null> {
++  try {
++    const index = await getZipImageIndex(realChapterPath, chapterStat, {
++      realPath: realChapterPath,
++      exclude,
++    })
++    if (!canStreamZipIndex(index.entries)) return null
++    return index.entries.map((entry) => entry.path)
++  } catch (error) {
++    if (error instanceof ZipFormatError) return null
++    if (error instanceof UnsupportedZipMethodError) return null
++    throw error
++  }
++}
++
++async function directoryExists(target: string) {
++  try {
++    return (await fs.stat(target)).isDirectory()
++  } catch {
++    return false
++  }
++}
++
++async function scanCompressDirectories(chapterId: number, exclude: string) {
++  const rawRoot = path_compress()
++  let realRoot: string | null = null
++  try {
++    realRoot = await fs.realpath(rawRoot)
++  } catch {
++    return [] as Array<{ file: string; rel: string; stat: Stats }>
++  }
++  let names: string[] = []
++  try {
++    names = await fs.readdir(rawRoot)
++  } catch {
++    return []
++  }
++  const finalName = `smanga_chapter_${chapterId}`
++  const tempPrefix = `.${finalName}.`
++  const candidates = names.filter(
++    (name) => name === finalName || (name.startsWith(tempPrefix) && name.endsWith('.tmp'))
++  )
++  // 最终目录优先，其次按名称倒序（较新的临时目录优先）。
++  candidates.sort((a, b) => {
++    if (a === finalName) return -1
++    if (b === finalName) return 1
++    return b.localeCompare(a)
++  })
++
++  const byRelative = new Map<string, { file: string; rel: string; stat: Stats }>()
++  for (const name of candidates) {
++    const rawDir = path.join(rawRoot, name)
++    let realDir: string
++    try {
++      realDir = await fs.realpath(rawDir)
++      if (!realRoot || !isWithinLibraryDirectory(realRoot, realDir)) continue
++      if (!(await directoryExists(realDir))) continue
++    } catch {
++      continue
++    }
++    let files: string[] = []
++    try {
++      files = await listDirectoryChapterImages(realDir, exclude)
++    } catch {
++      files = []
++    }
++    for (const file of files) {
++      const rel = path.relative(realDir, file).replace(/\\/g, '/')
++      if (!rel || rel.startsWith('..')) continue
++      if (byRelative.has(rel)) continue
++      let stat: Stats
++      try {
++        stat = await fs.stat(file)
++      } catch {
++        continue
++      }
++      if (!stat.isFile()) continue
++      byRelative.set(rel, { file, rel, stat })
++    }
++  }
++  return [...byRelative.values()].sort((a, b) => compare_archive_entry_paths(a.rel, b.rel))
++}
++
++/**
++ * 压缩包解压过程中已落盘的自然排序部分页（rar/7z 保持原流程，但解压中可先读已解出页）。
++ */
++export async function listPartialArchiveImages(
++  chapterId: number,
++  exclude = ''
++): Promise<Array<{ file: string; rel: string; stat: Stats }>> {
++  return scanCompressDirectories(chapterId, exclude)
++}
++
++export async function resolveReaderPageSource(
++  user: FileAccessUser,
++  chapterId: number,
++  page: number,
++  options: { allowZipExtract?: boolean; includeProgress?: boolean } = {}
++): Promise<ReaderPageSource> {
++  if (!Number.isSafeInteger(page) || page < 1) {
++    return { ok: false, status: 404, message: '图片页不存在' }
++  }
++  const loaded = await loadChapter(user, chapterId)
++  if (!loaded.ok) return loaded
++  const { chapter, realChapterPath, chapterStat, pathInfo, meta } = loaded
++  const exclude = pathInfo?.exclude || ''
++
++  if (chapter.chapterType === 'pdf') {
++    const fallback = await resolveChapterImagePage(user, chapterId, page, {
++      includeProgress: options.includeProgress,
++    })
++    return fallbackToFileSource(fallback)
++  }
++
++  const isDirectory = isDirectoryChapterType(chapter.chapterType) || chapterStat.isDirectory()
++
++  if (!isDirectory && isZipChapter(chapter, realChapterPath, chapterStat)) {
++    try {
++      const index = await getZipImageIndex(realChapterPath, chapterStat, {
++        realPath: realChapterPath,
++        exclude,
++      })
++      const entry = index.entries[page - 1]
++      if (!entry) return { ok: false, status: 404, message: '图片页不存在' }
++      if (!canStreamZipIndex(index.entries)) {
++        // 存在加密/不支持的压缩方法：回退原有解压流程。
++      } else {
++        return {
++          ok: true,
++          kind: 'zip',
++          zipPath: realChapterPath,
++          zipStat: chapterStat,
++          entry,
++          pageCount: index.entries.length,
++          meta,
++        }
++      }
++    } catch (error) {
++      if (!(error instanceof ZipFormatError) && !(error instanceof UnsupportedZipMethodError)) {
++        throw error
++      }
++      // 损坏/不支持的 ZIP：回退原有解压流程。
++    }
++    const fallback = await resolveChapterImagePage(user, chapterId, page, {
++      allowZipExtract: true,
++      includeProgress: options.includeProgress,
++    })
++    return fallbackToFileSource(fallback)
++  }
++
++  if (!isDirectory && isRarOr7zChapter(chapter)) {
++    const compress = await prisma.compress.findUnique({ where: { chapterId } })
++    const finalDirReady =
++      compress?.compressStatus === 'compressed' &&
++      compress.compressPath &&
++      (await directoryExists(compress.compressPath))
++    if (!finalDirReady) {
++      const partial = await scanCompressDirectories(chapterId, exclude)
++      const candidate = partial[page - 1]
++      if (candidate) {
++        return {
++          ok: true,
++          kind: 'file',
++          file: candidate.file,
++          stat: candidate.stat,
++          pageCount: partial.length,
++          meta,
++        }
++      }
++      if (compress?.compressStatus === 'compressing') {
++        return {
++          ok: false,
++          status: 503,
++          message: '章节正在解压，请稍后重试',
++          retryAfterSeconds: 2,
++        }
++      }
++      if (!compress) {
++        return { ok: false, status: 404, message: '章节尚未解压' }
++      }
++    }
++  }
++
++  const located = await resolveChapterImagePage(user, chapterId, page, {
++    allowZipExtract: options.allowZipExtract,
++    includeProgress: options.includeProgress,
++  })
++  return fallbackToFileSource(located)
++}
++
++async function fallbackToFileSource(
++  located: Awaited<ReturnType<typeof resolveChapterImagePage>>
++): Promise<ReaderPageSource> {
++  if (!located.ok) {
++    return {
++      ok: false,
++      status: located.status,
++      message: located.message,
++      retryAfterSeconds: located.retryAfterSeconds,
++    }
++  }
++  const target = await resolveRealFile(located.file)
++  if (!target) return { ok: false, status: 404, message: '图片文件不存在' }
++  return {
++    ok: true,
++    kind: 'file',
++    file: target.realPath,
++    stat: target.stat,
++    contentType: located.mimeType,
++    pageCount: located.pageCount,
++    meta: {
++      chapterId: located.chapterId,
++      mangaId: located.mangaId,
++      mediaId: located.mediaId,
++      chapterName: located.chapterName || '',
++      chapterPath: located.chapterPath || '',
++      mangaName: located.mangaName ?? null,
++    },
++  }
++}
++
++function manifestPageList(chapterId: number, pageCount: number) {
++  return Array.from({ length: pageCount }, (_, index) => ({
++    page: index + 1,
++    url: `/api/reader/chapter/${chapterId}/page/${index + 1}`,
++  }))
++}
++
++function archiveStateFallback(
++  chapter: any,
++  chapterId: number,
++  pageCount: number,
++  complete: boolean,
++  status: ReaderManifest['status']
++): ReaderManifest {
++  return {
++    chapterId,
++    mangaId: Number(chapter.mangaId),
++    mediaId: Number(chapter.mediaId),
++    chapterName: chapter.chapterName || '',
++    mangaName: chapter.manga?.mangaName ?? null,
++    chapterType: String(chapter.chapterType || ''),
++    pageCount,
++    complete,
++    status,
++    source: 'archive',
++    pages: manifestPageList(chapterId, pageCount),
++  }
++}
++
++export async function resolveReaderManifest(
++  user: FileAccessUser,
++  chapterId: number
++): Promise<ReaderManifestResult> {
++  const loaded = await loadChapter(user, chapterId)
++  if (!loaded.ok) return loaded
++  const { chapter, realChapterPath, chapterStat, pathInfo } = loaded
++  const exclude = pathInfo?.exclude || ''
++  const chapterType = String(chapter.chapterType || '').toLowerCase()
++  const base = {
++    chapterId: Number(chapter.chapterId),
++    mangaId: Number(chapter.mangaId),
++    mediaId: Number(chapter.mediaId),
++    chapterName: chapter.chapterName || '',
++    mangaName: chapter.manga?.mangaName ?? null,
++    chapterType,
++  }
++
++  if (chapterType === 'pdf') {
++    const parsedPicNum = Number(chapter.picNum)
++    const pageCount = Number.isSafeInteger(parsedPicNum) && parsedPicNum > 0 ? parsedPicNum : 1
++    return {
++      ok: true,
++      data: {
++        ...base,
++        pageCount,
++        complete: true,
++        status: 'compressed',
++        source: 'pdf',
++        pages: manifestPageList(chapterId, pageCount),
++      },
++    }
++  }
++
++  const isDirectory = isDirectoryChapterType(chapter.chapterType) || chapterStat.isDirectory()
++  if (isDirectory) {
++    let images: string[] = []
++    try {
++      images = await listChapterImages(realChapterPath, exclude)
++    } catch {
++      return { ok: false, status: 404, message: '章节目录无法读取' }
++    }
++    return {
++      ok: true,
++      data: {
++        ...base,
++        pageCount: images.length,
++        complete: true,
++        status: 'compressed',
++        source: 'directory',
++        pages: manifestPageList(chapterId, images.length),
++      },
++    }
++  }
++
++  if (isZipChapter(chapter, realChapterPath, chapterStat)) {
++    try {
++      const index = await getZipImageIndex(realChapterPath, chapterStat, {
++        realPath: realChapterPath,
++        exclude,
++      })
++      if (canStreamZipIndex(index.entries)) {
++        return {
++          ok: true,
++          data: {
++            ...base,
++            pageCount: index.entries.length,
++            complete: true,
++            status: 'compressed',
++            source: 'zip',
++            pages: manifestPageList(chapterId, index.entries.length),
++          },
++        }
++      }
++    } catch (error) {
++      if (!(error instanceof ZipFormatError) && !(error instanceof UnsupportedZipMethodError)) {
++        throw error
++      }
++    }
++    // 损坏/不支持方法：回退压缩记录状态（若已解压可直接使用目录）。
++    const compress = await prisma.compress.findUnique({ where: { chapterId } })
++    if (
++      compress?.compressStatus === 'compressed' &&
++      compress.compressPath &&
++      (await directoryExists(compress.compressPath))
++    ) {
++      const images = await listChapterImages(compress.compressPath, exclude).catch(() => [] as string[])
++      return {
++        ok: true,
++        data: archiveStateFallback(chapter, chapterId, images.length, true, 'compressed'),
++      }
++    }
++    const partial = await scanCompressDirectories(chapterId, exclude)
++    const status: ReaderManifest['status'] =
++      compress?.compressStatus === 'compressing' ? 'compressing' : compress ? 'failed' : 'uncompressed'
++    return {
++      ok: true,
++      data: archiveStateFallback(chapter, chapterId, partial.length, false, status),
++    }
++  }
++
++  const compress = await prisma.compress.findUnique({ where: { chapterId } })
++  if (
++    compress?.compressStatus === 'compressed' &&
++    compress.compressPath &&
++    (await directoryExists(compress.compressPath))
++  ) {
++    const images = await listChapterImages(compress.compressPath, exclude).catch(() => [] as string[])
++    return {
++      ok: true,
++      data: {
++        ...base,
++        pageCount: images.length,
++        complete: true,
++        status: 'compressed',
++        source: 'archive',
++        pages: manifestPageList(chapterId, images.length),
++      },
++    }
++  }
++
++  const partial = await scanCompressDirectories(chapterId, exclude)
++  let status: ReaderManifest['status'] = 'uncompressed'
++  if (compress?.compressStatus === 'compressing') status = 'compressing'
++  else if (compress) status = 'failed'
++  else if (partial.length > 0) status = 'compressing'
++  return {
++    ok: true,
++    data: archiveStateFallback(chapter, chapterId, partial.length, false, status),
++  }
++}
++
++export async function readReaderZipEntry(zipPath: string, entry: ZipImageEntry) {
++  return readZipEntryBuffer(zipPath, entry)
++}
++
++/** 以按需打开的方式流式读取 ZIP 条目（延迟到流被消费时才打开本地文件头与解压流）。 */
++export function openZipEntryReadable(zipPath: string, entry: ZipImageEntry): Readable {
++  return Readable.from(
++    (async function* () {
++      const upstream = await openZipEntryStream(zipPath, entry)
++      try {
++        for await (const chunk of upstream) yield chunk
++      } finally {
++        upstream.destroy()
++      }
++    })()
++  )
++}
+diff --git a/app/services/reader_session_service.ts b/app/services/reader_session_service.ts
+new file mode 100644
+index 0000000..a6d6efe
+--- /dev/null
++++ b/app/services/reader_session_service.ts
+@@ -0,0 +1,221 @@
++import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
++import { get_config } from '#utils/index'
++
++/**
++ * 阅读器同源 Cookie 会话：
++ * - 值为 `base64url(payload).base64url(HMAC-SHA256(payload))`；
++ * - payload 只包含 userId、tokenId、令牌摘要（sha256 前 32 位）与过期时间，不包含明文 token；
++ * - Cookie 仅 Path=/api/reader、HttpOnly、SameSite=Lax，HTTPS 请求追加 Secure。
++ */
++export const READER_SESSION_COOKIE = 'pc_reader_sess'
++export const READER_SESSION_PATH = '/api/reader'
++export const READER_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
++
++export type ReaderSessionPayload = {
++  uid: number
++  tid: number
++  th: string
++  exp: number
++}
++
++type SignedReaderSession = {
++  value: string
++  expiresAt: number
++  maxAgeSeconds: number
++  payload: ReaderSessionPayload
++}
++
++function sessionSecret(): Buffer {
++  let serverKey = ''
++  try {
++    serverKey = String((get_config() as any)?.serverKey || '')
++  } catch {
++    serverKey = ''
++  }
++  const base = serverKey || process.env.SMANGA_READER_SESSION_SECRET || 'pastel-comic-reader-session-v1'
++  return createHash('sha256').update(`pc-reader-session:${base}`).digest()
++}
++
++export function readerTokenDigest(token: string): string {
++  return createHash('sha256').update(String(token || '')).digest('hex').slice(0, 32)
++}
++
++function b64url(input: Buffer | string): string {
++  return Buffer.from(input).toString('base64url')
++}
++
++function sign(payloadPart: string): string {
++  return createHmac('sha256', sessionSecret()).update(payloadPart).digest('base64url')
++}
++
++export function signReaderSession(input: {
++  userId: number
++  tokenId: number
++  token: string
++  nowMs?: number
++  ttlMs?: number
++}): SignedReaderSession {
++  const nowMs = input.nowMs ?? Date.now()
++  const ttlMs = Math.max(1000, input.ttlMs ?? READER_SESSION_TTL_MS)
++  const payload: ReaderSessionPayload = {
++    uid: Number(input.userId),
++    tid: Number(input.tokenId),
++    th: readerTokenDigest(input.token),
++    exp: nowMs + ttlMs,
++  }
++  const payloadPart = b64url(JSON.stringify(payload))
++  return {
++    value: `${payloadPart}.${sign(payloadPart)}`,
++    expiresAt: payload.exp,
++    maxAgeSeconds: Math.floor(ttlMs / 1000),
++    payload,
++  }
++}
++
++export function verifyReaderSession(
++  value: string | null | undefined,
++  nowMs = Date.now()
++): ReaderSessionPayload | null {
++  if (!value) return null
++  const parts = String(value).split('.')
++  if (parts.length !== 2) return null
++  const [payloadPart, signature] = parts
++  if (!payloadPart || !signature) return null
++
++  const expected = Buffer.from(sign(payloadPart))
++  const received = Buffer.from(signature)
++  if (expected.length !== received.length) return null
++  if (!timingSafeEqual(expected, received)) return null
++
++  let parsed: any
++  try {
++    parsed = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8'))
++  } catch {
++    return null
++  }
++  const uid = Number(parsed?.uid)
++  const tid = Number(parsed?.tid)
++  const th = String(parsed?.th || '')
++  const exp = Number(parsed?.exp)
++  if (
++    !Number.isSafeInteger(uid) ||
++    uid <= 0 ||
++    !Number.isSafeInteger(tid) ||
++    tid <= 0 ||
++    !/^[a-f0-9]{32}$/.test(th) ||
++    !Number.isFinite(exp) ||
++    exp <= nowMs
++  ) {
++    return null
++  }
++  return { uid, tid, th, exp }
++}
++
++export function parseCookieHeader(header: string | null | undefined): Record<string, string> {
++  const result: Record<string, string> = {}
++  const raw = String(header || '')
++  if (!raw) return result
++  for (const part of raw.split(';')) {
++    const index = part.indexOf('=')
++    if (index <= 0) continue
++    const key = part.slice(0, index).trim()
++    if (!key) continue
++    let value = part.slice(index + 1).trim()
++    if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1)
++    try {
++      result[key] = decodeURIComponent(value)
++    } catch {
++      result[key] = value
++    }
++  }
++  return result
++}
++
++export function readReaderSessionCookie(request: any): string {
++  const header = request?.header?.('cookie') || ''
++  return parseCookieHeader(header)[READER_SESSION_COOKIE] || ''
++}
++
++export function isSecureReaderRequest(request: any): boolean {
++  const forwarded = String(request?.header?.('x-forwarded-proto') || '')
++    .split(',')[0]
++    .trim()
++    .toLowerCase()
++  if (forwarded === 'https') return true
++  try {
++    if (request?.protocol?.() === 'https') return true
++  } catch {
++    // ignore
++  }
++  try {
++    return Boolean(request?.secure?.())
++  } catch {
++    return false
++  }
++}
++
++export function readerSessionCookieOptions(
++  request: any,
++  maxAgeSeconds: number
++): {
++  httpOnly: true
++  sameSite: 'lax'
++  path: string
++  maxAge: number
++  secure: boolean
++} {
++  return {
++    httpOnly: true,
++    sameSite: 'lax',
++    path: READER_SESSION_PATH,
++    maxAge: Math.max(0, Math.floor(maxAgeSeconds)),
++    secure: isSecureReaderRequest(request),
++  }
++}
++
++export function serializeReaderSessionCookie(
++  request: any,
++  value: string,
++  maxAgeSeconds: number
++): string {
++  const options = readerSessionCookieOptions(request, maxAgeSeconds)
++  const parts = [
++    `${READER_SESSION_COOKIE}=${value}`,
++    `Path=${options.path}`,
++    `Max-Age=${options.maxAge}`,
++    'HttpOnly',
++    'SameSite=Lax',
++  ]
++  if (options.secure) parts.push('Secure')
++  return parts.join('; ')
++}
++
++export function serializeClearReaderSessionCookie(request: any): string {
++  const parts = [
++    `${READER_SESSION_COOKIE}=`,
++    `Path=${READER_SESSION_PATH}`,
++    'Max-Age=0',
++    'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
++    'HttpOnly',
++    'SameSite=Lax',
++  ]
++  if (isSecureReaderRequest(request)) parts.push('Secure')
++  return parts.join('; ')
++}
++
++export function applyReaderSessionCookie(
++  request: any,
++  response: any,
++  input: { userId: number; tokenId: number; token: string; nowMs?: number }
++) {
++  const session = signReaderSession(input)
++  response.header(
++    'Set-Cookie',
++    serializeReaderSessionCookie(request, session.value, session.maxAgeSeconds)
++  )
++  return session
++}
++
++export function clearReaderSessionCookie(request: any, response: any) {
++  response.header('Set-Cookie', serializeClearReaderSessionCookie(request))
++}
+diff --git a/app/utils/http_file_response.ts b/app/utils/http_file_response.ts
+new file mode 100644
+index 0000000..2360654
+--- /dev/null
++++ b/app/utils/http_file_response.ts
+@@ -0,0 +1,213 @@
++import { createReadStream } from 'node:fs'
++import type { Readable } from 'node:stream'
++import { Readable as ReadableStream } from 'node:stream'
++import { make_file_validators, select_http_range } from '#utils/http_range'
++import { is_not_modified } from '#utils/http_etag'
++import { slice_stream_byte_range } from '#utils/streaming_zip'
++
++export type FileResponseStat = { size: number; mtimeMs: number }
++
++export type FileResponseOptions = {
++  contentType: string
++  identity: string
++  headers?: Record<string, string>
++  /** 调用方已有确定性 ETag（如缩图缓存指纹）时可直接覆盖。 */
++  etag?: string
++}
++
++export function is_head_request(request: any): boolean {
++  return String(request?.method?.() || '').toUpperCase() === 'HEAD'
++}
++
++/**
++ * 发送无响应体但保留已设置头（如 Content-Length）的响应。
++ * Adonis 的 response.send('') 会在 writeBody 中移除 Content-Length，因此这里用空流结束。
++ */
++export function send_empty_response(response: any) {
++  response.stream(ReadableStream.from([]))
++  return response
++}
++
++function prepare_headers(
++  response: any,
++  stat: FileResponseStat,
++  options: FileResponseOptions
++) {
++  const computed = make_file_validators(stat, options.identity)
++  const validators = options.etag ? { ...computed, etag: options.etag } : computed
++  response.header('Content-Type', options.contentType)
++  for (const [name, value] of Object.entries(options.headers || {})) {
++    response.header(name, value)
++  }
++  response.header('Accept-Ranges', 'bytes')
++  response.header('ETag', validators.etag)
++  response.header('Last-Modified', validators.lastModified)
++  return validators
++}
++
++function is_304(request: any, response: any, validators: { etag: string; lastModifiedMs: number }) {
++  if (
++    !is_not_modified({
++      ifNoneMatch: request.header('if-none-match'),
++      ifModifiedSince: request.header('if-modified-since'),
++      etag: validators.etag,
++      lastModifiedMs: validators.lastModifiedMs,
++    })
++  ) {
++    return null
++  }
++  response.status(304)
++  return response.send('')
++}
++
++/**
++ * 统一发送磁盘文件：Content-Length、Accept-Ranges、ETag/Last-Modified、
++ * 单段 Range（206/416/If-Range）以及 HEAD 探测（无响应体）。
++ */
++export function send_file_with_range(
++  request: any,
++  response: any,
++  filePath: string,
++  stat: FileResponseStat,
++  options: FileResponseOptions
++) {
++  const validators = prepare_headers(response, stat, options)
++
++  const notModified = is_304(request, response, validators)
++  if (notModified) return notModified
++
++  if (is_head_request(request)) {
++    response.status(200)
++    response.header('Content-Length', String(stat.size))
++    return send_empty_response(response)
++  }
++
++  const selected = select_http_range({
++    range: request.header('range'),
++    ifRange: request.header('if-range'),
++    size: stat.size,
++    etag: validators.etag,
++    lastModifiedMs: validators.lastModifiedMs,
++  })
++
++  if (selected.kind === 'unsatisfiable') {
++    response.status(416)
++    response.header('Content-Range', `bytes */${stat.size}`)
++    response.header('Content-Length', '0')
++    return send_empty_response(response)
++  }
++
++  if (selected.kind === 'fulfilled') {
++    response.status(206)
++    response.header('Content-Range', selected.contentRange)
++    response.header('Content-Length', String(selected.length))
++    response.stream(createReadStream(filePath, { start: selected.start, end: selected.end }))
++    return response
++  }
++
++  response.status(200)
++  response.header('Content-Length', String(stat.size))
++  response.stream(createReadStream(filePath))
++  return response
++}
++
++/**
++ * 统一发送流式内容（例如 ZIP 条目解压流）：与磁盘文件共享 ETag/Last-Modified/304、
++ * HEAD、Range/206/416 语义。Range 通过跳过流前缀实现，压缩条目也返回正确字节区间。
++ */
++export function send_stream_with_range(
++  request: any,
++  response: any,
++  openStream: () => Readable,
++  size: number,
++  stat: FileResponseStat,
++  options: FileResponseOptions
++) {
++  const safeSize = Math.max(0, Math.floor(Number(size) || 0))
++  const effectiveStat = { size: safeSize, mtimeMs: stat.mtimeMs }
++  const validators = prepare_headers(response, effectiveStat, options)
++
++  const notModified = is_304(request, response, validators)
++  if (notModified) return notModified
++
++  if (is_head_request(request)) {
++    response.status(200)
++    response.header('Content-Length', String(safeSize))
++    return send_empty_response(response)
++  }
++
++  const selected = select_http_range({
++    range: request.header('range'),
++    ifRange: request.header('if-range'),
++    size: safeSize,
++    etag: validators.etag,
++    lastModifiedMs: validators.lastModifiedMs,
++  })
++
++  if (selected.kind === 'unsatisfiable') {
++    response.status(416)
++    response.header('Content-Range', `bytes */${safeSize}`)
++    response.header('Content-Length', '0')
++    return send_empty_response(response)
++  }
++
++  if (selected.kind === 'fulfilled') {
++    response.status(206)
++    response.header('Content-Range', selected.contentRange)
++    response.header('Content-Length', String(selected.length))
++    response.stream(slice_stream_byte_range(openStream(), selected.start, selected.end))
++    return response
++  }
++
++  response.status(200)
++  response.header('Content-Length', String(safeSize))
++  response.stream(openStream())
++  return response
++}
++
++/** 统一发送内存 Buffer：同样复用 ETag/304、HEAD 与 Range/206/416。 */
++export function send_buffer_with_range(
++  request: any,
++  response: any,
++  body: Buffer,
++  stat: FileResponseStat,
++  options: FileResponseOptions
++) {
++  const effectiveStat = { size: body.length, mtimeMs: stat.mtimeMs }
++  const validators = prepare_headers(response, effectiveStat, options)
++
++  const notModified = is_304(request, response, validators)
++  if (notModified) return notModified
++
++  if (is_head_request(request)) {
++    response.status(200)
++    response.header('Content-Length', String(body.length))
++    return send_empty_response(response)
++  }
++
++  const selected = select_http_range({
++    range: request.header('range'),
++    ifRange: request.header('if-range'),
++    size: body.length,
++    etag: validators.etag,
++    lastModifiedMs: validators.lastModifiedMs,
++  })
++
++  if (selected.kind === 'unsatisfiable') {
++    response.status(416)
++    response.header('Content-Range', `bytes */${body.length}`)
++    response.header('Content-Length', '0')
++    return send_empty_response(response)
++  }
++
++  if (selected.kind === 'fulfilled') {
++    response.status(206)
++    response.header('Content-Range', selected.contentRange)
++    response.header('Content-Length', String(selected.length))
++    return response.send(body.subarray(selected.start, selected.end + 1))
++  }
++
++  response.status(200)
++  response.header('Content-Length', String(body.length))
++  return response.send(body)
++}
+diff --git a/app/utils/reader_variant.ts b/app/utils/reader_variant.ts
+new file mode 100644
+index 0000000..98ab1b1
+--- /dev/null
++++ b/app/utils/reader_variant.ts
+@@ -0,0 +1,45 @@
++export type ReaderImageFormat = 'webp' | 'jpeg' | 'original'
++
++export type ReaderImageVariant = {
++  format: ReaderImageFormat
++  width: number
++  quality: number
++}
++
++const DEFAULT_QUALITY = 80
++
++function parsePositiveInt(raw: unknown) {
++  if (raw === undefined || raw === null || raw === '') return 0
++  const value = Number(raw)
++  if (!Number.isFinite(value)) return 0
++  const floored = Math.floor(value)
++  return floored > 0 ? floored : 0
++}
++
++/**
++ * 解析阅读器页面参数：
++ * - format: webp | jpeg | original；未传 format 时仅按是否有 width/quality 推断（默认 webp）。
++ * - width: 0 表示不缩放；合法范围外做安全钳制。
++ * - quality: 40..95，默认 80。
++ */
++export function parseReaderImageVariant(query: Record<string, any>): ReaderImageVariant {
++  const rawFormat = String(query?.format ?? '').trim().toLowerCase()
++  const widthRaw = parsePositiveInt(query?.width)
++  const width = widthRaw > 0 ? Math.min(8192, Math.max(16, widthRaw)) : 0
++  const qualityRaw = parsePositiveInt(query?.quality)
++  const quality = qualityRaw > 0 ? Math.min(95, Math.max(40, qualityRaw)) : DEFAULT_QUALITY
++  const hasTransformHint = width > 0 || qualityRaw > 0
++
++  let format: ReaderImageFormat
++  if (rawFormat === 'original') format = 'original'
++  else if (rawFormat === 'webp') format = 'webp'
++  else if (rawFormat === 'jpeg' || rawFormat === 'jpg') format = 'jpeg'
++  else format = hasTransformHint || rawFormat ? 'webp' : 'original'
++
++  return { format, width, quality }
++}
++
++/** 带资源版本参数 `v` 时允许私有缓存一天，否则一小时。 */
++export function readerCacheControl(hasVersion: boolean) {
++  return hasVersion ? 'private, max-age=86400' : 'private, max-age=3600'
++}
+diff --git a/app/utils/zip_index.ts b/app/utils/zip_index.ts
+new file mode 100644
+index 0000000..888338b
+--- /dev/null
++++ b/app/utils/zip_index.ts
+@@ -0,0 +1,424 @@
++import { createReadStream } from 'node:fs'
++import fs from 'node:fs/promises'
++import type { Stats } from 'node:fs'
++import path from 'node:path'
++import { Readable } from 'node:stream'
++import { createInflateRaw } from 'node:zlib'
++import { compare_archive_entry_paths } from '#utils/index'
++import { isChapterContentImagePath } from '#services/chapter_image_service'
++
++/**
++ * 轻量 ZIP/CBZ 中央目录解析器。
++ *
++ * 阅读器页面流式直出只需要知道“第 N 页对应归档里的哪个条目，以及该条目在文件中的
++ * 压缩数据偏移”，因此这里只读取 EOCD / ZIP64 EOCD 与中央目录，不读取任何图片数据。
++ * 条目数据在请求具体页面时才按需分段读取并流式解压，从而做到 ZIP/CBZ 免等待解压。
++ */
++
++const EOCD_SIGNATURE = 0x06054b50
++const ZIP64_EOCD_SIGNATURE = 0x06064b50
++const ZIP64_LOCATOR_SIGNATURE = 0x07064b50
++const CENTRAL_ENTRY_SIGNATURE = 0x02014b50
++const LOCAL_HEADER_SIGNATURE = 0x04034b50
++const MAX_EOCD_SEARCH = 22 + 0xffff
++const MAX_CENTRAL_DIRECTORY_BYTES = 128 * 1024 * 1024
++const ZIP_INDEX_CACHE_MAX = 64
++const MAX_ENTRY_BUFFER_BYTES = 128 * 1024 * 1024
++
++export class ZipFormatError extends Error {
++  constructor(message: string) {
++    super(message)
++    this.name = 'ZipFormatError'
++  }
++}
++
++export class UnsupportedZipMethodError extends Error {
++  readonly method: number
++
++  constructor(method: number, reason = 'unsupported compression method') {
++    super(`${reason} (${method})`)
++    this.name = 'UnsupportedZipMethodError'
++    this.method = method
++  }
++}
++
++export type ZipImageEntry = {
++  path: string
++  method: number
++  flags: number
++  crc32: number
++  compressedSize: number
++  uncompressedSize: number
++  localHeaderOffset: number
++}
++
++export type ZipImageIndex = {
++  filePath: string
++  size: number
++  mtimeMs: number
++  ino: number
++  entries: ZipImageEntry[]
++}
++
++type CachedZipIndex = {
++  key: string
++  index: ZipImageIndex
++}
++
++const indexCache = new Map<string, CachedZipIndex>()
++const pendingIndexes = new Map<string, Promise<ZipImageIndex>>()
++
++function cacheKeyFor(realPath: string, stat: { mtimeMs: number; size: number; ino?: number }) {
++  return `${realPath}\0${stat.mtimeMs}\0${stat.size}\0${stat.ino ?? 0}`
++}
++
++export function clearZipIndexCache() {
++  indexCache.clear()
++  pendingIndexes.clear()
++}
++
++function rememberIndex(realPath: string, key: string, index: ZipImageIndex) {
++  indexCache.delete(realPath)
++  indexCache.set(realPath, { key, index })
++  while (indexCache.size > ZIP_INDEX_CACHE_MAX) {
++    const oldest = indexCache.keys().next().value
++    if (oldest === undefined) break
++    indexCache.delete(oldest)
++  }
++}
++
++function decodeName(buffer: Buffer, flags: number): string {
++  if (flags & 0x800) return buffer.toString('utf8')
++  // 未设置 UTF-8 标志位时优先尝试严格 UTF-8，失败再尝试 GBK（中文漫画常见），最后 latin1。
++  try {
++    return new TextDecoder('utf-8', { fatal: true }).decode(buffer)
++  } catch {
++    // fall through
++  }
++  try {
++    const gbk = new TextDecoder('gbk' as any)
++    return gbk.decode(buffer)
++  } catch {
++    return buffer.toString('latin1')
++  }
++}
++
++async function readExact(handle: fs.FileHandle, length: number, position: number): Promise<Buffer> {
++  const buffer = Buffer.alloc(length)
++  let offset = 0
++  while (offset < length) {
++    const { bytesRead } = await handle.read(buffer, offset, length - offset, position + offset)
++    if (bytesRead <= 0) throw new ZipFormatError('unexpected end of ZIP archive')
++    offset += bytesRead
++  }
++  return buffer
++}
++
++function parseEndOfCentralDirectory(tail: Buffer, tailStart: number): {
++  entriesTotal: number
++  cdSize: number
++  cdOffset: number
++  eocdStart: number
++} {
++  let found = -1
++  for (let i = tail.length - 22; i >= 0; i--) {
++    if (tail.readUInt32LE(i) !== EOCD_SIGNATURE) continue
++    const commentLength = tail.readUInt16LE(i + 20)
++    if (i + 22 + commentLength === tail.length) {
++      found = i
++      break
++    }
++    if (found === -1) found = i
++  }
++  if (found === -1) throw new ZipFormatError('end of central directory not found')
++
++  const diskNo = tail.readUInt16LE(found + 4)
++  const cdDisk = tail.readUInt16LE(found + 6)
++  let entriesTotal = tail.readUInt16LE(found + 10)
++  let cdSize = tail.readUInt32LE(found + 12)
++  let cdOffset = tail.readUInt32LE(found + 16)
++  if (diskNo !== 0 || cdDisk !== 0) {
++    throw new ZipFormatError('multi-disk ZIP archives are not supported')
++  }
++
++  const eocdAbsolute = tailStart + found
++  return { entriesTotal, cdSize, cdOffset, eocdStart: eocdAbsolute }
++}
++
++async function resolveZip64Directory(
++  handle: fs.FileHandle,
++  fileSize: number,
++  eocd: { entriesTotal: number; cdSize: number; cdOffset: number; eocdStart: number }
++) {
++  const locatorOffset = eocd.eocdStart - 20
++  if (locatorOffset < 0) return eocd
++  const locator = await readExact(handle, 20, locatorOffset)
++  if (locator.readUInt32LE(0) !== ZIP64_LOCATOR_SIGNATURE) return eocd
++
++  const locatorDisk = locator.readUInt32LE(4)
++  const locatorTotalDisks = locator.readUInt32LE(16)
++  if (locatorDisk !== 0 || (locatorTotalDisks && locatorTotalDisks !== 1)) {
++    throw new ZipFormatError('multi-disk ZIP archives are not supported')
++  }
++  const zip64EocdOffset = Number(locator.readBigUInt64LE(8))
++  if (!Number.isSafeInteger(zip64EocdOffset) || zip64EocdOffset < 0 || zip64EocdOffset + 56 > fileSize) {
++    throw new ZipFormatError('invalid ZIP64 end of central directory offset')
++  }
++  const record = await readExact(handle, 56, zip64EocdOffset)
++  if (record.readUInt32LE(0) !== ZIP64_EOCD_SIGNATURE) {
++    throw new ZipFormatError('invalid ZIP64 end of central directory')
++  }
++  const diskNo = record.readUInt32LE(16)
++  const cdDisk = record.readUInt32LE(20)
++  if (diskNo !== 0 || cdDisk !== 0) {
++    throw new ZipFormatError('multi-disk ZIP archives are not supported')
++  }
++  const entriesTotal = Number(record.readBigUInt64LE(32))
++  const cdSize = Number(record.readBigUInt64LE(40))
++  const cdOffset = Number(record.readBigUInt64LE(48))
++  if (
++    !Number.isSafeInteger(entriesTotal) ||
++    !Number.isSafeInteger(cdSize) ||
++    !Number.isSafeInteger(cdOffset)
++  ) {
++    throw new ZipFormatError('ZIP64 directory exceeds supported size')
++  }
++  return { entriesTotal, cdSize, cdOffset, eocdStart: eocd.eocdStart }
++}
++
++function parseZip64Extra(extra: Buffer, entry: ZipImageEntry): void {
++  let offset = 0
++  while (offset + 4 <= extra.length) {
++    const headerId = extra.readUInt16LE(offset)
++    const size = extra.readUInt16LE(offset + 2)
++    const bodyStart = offset + 4
++    const bodyEnd = bodyStart + size
++    if (bodyEnd > extra.length) break
++    if (headerId === 0x0001) {
++      let cursor = bodyStart
++      if (entry.uncompressedSize === 0xffffffff && cursor + 8 <= bodyEnd) {
++        entry.uncompressedSize = Number(extra.readBigUInt64LE(cursor))
++        cursor += 8
++      }
++      if (entry.compressedSize === 0xffffffff && cursor + 8 <= bodyEnd) {
++        entry.compressedSize = Number(extra.readBigUInt64LE(cursor))
++        cursor += 8
++      }
++      if (entry.localHeaderOffset === 0xffffffff && cursor + 8 <= bodyEnd) {
++        entry.localHeaderOffset = Number(extra.readBigUInt64LE(cursor))
++        cursor += 8
++      }
++      return
++    }
++    offset = bodyEnd
++  }
++}
++
++function decompressionMethodSupported(method: number) {
++  return method === 0 || method === 8
++}
++
++async function readZipIndexFromDisk(
++  realPath: string,
++  stat: { size: number; mtimeMs: number; ino: number },
++  options: { exclude?: string; filterImages?: boolean }
++): Promise<ZipImageIndex> {
++  const handle = await fs.open(realPath, 'r')
++  try {
++    if (stat.size < 22) throw new ZipFormatError('file is too small to be a ZIP archive')
++    const tailLength = Math.min(stat.size, MAX_EOCD_SEARCH)
++    const tailStart = stat.size - tailLength
++    const tail = await readExact(handle, tailLength, tailStart)
++    let directory = parseEndOfCentralDirectory(tail, tailStart)
++    directory = await resolveZip64Directory(handle, stat.size, directory)
++    if (directory.cdSize > MAX_CENTRAL_DIRECTORY_BYTES) {
++      throw new ZipFormatError('ZIP central directory is too large')
++    }
++    if (directory.cdSize < 0 || directory.cdOffset < 0) {
++      throw new ZipFormatError('invalid ZIP central directory location')
++    }
++    const cdBuffer = await readExact(handle, directory.cdSize, directory.cdOffset)
++
++    let excludeRegex: RegExp | null = null
++    if (options.exclude) {
++      try {
++        excludeRegex = new RegExp(options.exclude)
++      } catch {
++        excludeRegex = null
++      }
++    }
++
++    const entries: ZipImageEntry[] = []
++    let cursor = 0
++    const limit = Math.min(directory.entriesTotal, 1_000_000)
++    for (let i = 0; i < limit; i++) {
++      if (cursor + 46 > cdBuffer.length) break
++      if (cdBuffer.readUInt32LE(cursor) !== CENTRAL_ENTRY_SIGNATURE) {
++        throw new ZipFormatError('invalid central directory entry signature')
++      }
++      const flags = cdBuffer.readUInt16LE(cursor + 8)
++      const method = cdBuffer.readUInt16LE(cursor + 10)
++      const crc32 = cdBuffer.readUInt32LE(cursor + 16)
++      const compressedSize = cdBuffer.readUInt32LE(cursor + 20)
++      const uncompressedSize = cdBuffer.readUInt32LE(cursor + 24)
++      const nameLength = cdBuffer.readUInt16LE(cursor + 28)
++      const extraLength = cdBuffer.readUInt16LE(cursor + 30)
++      const commentLength = cdBuffer.readUInt16LE(cursor + 32)
++      const localHeaderOffset = cdBuffer.readUInt32LE(cursor + 42)
++      const nameStart = cursor + 46
++      const nameEnd = nameStart + nameLength
++      const extraEnd = nameEnd + extraLength
++      const entryEnd = extraEnd + commentLength
++      if (entryEnd > cdBuffer.length) throw new ZipFormatError('truncated central directory entry')
++
++      const rawName = cdBuffer.subarray(nameStart, nameEnd)
++      const entry: ZipImageEntry = {
++        path: decodeName(rawName, flags),
++        method,
++        flags,
++        crc32,
++        compressedSize,
++        uncompressedSize,
++        localHeaderOffset,
++      }
++      if (
++        compressedSize === 0xffffffff ||
++        uncompressedSize === 0xffffffff ||
++        localHeaderOffset === 0xffffffff
++      ) {
++        parseZip64Extra(cdBuffer.subarray(nameEnd, extraEnd), entry)
++      }
++      cursor = entryEnd
++
++      const normalized = entry.path.replace(/\\/g, '/').replace(/^\/+/, '')
++      if (!normalized || normalized.endsWith('/')) continue
++      const isImage = options.filterImages === false || isChapterContentImagePath(normalized)
++      if (!isImage) continue
++      if (excludeRegex?.test(normalized) || excludeRegex?.test(entry.path)) continue
++      entry.path = normalized
++      entries.push(entry)
++    }
++
++    entries.sort((a, b) => compare_archive_entry_paths(a.path, b.path))
++    return {
++      filePath: realPath,
++      size: stat.size,
++      mtimeMs: stat.mtimeMs,
++      ino: stat.ino,
++      entries,
++    }
++  } catch (error) {
++    if (error instanceof ZipFormatError || error instanceof UnsupportedZipMethodError) throw error
++    throw new ZipFormatError(error instanceof Error ? error.message : String(error))
++  } finally {
++    await handle.close()
++  }
++}
++
++export async function getZipImageIndex(
++  filePath: string,
++  stat: Stats,
++  options: { exclude?: string; filterImages?: boolean; realPath?: string } = {}
++): Promise<ZipImageIndex> {
++  const resolvedPath = options.realPath || path.resolve(filePath)
++  const key = cacheKeyFor(resolvedPath, stat) + `\0${options.exclude || ''}\0${options.filterImages === false ? 0 : 1}`
++  const cached = indexCache.get(resolvedPath)
++  if (cached && cached.key === key) {
++    indexCache.delete(resolvedPath)
++    indexCache.set(resolvedPath, cached)
++    return cached.index
++  }
++
++  const pendingKey = key
++  let pending = pendingIndexes.get(pendingKey)
++  if (!pending) {
++    pending = readZipIndexFromDisk(
++      resolvedPath,
++      { size: stat.size, mtimeMs: stat.mtimeMs, ino: stat.ino },
++      options
++    )
++      .then((index) => {
++        rememberIndex(resolvedPath, key, index)
++        return index
++      })
++      .finally(() => {
++        pendingIndexes.delete(pendingKey)
++      })
++    pendingIndexes.set(pendingKey, pending)
++  }
++  return pending
++}
++
++/** 根据中央目录条目定位压缩数据在 ZIP 文件中的起始偏移。 */
++export async function resolveZipEntryDataRange(
++  zipPath: string,
++  entry: ZipImageEntry
++): Promise<{ dataStart: number; dataEnd: number }> {
++  const handle = await fs.open(zipPath, 'r')
++  try {
++    const header = await readExact(handle, 30, entry.localHeaderOffset)
++    if (header.readUInt32LE(0) !== LOCAL_HEADER_SIGNATURE) {
++      throw new ZipFormatError('invalid local file header signature')
++    }
++    const nameLength = header.readUInt16LE(26)
++    const extraLength = header.readUInt16LE(28)
++    const dataStart = entry.localHeaderOffset + 30 + nameLength + extraLength
++    const dataEnd = dataStart + entry.compressedSize - 1
++    return { dataStart, dataEnd }
++  } finally {
++    await handle.close()
++  }
++}
++
++/**
++ * 打开某个 ZIP 条目的解压流。仅支持 STORE(0) 与 DEFLATE(8)，加密条目会抛出
++ * UnsupportedZipMethodError，由调用方回退到原有解压流程。
++ */
++export async function openZipEntryStream(
++  zipPath: string,
++  entry: ZipImageEntry
++): Promise<Readable> {
++  if (entry.flags & 0x1) {
++    throw new UnsupportedZipMethodError(entry.method, 'encrypted ZIP entry')
++  }
++  if (!decompressionMethodSupported(entry.method)) {
++    throw new UnsupportedZipMethodError(entry.method)
++  }
++  if (entry.compressedSize === 0) {
++    return Readable.from([])
++  }
++  const { dataStart, dataEnd } = await resolveZipEntryDataRange(zipPath, entry)
++  const compressed = createReadStream(zipPath, { start: dataStart, end: dataEnd })
++  if (entry.method === 0) return compressed
++  const inflate = createInflateRaw()
++  compressed.on('error', (error) => inflate.destroy(error))
++  return compressed.pipe(inflate)
++}
++
++export async function readZipEntryBuffer(
++  zipPath: string,
++  entry: ZipImageEntry,
++  maxBytes = MAX_ENTRY_BUFFER_BYTES
++): Promise<Buffer> {
++  if (entry.uncompressedSize > maxBytes) {
++    throw new ZipFormatError('ZIP entry exceeds maximum buffer size')
++  }
++  const chunks: Buffer[] = []
++  let total = 0
++  const stream = await openZipEntryStream(zipPath, entry)
++  try {
++    for await (const raw of stream) {
++      const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw)
++      total += chunk.length
++      if (total > maxBytes) throw new ZipFormatError('ZIP entry exceeds maximum buffer size')
++      chunks.push(chunk)
++    }
++  } finally {
++    stream.destroy()
++  }
++  return Buffer.concat(chunks)
++}
++
++export function zipEntryVersionKey(entry: ZipImageEntry) {
++  return `${entry.path}:${entry.crc32.toString(16)}:${entry.uncompressedSize}:${entry.compressedSize}`
++}
+diff --git a/docs/openapi/openapi.yaml b/docs/openapi/openapi.yaml
+index 1d0f375..2f6c499 100644
+--- a/docs/openapi/openapi.yaml
++++ b/docs/openapi/openapi.yaml
+@@ -53,6 +53,7 @@ tags:
+   - { name: P2P 传输 }
+   - { name: P2P 文件服务 }
+   - { name: P2P 诊断 }
++  - { name: 阅读器 }
+ 
+ paths:
+   /api/login:
+@@ -5253,6 +5254,28 @@ paths:
+         "401": { $ref: "#/components/responses/Unauthorized" }
+         "422": { $ref: "#/components/responses/ValidationFailed" }
+ 
++  /api/chart-heat:
++    get:
++      operationId: getChartHeat
++      tags: [ 统计 ]
++      summary: 获取漫画阅读热度排行
++      parameters:
++        - { name: slice, in: query, schema: { type: number, exclusiveMinimum: 0 } }
++      responses:
++        "200":
++          description: 请求成功。
++          content:
++            application/json:
++              schema:
++                type: object
++                properties:
++                  code: { type: integer }
++                  data: { type: array, items: {} }
++                  message: { type: string }
++                required: [ code, data, message ]
++        "401": { $ref: "#/components/responses/Unauthorized" }
++        "422": { $ref: "#/components/responses/ValidationFailed" }
++
+   /api/chart-frequency:
+     get:
+       operationId: getChartFrequency
+@@ -9859,6 +9882,108 @@ paths:
+         '403': { $ref: '#/components/responses/Forbidden' }
+         '404': { $ref: '#/components/responses/ResourceNotFound' }
+ 
++  /api/reader/session:
++    post:
++      operationId: createReaderSession
++      tags: [阅读器]
++      summary: 签发或续期阅读器同源 HttpOnly Cookie
++      description: 成功时设置 `pc_reader_sess`（Path=/api/reader、HttpOnly、SameSite=Lax，HTTPS 追加 Secure）。
++      responses:
++        '200':
++          description: 会话 Cookie 过期时间。
++          content:
++            application/json:
++              schema:
++                type: object
++                properties:
++                  code: { const: 200 }
++                  message: { type: string }
++                  data:
++                    type: object
++                    properties:
++                      expiresAt: { type: integer }
++                      ttlSeconds: { type: integer }
++        '401': { $ref: '#/components/schemas/ApiError' }
++    delete:
++      operationId: deleteReaderSession
++      tags: [阅读器]
++      summary: 清除阅读器同源 Cookie
++      responses:
++        '200':
++          description: 已清除。
++          content:
++            application/json:
++              schema:
++                type: object
++                properties:
++                  code: { const: 200 }
++                  message: { type: string }
++
++  /api/reader/chapter/{chapterId}/manifest:
++    get:
++      operationId: getReaderManifest
++      tags: [阅读器]
++      summary: 获取章节页码范围与流式直出状态
++      parameters:
++        - name: chapterId
++          in: path
++          required: true
++          schema: { type: integer, minimum: 1 }
++      responses:
++        '200':
++          description: 章节清单（ZIP/CBZ 直接解析中央目录，无需等待解压）。
++          content:
++            application/json:
++              schema:
++                type: object
++                properties:
++                  code: { const: 200 }
++                  message: { type: string }
++                  data: { type: object }
++        '401': { $ref: '#/components/schemas/ApiError' }
++        '403': { $ref: '#/components/schemas/ApiError' }
++        '404': { $ref: '#/components/schemas/ApiError' }
++
++  /api/reader/chapter/{chapterId}/page/{page}:
++    get:
++      operationId: getReaderPage
++      tags: [阅读器]
++      summary: 流式读取章节图片页（支持 WebP/JPEG 缩图、ETag/304 与 Range）
++      parameters:
++        - name: chapterId
++          in: path
++          required: true
++          schema: { type: integer, minimum: 1 }
++        - name: page
++          in: path
++          required: true
++          schema: { type: integer, minimum: 1 }
++        - name: width
++          in: query
++          schema: { type: integer }
++        - name: quality
++          in: query
++          schema: { type: integer, minimum: 40, maximum: 95 }
++        - name: format
++          in: query
++          schema: { type: string, enum: [webp, jpeg, original] }
++        - name: v
++          in: query
++          schema: { type: string }
++      responses:
++        '200':
++          description: 图片字节流。
++          content:
++            image/*:
++              schema: { type: string, format: binary }
++        '206':
++          description: 分段响应。
++        '304':
++          description: 命中 ETag/Last-Modified。
++        '401': { $ref: '#/components/schemas/ApiError' }
++        '403': { $ref: '#/components/schemas/ApiError' }
++        '404': { $ref: '#/components/schemas/ApiError' }
++
+ components:
+   securitySchemes:
+     UserToken:
+diff --git a/start/routes.ts b/start/routes.ts
+index 7ccdf95..5e279ff 100644
+--- a/start/routes.ts
++++ b/start/routes.ts
+@@ -54,6 +54,7 @@ const TagsController = () => import('#controllers/tags_controller')
+ const MangaController = () => import('#controllers/manga_controller')
+ const chaptersController = () => import('#controllers/chapters_controller')
+ const ImagesController = () => import('#controllers/images_controller')
++const ReaderController = () => import('#controllers/reader_controller')
+ const CoverAdminController = () => import('#controllers/cover_admin_controller')
+ const MangaTagController = () => import('#controllers/manga_tags_controller')
+ const ChartsController = () => import('#controllers/charts_controller')
+@@ -103,6 +104,12 @@ router.get('/test/zip2', [TestsController, 'zip2'])
+ 
+ router.any('/image', [ImagesController, 'index'])
+ router.post('/image/upload', [ImagesController, 'upload'])
++
++// 阅读器流式接口：同源 HttpOnly Cookie 鉴权（也兼容 token 头）
++router.post('/reader/session', [ReaderController, 'session'])
++router.delete('/reader/session', [ReaderController, 'destroy_session'])
++router.get('/reader/chapter/:chapterId/manifest', [ReaderController, 'manifest'])
++router.get('/reader/chapter/:chapterId/page/:page', [ReaderController, 'page'])
+ router.post('/image/cover-preview', [CoverAdminController, 'preview'])
+ router.post('/image/cover/:kind/:id', [() => import('#controllers/covers_controller'), 'show'])
+ 

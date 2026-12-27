@@ -1,119 +1,128 @@
 <template>
-  <div class="single-page">
-    <!--目录列表-->
-    <chapter-list-menu @before_chapter="before_chapter" @next_chapter="next_chapter" @change_chapter="change_chapter" />
-
-    <!--功能菜单-->
-    <right-sidebar @dwonload="dwonload_image" @set_image_width="browseStore.dialogViewWidth = true" />
-
-    <!--图片容器-->
-    <div
-      class="scroll"
-      :class="{'is-auto-fit': browseStore.useAutoViewWidth}"
-      @click="handleReaderClick"
-      @pointerdown="handleReaderPointerDown"
-      @pointermove="handleReaderPointerMove"
-      @pointerup="handleReaderPointerUp"
-      @pointercancel="handleReaderPointerCancel"
-    >
-      <div class="single-page-img-box" :style="{maxHeight: browseStore.useAutoViewWidth ? '100%' : 'none'}">
-        <bookmark />
-        <img
-          :style="browseStore.singleViewStyle"
-          class="single-page-img"
-          :src="imgSrc"
-          :alt="t('browse.imgLoadError')" />
+  <reader-shell :manga-name="mangaName">
+    <div class="reader-mode reader-single">
+      <div
+        ref="surfaceRef"
+        class="reader-surface single-scroll"
+        :class="{ 'is-zoomed': readerUi.zoom > 1 }"
+        @click="handleReaderClick"
+        @pointerdown="handleReaderPointerDown"
+        @pointermove="handleReaderPointerMove"
+        @pointerup="handleReaderPointerUp"
+        @pointercancel="handleReaderPointerCancel"
+      >
+        <div class="single-page-img-box">
+          <reader-page-image
+            v-if="hasCurrentPage"
+            :chapter-id="chapterId"
+            :page="page"
+            :file="currentFile"
+            :manga-id="mangaId"
+            :fit="readerUi.fit"
+            container-class="reader-page-fill"
+            :eager="true"
+            @loaded="handleImageLoaded"
+          />
+        </div>
       </div>
+
+      <images-loader ref="loaderRef" :key="browseStore.chapterId" @page_change="onLoaderPage" />
     </div>
-
-    <!-- 解压缩指示器 -->
-    <images-loader @page_change="page_change" :key="browseStore.chapterId" />
-
-    <!-- 完成指示器 -->
-    <finish-indicator :visible="page >= browseStore.pageCount" @nextChapter="next_chapter" />
-
-    <!-- 页码显示 -->
-    <page-number :page="page" :count="browseStore.pageCount" />
-
-    <!--分页按钮-->
-    <div class="footer" v-show="config.browseFooter">
-      <el-button class="btn" type="warning" plain @click="before_chapter">{{ $t('page.before') }}</el-button>
-
-      <el-slider
-        class="bottom-slider"
-        v-model="page"
-        :min="1"
-        :max="browseStore.pageCount"
-        @change="page_change(page)"
-        v-if="browseStore.pageCount > 0 && userConfig.userSlider" />
-
-      <browse-pager
-        ref="pager"
-        @pageChange="page_change"
-        @reloadPage="reload_page"
-        :page="page"
-        :count="browseStore.pageCount"
-        v-show="!userConfig.userSlider" />
-
-      <el-button class="btn" type="success" plain @click="next_chapter">{{ $t('page.next') }}</el-button>
-    </div>
-  </div>
-
-  <!-- 调整图片宽度 -->
-  <el-dialog v-model="browseStore.dialogViewWidth" :title="t('browse.title.setViewWidth')" class="dialog-jump-page">
-    <p>{{ t('browse.label.useAutoViewWidth') }}</p>
-    <el-switch v-model="browseStore.useAutoViewWidth" />
-    <template v-if="!browseStore.useAutoViewWidth">
-      <p>{{ t('browse.label.setViewWidth') }}</p>
-      <el-slider v-model="browseStore.viewWidthValue" :min="0" :max="100" />
-    </template>
-
-    <template #footer>
-      <div class="dialog-footer">
-        <el-button @click="browseStore.dialogViewWidth = false">{{ t('option.cancel') }}</el-button>
-        <el-button
-          type="primary"
-          @click="
-            () => {
-              browseStore.set_view_width('single');
-            }
-          ">
-          {{ t('option.confirm') }}
-        </el-button>
-      </div>
-    </template>
-  </el-dialog>
+  </reader-shell>
 </template>
 
-<script setup lang="ts">
-import {ref, onMounted, onBeforeUnmount, watch} from 'vue';
-import {config, userConfig} from '@/store';
-import chapterListMenu from './components/chapter-list-menu.vue';
-import bookmark from './components/bookmark.vue';
-import browsePager from '@/components/browse-pager.vue';
-import rightSidebar from './components/right-sidebar.vue';
-import pageNumber from './components/page-number.vue';
-import imagesLoader from './components/imagesLoader.vue';
-import finishIndicator from './components/finish-indicator.vue';
-import i18n from '@/i18n';
-import {useRoute, useRouter} from 'vue-router';
-import imageApi from '@/api/image';
-import useBrowseStore from '@/store/browse';
-import sBlue from '@/assets/s-blue-high.png';
-import {downloadReaderImage, preloadReaderImage} from './utils/reader-image';
-import {readerImageRequestOptions} from '@/utils/reader-image-quality';
-import {usePagedReaderNavigation} from './composables/use-paged-reader-navigation';
-const {t} = i18n.global;
+<script lang="ts" setup>
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import i18n from '@/i18n'
+import { userConfig } from '@/store'
+import useBrowseStore from '@/store/browse'
+import { useReaderUiStore, type ReaderCommandName } from '@/store/reader'
+import {
+  readerImageStreamOptions,
+} from '@/utils/reader-image-quality'
+import { usePagedReaderNavigation } from './composables/use-paged-reader-navigation'
+import { dispatchReaderCommand, useReaderChapterActions } from './composables/use-reader-chapter'
+import { isReaderNavigationReversed } from './utils/reader-stream'
+import { useReaderPrefetch } from './utils/reader-prefetch'
+import { readerStreamPageUrl } from './utils/reader-stream'
+import { downloadReaderImage } from './utils/reader-image'
+import { themeToast } from '@/views/composables/use-theme-toast'
+import ReaderShell from './components/reader/reader-shell.vue'
+import ReaderPageImage from './components/reader/reader-page-image.vue'
+import ImagesLoader from './components/imagesLoader.vue'
 
-const route = useRoute();
-const router = useRouter();
+const props = withDefaults(defineProps<{ mangaName?: string }>(), { mangaName: '' })
+const route = useRoute()
+const browseStore = useBrowseStore()
+const readerUi = useReaderUiStore()
+const actions = useReaderChapterActions()
+const { t } = i18n.global
 
-const imgSrc = ref(sBlue);
-const page = ref(1);
-const pager = ref();
-const browseStore = useBrowseStore();
-const loading = ref(false);
-let pageRequestId = 0;
+// 先同步路由参数与模式，供子组件读取页码与章节。
+browseStore.browseType = 'single'
+browseStore.load_route_params(route)
+
+const surfaceRef = ref<HTMLElement | null>(null)
+const loaderRef = ref<InstanceType<typeof ImagesLoader> | null>(null)
+const page = ref(1)
+const intendedPage = ref(Math.max(1, Number(browseStore.page) || 1))
+const prefetcher = useReaderPrefetch()
+
+const chapterId = computed(() => Number(route.params.chapterId) || Number(route.query.chapterId) || browseStore.chapterId)
+const mangaId = computed(() => Number(route.query.mangaId) || Number(browseStore.mangaId) || 0)
+const pageCount = computed(() => Math.max(0, Number(browseStore.pageCount) || 0))
+const currentFile = computed(() => browseStore.imagePathList[page.value - 1] || '')
+const hasCurrentPage = computed(() => pageCount.value > 0 && page.value >= 1 && page.value <= pageCount.value && Boolean(currentFile.value || browseStore.imagePathList.length > 0))
+
+function clampPage(value: number, count = pageCount.value) {
+  if (count <= 0) return 1
+  return Math.min(Math.max(1, Math.floor(Number(value) || 1)), count)
+}
+
+function prefetchAround(target: number) {
+  if (!chapterId.value || pageCount.value <= 0) return
+  prefetcher.prefetch((p) => readerStreamPageUrl(chapterId.value, p), target, pageCount.value)
+}
+
+function displayPage(next: number, persist = true) {
+  page.value = next
+  browseStore.page = next
+  browseStore.pageImage = browseStore.imagePathList[next - 1] || ''
+  browseStore.imageLoaded = true
+  const atEnd = next >= pageCount.value
+  if (persist) browseStore.schedule_save_latest(atEnd)
+  readerUi.setFinished(atEnd)
+  prefetchAround(next)
+}
+
+function commitPage(target: number, persist = true) {
+  const count = pageCount.value
+  if (count <= 0) return false
+  const next = clampPage(target, count)
+  intendedPage.value = next
+  displayPage(next, persist)
+  return true
+}
+
+function goToPage(target: number) {
+  return commitPage(target)
+}
+
+function beforePage() {
+  if (!hasCurrentPage.value) return false
+  if (page.value > 1) return goToPage(page.value - 1)
+  themeToast.info(t('page.firstPage'))
+  return false
+}
+
+function nextPage() {
+  if (!hasCurrentPage.value) return false
+  if (page.value < pageCount.value) return goToPage(page.value + 1)
+  readerUi.setFinished(true)
+  themeToast.info(t('page.lastPage'))
+  return false
+}
 
 const {
   handleReaderClick,
@@ -124,172 +133,131 @@ const {
 } = usePagedReaderNavigation({
   previous: beforePage,
   next: nextPage,
-  canPrevious: () => !loading.value && page.value > 1,
-  canNext: () => !loading.value && page.value < browseStore.pageCount,
-  toggleControls: toggle_controls,
-  isReversed: () => userConfig.pageTurningReverse,
-});
+  canPrevious: () => hasCurrentPage.value && page.value > 1,
+  canNext: () => hasCurrentPage.value && page.value < pageCount.value,
+  toggleControls: () => readerUi.toggleChrome(),
+  isReversed: () => isReaderNavigationReversed(readerUi.effectiveDirection, Boolean(userConfig.pageTurningReverse)),
+  onDoubleTap: () => readerUi.toggleZoom(),
+  isZoomed: () => readerUi.zoom > 1,
+  onPan: (deltaX, deltaY) => readerUi.panBy(deltaX, deltaY),
+})
 
-/**
- * 页码变更
- * @param page
- */
-/**
- * 页码变更
- * @param page
- */
-async function page_change(pageParams: number) {
-  page.value = pageParams;
-  const pageImage = browseStore.imagePathList[pageParams - 1];
-  if (!pageImage) return;
-  const requestId = ++pageRequestId;
-  loading.value = true;
-  try {
-    const nextSrc = await imageApi.get({file: pageImage, ...readerImageRequestOptions.value});
-    await preloadReaderImage(nextSrc);
-    if (requestId !== pageRequestId) return;
-
-    imgSrc.value = nextSrc;
-
-    browseStore.imageLoaded = true;
-    browseStore.page = pageParams;
-    browseStore.pageImage = pageImage;
-    browseStore.schedule_save_latest();
-  } finally {
-    if (requestId === pageRequestId) loading.value = false;
+function onLoaderPage(value: number) {
+  const count = pageCount.value
+  if (count <= 0) return
+  const manifest = readerUi.manifest
+  const stillDecompressing = Boolean(manifest && !manifest.complete && manifest.pageCount > count)
+  if (stillDecompressing && value < intendedPage.value) {
+    displayPage(Math.min(intendedPage.value, count), false)
+    return
   }
+  commitPage(value)
 }
 
-/**
- * 上一页
- */
-function beforePage() {
-  if (loading.value) return false;
-  if (page.value > 1) {
-    return page_change(page.value - 1);
-  } else {
-    ElMessage.warning(t('page.firstPage'));
-    return false;
-  }
+function handleImageLoaded() {
+  browseStore.imageLoaded = true
 }
 
-/**
- * 下一页
- */
-function nextPage() {
-  if (loading.value) return false;
-  if (page.value < browseStore.pageCount) {
-    return page_change(page.value + 1);
-  } else {
-    ElMessage.warning(t('page.lastPage'));
-    return false;
-  }
-}
-
-/**
- * 重载页面
- */
-async function reload_page() {
-  // 加载路由参数
-  browseStore.load_route_params(route);
-  // 加载章节列表
-  browseStore.load_chapter_list();
-  // 清空之前图片内容
-  browseStore.imageFileList = [];
-
-  browseStore.save_history();
-}
-
-/**
- * 上一章
- * */
-async function before_chapter() {
-  const index = browseStore.currentChapterIndex;
-  const chapterList = browseStore.chapterList;
-
-  if (index == 0) {
-    ElMessage.warning(t('page.firstChapter'));
-    return false;
-  }
-
-  if (!index) return;
-
-  const beforeChapterId = chapterList[index - 1].chapterId;
-  change_chapter(beforeChapterId);
-}
-
-/**
- * 下一章
- * */
-async function next_chapter() {
-  const index = browseStore.currentChapterIndex;
-  const chapterList = browseStore.chapterList;
-
-  if (index == chapterList.length - 1) {
-    ElMessage.warning(t('page.lastChapter'));
-    return false;
-  }
-
-  const nextChapterId = chapterList[index + 1].chapterId;
-  change_chapter(nextChapterId);
-}
-
-/**
- * 选择章节
- * @param index
- */
-async function change_chapter(chapterId: number) {
-  browseStore.page = 1;
-  await router.replace({
-    name: route.name === 't-reader' ? 't-reader' : route.name as string,
-    params: route.name === 't-reader' ? { chapterId } : {},
-    query: {
-      ...route.query,
-      chapterId: chapterId,
-    },
-  });
-
-  // 重载页面
-  reload_page();
-}
-
-// 顶栏与底栏作为一组显示/隐藏，避免出现只有一侧控件可见的中间状态。
-function toggle_controls() {
-  const visible = !(config.browseTop || config.browseFooter);
-  config.browseTop = visible;
-  config.browseFooter = visible;
-}
-
-/**
- * 下载当前图片
- */
-function dwonload_image() {
-  if (browseStore.imageLoaded) void downloadReaderImage(browseStore.pageImage);
+function downloadCurrent() {
+  if (currentFile.value) void downloadReaderImage(currentFile.value)
 }
 
 onMounted(() => {
-  // 设置浏览模式
-  config.browseType = 'single';
+  void browseStore.load_chapter_list().catch(() => {})
+  void browseStore.load_bookmark_list().catch(() => {})
+  void browseStore.save_history().catch(() => {})
+  // 路由参数与初始页码在加载器返回列表前已恢复。
+  const count = pageCount.value
+  if (count > 0) commitPage(Math.min(intendedPage.value, count))
+})
 
-  reload_page();
+watch(() => browseStore.imagePathList.length, (length) => {
+  if (length <= 0) return
+  const target = intendedPage.value
+  if (target > length) {
+    displayPage(length, false)
+    return
+  }
+  if (target !== page.value) commitPage(target)
+})
 
-  // 加载自定义视图宽度
-  browseStore.load_view_width('single');
+watch(readerImageStreamOptions, () => {
+  if (hasCurrentPage.value) prefetchAround(page.value)
+})
 
-});
+watch(() => readerUi.commandSeq, () => {
+  const handlers = {
+    next: () => nextPage(),
+    prev: () => beforePage(),
+    first: () => goToPage(1),
+    last: () => goToPage(pageCount.value),
+    jump: (target: number) => goToPage(target),
+  }
+  const name = readerUi.commandName as ReaderCommandName
+  dispatchReaderCommand(name, readerUi.commandPage, handlers)
+})
 
-onBeforeUnmount(() => { pageRequestId++; });
-watch(readerImageRequestOptions, () => page_change(page.value));
+// 兼容旧阅读器操作事件通道。
+watch(() => browseStore.readerActionTick.download, (v, ov) => { if (v > (ov || 0)) downloadCurrent() })
+watch(() => browseStore.readerActionTick.jumpToPage, (v, ov) => { if (v > (ov || 0) && browseStore.pendingJumpPage) goToPage(browseStore.pendingJumpPage) })
+watch(() => browseStore.readerActionTick.setImageWidth, (v, ov) => { if (v > (ov || 0)) readerUi.openSettings() })
+watch(() => browseStore.readerActionTick.beforeChapter, (v, ov) => { if (v > (ov || 0)) actions.prevChapter() })
+watch(() => browseStore.readerActionTick.nextChapter, (v, ov) => { if (v > (ov || 0)) actions.nextChapter() })
+watch(() => browseStore.readerActionTick.changeChapter, (v, ov) => { if (v > (ov || 0) && browseStore.pendingChangeChapterId) actions.switchChapter(browseStore.pendingChangeChapterId) })
+watch(() => browseStore.readerActionTick.toggleDirection, (v, ov) => {
+  if (v > (ov || 0)) readerUi.setDirection(readerUi.effectiveDirection === 'rtl' ? 'ltr' : 'rtl')
+})
 
-// 订阅 control-panel 触发的阅读器操作
-watch(() => browseStore.readerActionTick.download, (v, ov) => { if (v > (ov || 0)) dwonload_image(); });
-watch(() => browseStore.readerActionTick.jumpToPage, (v, ov) => { if (v > (ov || 0) && browseStore.pendingJumpPage) page_change(browseStore.pendingJumpPage); });
-watch(() => browseStore.readerActionTick.setImageWidth, (v, ov) => { if (v > (ov || 0)) browseStore.dialogViewWidth = true; });
-watch(() => browseStore.readerActionTick.beforeChapter, (v, ov) => { if (v > (ov || 0)) before_chapter(); });
-watch(() => browseStore.readerActionTick.nextChapter, (v, ov) => { if (v > (ov || 0)) next_chapter(); });
-watch(() => browseStore.readerActionTick.changeChapter, (v, ov) => { if (v > (ov || 0) && browseStore.pendingChangeChapterId) change_chapter(browseStore.pendingChangeChapterId); });
+void loaderRef
+void surfaceRef
+void props
 </script>
 
-<style src="./style/single-page.less" scoped lang="less"></style>
+<style scoped>
+.reader-single {
+  height: 100%;
+}
 
-<style src="./style/pagination.less" scoped lang="less"></style>
+.reader-surface {
+  --reader-drag-x: 0px;
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  cursor: default;
+}
+
+.single-page-img-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  translate: var(--reader-drag-x) 0;
+  transition: translate 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: translate;
+}
+
+.reader-surface.is-reader-dragging .single-page-img-box,
+.reader-surface.is-reader-resetting .single-page-img-box {
+  transition: none;
+}
+
+.reader-surface :deep(.reader-page-image.reader-page-fill.is-fit-contain) {
+  width: 100%;
+  height: 100%;
+}
+
+.reader-surface :deep(.reader-page-image.reader-page-fill.is-fit-height) {
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .single-page-img-box {
+    transition: none;
+  }
+}
+</style>
