@@ -8,7 +8,7 @@ import {
 import type { ReaderManifest, ReaderManifestStatus } from '@/api/reader'
 
 export type ReaderBackgroundTone = 'auto' | 'black' | 'paper' | 'gray'
-export type ReaderFitMode = 'contain' | 'width' | 'height'
+export type ReaderFitMode = 'contain' | 'width' | 'height' | 'original'
 export type ReaderDirection = 'ltr' | 'rtl'
 export type ReaderLoadStatus = 'idle' | 'loading' | ReaderManifestStatus | 'unsupported' | 'error'
 export type ReaderCommandName = 'next' | 'prev' | 'first' | 'last' | 'jump'
@@ -51,13 +51,14 @@ export interface ReaderUiState {
 }
 
 const backgrounds: ReaderBackgroundTone[] = ['auto', 'black', 'paper', 'gray']
-const fits: ReaderFitMode[] = ['contain', 'width', 'height']
+const fits: ReaderFitMode[] = ['contain', 'width', 'height', 'original']
 
 function readStoredPrefs(): StoredReaderPrefs {
 	return localStorageCache.getJson<StoredReaderPrefs>(STORAGE_KEYS.readerPrefs, {}) || {}
 }
 
 function normalizeBackground(value: unknown): ReaderBackgroundTone {
+	if (value === 'theme') return 'auto'
 	return backgrounds.includes(value as ReaderBackgroundTone) ? value as ReaderBackgroundTone : 'auto'
 }
 
@@ -238,7 +239,7 @@ export const useReaderUiStore = defineStore('reader-ui', {
 })
 
 export function readerBackgroundLabelKey(tone: ReaderBackgroundTone) {
-	return `reader.background.${tone}`
+	return `reader.backgroundTone.${tone}`
 }
 
 export default useReaderUiStore

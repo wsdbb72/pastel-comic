@@ -4,7 +4,12 @@
       <div
         ref="surfaceRef"
         class="reader-surface half-scroll"
-        :class="{ 'is-zoomed': readerUi.zoom > 1 }"
+        :class="{
+          'is-zoomed': readerUi.zoom > 1,
+          'is-fit-width': readerUi.fit === 'width',
+          'is-fit-height': readerUi.fit === 'height',
+          'is-fit-original': readerUi.fit === 'original',
+        }"
         @click="handleReaderClick"
         @pointerdown="handleReaderPointerDown"
         @pointermove="handleReaderPointerMove"
@@ -243,6 +248,30 @@ void props
   translate: var(--reader-drag-x) 0;
   transition: translate 180ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: translate;
+}
+
+.reader-surface.is-fit-width,
+.reader-surface.is-fit-original {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.reader-surface.is-fit-original {
+  overflow-x: auto;
+}
+
+.reader-surface.is-fit-width .half-page-img-box,
+.reader-surface.is-fit-original .half-page-img-box {
+  height: auto;
+  min-height: 100%;
+  align-items: flex-start;
+  overflow: visible;
+}
+
+.reader-surface.is-fit-original .half-page-img-box {
+  width: max-content;
+  min-width: 100%;
+  justify-content: safe center;
 }
 
 .reader-surface.is-reader-dragging .half-page-img-box,

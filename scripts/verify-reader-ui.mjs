@@ -44,8 +44,8 @@ function chunk(type, data) {
 const pagePngCache = new Map()
 function pagePng(page) {
   if (pagePngCache.has(page)) return pagePngCache.get(page)
-  const width = 240
-  const height = 360
+  const width = 900
+  const height = 1350
   const raw = Buffer.alloc((width * 3 + 1) * height)
   const palettes = [
     [[102, 137, 245], [242, 139, 184]],
@@ -108,6 +108,7 @@ const manifest = {
 const state = {
   collected: false,
   bookmarks: [],
+  theme: 'light',
 }
 
 const mime = {
@@ -147,7 +148,7 @@ function mockApi(request, response, url) {
   if (endpoint === 'client-user-config') {
     return jsonResponse(response, {
       language: 'zhCn',
-      theme: 'light',
+      theme: state.theme,
       readImageQuality: 'auto',
       readImageCustomWidth: 1200,
       readImageCustomQuality: 75,
@@ -403,13 +404,139 @@ async function main() {
       for (const image of report.images) {
         assert.ok(!image.src.includes('token='), `${label}: token leaked in image URL ${image.src}`)
         assert.match(image.src, /\/api\/reader\/chapter\/\d+\/page\/\d+/, `${label}: unexpected page src ${image.src}`)
-        if (!image.crop) {
+        if (!image.crop && !['contain', 'cover'].includes(image.objectFit)) {
           const diff = Math.abs(image.natural - image.rendered) / image.natural
           assert.ok(diff <= 0.06, `${label}: page image ratio distorted natural=${image.natural.toFixed(3)} rendered=${image.rendered.toFixed(3)}`)
         }
       }
       assert.ok(!/旧品牌|legacy brand/i.test(report.brand), `${label}: stale brand copy`)
       return report
+    }
+    const colorLuminance = (color) => {
+      const nums = (String(color).match(/[\d.]+/g) || []).map(Number)
+      if (nums.length < 3) return Number.NaN
+      return 0.2126 * nums[0] + 0.7152 * nums[1] + 0.0722 * nums[2]
+    }
+    const assertThemeClass = async (label, theme) => {
+      const expected = theme === 'dark'
+      await eventually(
+        () => evaluate(`document.documentElement.classList.contains('pastel-dark-ui') === ${expected}`),
+        `${label}: main theme dark class mismatch`,
+      )
+    }
+    const assertThemeSurface = async (label, theme, selector) => {
+      const info = await evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)})
+        if (!el) return null
+        const cs = getComputedStyle(el)
+        return { bg: cs.backgroundColor, color: cs.color }
+      })()`)
+      assert.ok(info, `${label}: ${selector} missing`)
+      const lum = colorLuminance(info.bg)
+      if (theme === 'dark') {
+        assert.ok(lum < 80, `${label}: ${selector} should be dark (bg=${info.bg}, lum=${lum.toFixed(1)})`)
+      } else {
+        assert.ok(lum > 180, `${label}: ${selector} should be light (bg=${info.bg}, lum=${lum.toFixed(1)})`)
+      }
+    }
+    const assertPageFillHeight = async (mode, label) => {
+      const report = await evaluate(`(() => {
+        const roots = [...document.querySelectorAll('.reader-shell.mode-${mode} .reader-page-image')]
+        return {
+          innerHeight: window.innerHeight,
+          images: roots.map((root) => {
+            const img = root.querySelector('.reader-page-image__img')
+            if (!img) return null
+            const r = img.getBoundingClientRect()
+            const cs = getComputedStyle(img)
+            return {
+              width: r.width,
+              height: r.height,
+              naturalWidth: img.naturalWidth,
+              naturalHeight: img.naturalHeight,
+              objectFit: cs.objectFit,
+              crop: root.classList.contains('is-crop'),
+            }
+          }).filter(Boolean),
+        }
+      })()`)
+      assert.ok(report.images.length > 0, `${label}: ${mode} has no rendered page image`)
+      for (const image of report.images) {
+        assert.ok(image.height >= report.innerHeight * 0.8, `${label}: ${mode} contain image height ${image.height.toFixed(1)} < 80% of viewport ${report.innerHeight}`)
+        assert.ok(Math.abs(image.naturalWidth - 900) <= 1 && Math.abs(image.naturalHeight - 1350) <= 1,
+          `${label}: mock page natural size should be 900x1350 (${image.naturalWidth}x${image.naturalHeight})`)
+        if (!image.crop) assert.equal(image.objectFit, 'contain', `${label}: ${mode} contain object-fit ${image.objectFit}`)
+      }
+    }
+    const assertMobileModeButtons = async (label) => {
+      const buttons = await evaluate(`[...document.querySelectorAll('.rbb-modes .rbb-mode')].map((btn) => {
+        const icon = btn.querySelector('.pastel-icon')
+        const ir = icon?.getBoundingClientRect()
+        const br = btn.getBoundingClientRect()
+        const cs = getComputedStyle(btn)
+        const ics = icon ? getComputedStyle(icon) : null
+        return {
+          active: btn.classList.contains('is-active'),
+          width: br.width,
+          height: br.height,
+          iconWidth: ir?.width || 0,
+          iconHeight: ir?.height || 0,
+          iconDisplay: ics?.display || 'missing',
+          iconOpacity: Number(ics?.opacity ?? 0),
+          color: cs.color,
+          backgroundImage: cs.backgroundImage,
+        }
+      })`)
+      assert.equal(buttons.length, 4, `${label}: expected 4 mobile mode buttons, got ${buttons.length}`)
+      for (const button of buttons) {
+        assert.ok(button.width >= 24 && button.height >= 24, `${label}: mode button too small ${button.width}x${button.height}`)
+        assert.ok(button.iconWidth >= 10 && button.iconHeight >= 10, `${label}: mode icon has zero size ${button.iconWidth}x${button.iconHeight}`)
+        assert.notEqual(button.iconDisplay, 'none', `${label}: mode icon display none`)
+        assert.ok(button.iconOpacity >= 0.8, `${label}: mode icon opacity ${button.iconOpacity}`)
+        const rgb = (button.color.match(/[\d.]+/g) || []).map(Number)
+        assert.ok(rgb.length >= 3 && (rgb[3] ?? 1) > 0.5, `${label}: mode button color transparent ${button.color}`)
+        if (button.active) {
+          assert.ok(rgb[0] > 180 && rgb[1] > 180 && rgb[2] > 180, `${label}: active mode color not high contrast: ${button.color}`)
+          assert.ok(button.backgroundImage.includes('gradient'), `${label}: active mode background missing gradient`)
+        }
+      }
+    }
+    const assertToneControls = async (label) => {
+      const report = await evaluate(`[...document.querySelectorAll('.rsd-tone')].map((btn) => {
+        const labelNode = btn.querySelector('.rsd-tone-label')
+        const lr = labelNode?.getBoundingClientRect()
+        const br = btn.getBoundingClientRect()
+        return {
+          text: labelNode?.textContent?.trim() || '',
+          labelWidth: lr?.width || 0,
+          labelHeight: lr?.height || 0,
+          labelScrollWidth: labelNode?.scrollWidth || 0,
+          labelClientWidth: labelNode?.clientWidth || 0,
+          buttonLeft: br.left,
+          buttonRight: br.right,
+          buttonTop: br.top,
+          buttonBottom: br.bottom,
+          buttonWidth: br.width,
+          buttonHeight: br.height,
+        }
+      })`)
+      assert.equal(report.length, 4, `${label}: expected 4 background tone buttons`)
+      assert.deepEqual(report.map(item => item.text), ['跟随主题', '纯黑', '暖纸', '浅灰'], `${label}: background tone labels wrong`)
+      for (const item of report) {
+        assert.ok(!item.text.startsWith('reader.'), `${label}: raw i18n key shown ${item.text}`)
+        assert.ok(item.labelWidth > 0 && item.labelHeight > 0, `${label}: tone label has zero size`)
+        assert.ok(item.labelWidth <= item.buttonWidth + 0.5, `${label}: tone label wider than button (${item.labelWidth} > ${item.buttonWidth})`)
+        assert.ok(item.labelScrollWidth <= item.labelClientWidth + 1, `${label}: tone label truncated (${item.text})`)
+      }
+      for (let i = 0; i < report.length; i++) {
+        for (let j = i + 1; j < report.length; j++) {
+          const a = report[i]
+          const b = report[j]
+          const overlapX = Math.min(a.buttonRight, b.buttonRight) - Math.max(a.buttonLeft, b.buttonLeft)
+          const overlapY = Math.min(a.buttonBottom, b.buttonBottom) - Math.max(a.buttonTop, b.buttonTop)
+          assert.ok(!(overlapX > 1 && overlapY > 1), `${label}: tone buttons overlap (${a.text} / ${b.text})`)
+        }
+      }
     }
     const waitReaderReady = async (mode, label) => {
       await eventually(async () => {
@@ -426,12 +553,14 @@ async function main() {
       await delay(260)
     }
     const resetSession = async (theme) => {
+      state.theme = theme
       navCounter++
       await send('Page.navigate', { url: `${base}/login?seed=${navCounter}` })
       await eventually(() => evaluate('document.readyState === "complete"'), 'seed page not ready')
       await evaluate(`(() => {
         localStorage.setItem('theme', ${JSON.stringify(theme)})
-        localStorage.removeItem('smanga.reader.prefs')
+        // 每个用例前都重置为跟随主站主题的默认背景，避免沿用上一个用例切过的 paper。
+        localStorage.setItem('smanga.reader.prefs', JSON.stringify({ background: 'theme' }))
         return true
       })()`)
       state.collected = false
@@ -493,6 +622,8 @@ async function main() {
       // 条漫模式：窗口化挂载、离屏卸载、点击中央唤出控件、目录与设置面板。
       await navigateReader('flow')
       await waitReaderReady('flow', label)
+      await assertThemeClass(label, theme)
+      await assertThemeSurface(`${label} shell`, theme, '.reader-shell')
       assert.equal(await evaluate(`Boolean(document.querySelector('.reader-topbar.is-visible'))`), false, `${label}: topbar should be hidden by default`)
       const flowInitial = await evaluate(`(() => ({
         pages: document.querySelectorAll('.flow-page').length,
@@ -503,8 +634,11 @@ async function main() {
       await overflowAudit(`${label} flow`)
       await captureScreenshot(`${tag}-${theme}-flow.png`)
       await openChrome(centerX, centerY)
+      await assertThemeSurface(`${label} topbar`, theme, '.reader-topbar')
+      await assertThemeSurface(`${label} bottombar`, theme, '.rbb-island')
       await captureScreenshot(`${tag}-${theme}-flow-controls.png`)
       await openChapterDrawer()
+      await assertThemeSurface(`${label} chapter drawer`, theme, '.rcd-panel')
       await evaluate(`(() => {
         const input = document.querySelector('.rcd-search-input')
         input.value = '第 2 话'
@@ -520,14 +654,19 @@ async function main() {
       await captureScreenshot(`${tag}-${theme}-chapter-drawer.png`)
       await closePanel('.rcd-mask')
       await openSettings()
+      await assertThemeSurface(`${label} settings panel`, theme, '.rsd-panel')
+      await assertToneControls(`${label} settings`)
+      await captureScreenshot(`${tag}-${theme}-settings.png`)
       await evaluate(`(() => {
         const tone = document.querySelector('.rsd-tone.tone-paper')
         tone?.click()
         return Boolean(tone)
       })()`)
       await eventually(() => evaluate(`Boolean(document.querySelector('.reader-shell.tone-paper'))`), `${label}: background tone did not apply immediately`)
-      await captureScreenshot(`${tag}-${theme}-settings.png`)
       await evaluate(`document.querySelector('.rsd-tone.tone-auto')?.click()`)
+      await eventually(() => evaluate(`Boolean(document.querySelector('.reader-shell.tone-auto'))`), `${label}: background tone did not restore to theme`)
+      await assertThemeSurface(`${label} settings panel after restore`, theme, '.rsd-panel')
+      await captureScreenshot(`${tag}-${theme}-settings-theme.png`)
       await closePanel('.rsd-mask')
       // 滚动到底部验证离屏卸载并出现读完卡片。
       await evaluate(`window.scrollTo(0, document.documentElement.scrollHeight)`)
@@ -542,6 +681,9 @@ async function main() {
       // 单页模式：点击热区、读完后衔接卡片、键盘与缩放。
       await navigateReader('single')
       await waitReaderReady('single', label)
+      await assertThemeClass(label, theme)
+      await assertThemeSurface(`${label} single shell`, theme, '.reader-shell')
+      await assertPageFillHeight('single', label)
       await overflowAudit(`${label} single`)
       await captureScreenshot(`${tag}-${theme}-single.png`)
       await clickAt(width * 0.86, centerY)
@@ -579,6 +721,8 @@ async function main() {
         }
       }
       await openChrome(centerX, centerY)
+      await assertThemeSurface(`${label} single bottombar`, theme, '.rbb-island')
+      if (mobile) await assertMobileModeButtons(label)
       await captureScreenshot(`${tag}-${theme}-single-controls.png`)
       if (!mobile && theme === 'light') {
         await domClick('.reader-topbar .rtb-actions button[title="书签"]')
@@ -590,6 +734,53 @@ async function main() {
       await captureScreenshot(`${tag}-${theme}-single-chapter-drawer.png`)
       await closePanel('.rcd-mask')
       await openSettings()
+      await assertThemeSurface(`${label} single settings`, theme, '.rsd-panel')
+      if (!mobile && theme === 'light') {
+        const clickFit = async (text) => {
+          await evaluate(`(() => {
+            const btn = [...document.querySelectorAll('.rsd-chip')].find(el => el.textContent.trim() === ${JSON.stringify(text)})
+            if (!btn) throw new Error('fit chip missing: ' + ${JSON.stringify(text)})
+            btn.click()
+          })()`)
+          await delay(220)
+        }
+        const readFit = () => evaluate(`(() => {
+          const root = document.querySelector('.reader-page-image')
+          const img = root?.querySelector('.reader-page-image__img')
+          const surface = document.querySelector('.reader-surface')
+          const r = img?.getBoundingClientRect()
+          const cs = img ? getComputedStyle(img) : null
+          return {
+            className: root?.className || '',
+            width: r?.width || 0,
+            height: r?.height || 0,
+            naturalWidth: img?.naturalWidth || 0,
+            naturalHeight: img?.naturalHeight || 0,
+            objectFit: cs?.objectFit || '',
+            overflowY: surface ? getComputedStyle(surface).overflowY : '',
+          }
+        })()`)
+        await clickFit('适应宽度')
+        const fitWidth = await readFit()
+        assert.match(fitWidth.className, /is-fit-width/, `${label}: fit width class missing`)
+        assert.ok(fitWidth.width >= width * 0.9, `${label}: fit width image not filling width (${fitWidth.width})`)
+        assert.ok(fitWidth.height > height * 1.1, `${label}: fit width image should keep ratio and scroll (${fitWidth.height})`)
+        assert.equal(fitWidth.overflowY, 'auto', `${label}: fit width surface should scroll`)
+        await clickFit('适应高度')
+        const fitHeight = await readFit()
+        assert.match(fitHeight.className, /is-fit-height/, `${label}: fit height class missing`)
+        assert.ok(fitHeight.height >= height * 0.8, `${label}: fit height image too small (${fitHeight.height})`)
+        await clickFit('原始尺寸')
+        const fitOriginal = await readFit()
+        assert.match(fitOriginal.className, /is-fit-original/, `${label}: fit original class missing`)
+        assert.ok(Math.abs(fitOriginal.width - 900) <= 1 && Math.abs(fitOriginal.height - 1350) <= 1,
+          `${label}: original size mismatch ${fitOriginal.width}x${fitOriginal.height}`)
+        await clickFit('适应屏幕')
+        const fitContain = await readFit()
+        assert.match(fitContain.className, /is-fit-contain/, `${label}: fit contain class missing`)
+        assert.equal(fitContain.objectFit, 'contain', `${label}: fit contain object-fit ${fitContain.objectFit}`)
+        assert.ok(fitContain.height >= height * 0.8, `${label}: fit contain image height too small (${fitContain.height})`)
+      }
       await captureScreenshot(`${tag}-${theme}-single-settings.png`)
       await closePanel('.rsd-mask')
       // Esc 分层：面板关闭后继续隐藏沉浸控件。
@@ -606,6 +797,9 @@ async function main() {
       // 双页模式：左右页映射、方向反转与页码热区。
       await navigateReader('double')
       await waitReaderReady('double', label)
+      await assertThemeClass(label, theme)
+      await assertThemeSurface(`${label} double shell`, theme, '.reader-shell')
+      await assertPageFillHeight('double', label)
       await overflowAudit(`${label} double`)
       const doubleSrc = await evaluate(`[...document.querySelectorAll('.reader-page-image__img')].map(img => img.getAttribute('src') || '')`)
       assert.equal(doubleSrc.length, 2, `${label}: double mode should render 2 pages`)
@@ -617,6 +811,8 @@ async function main() {
       await clickAt(width * 0.14, centerY)
       await eventually(() => evaluate(`document.querySelector('.rtb-page-current')?.textContent === '1'`), `${label}: double prev tap failed`)
       await openChrome(centerX, centerY)
+      await assertThemeSurface(`${label} double bottombar`, theme, '.rbb-island')
+      if (mobile) await assertMobileModeButtons(label)
       await captureScreenshot(`${tag}-${theme}-double-controls.png`)
       if (!mobile && theme === 'light') {
         await openSettings()
@@ -643,6 +839,9 @@ async function main() {
       // 半页模式：第 1 页取右半，第 2 页取左半，均由 CSS 裁切不重编码。
       await navigateReader('half')
       await waitReaderReady('half', label)
+      await assertThemeClass(label, theme)
+      await assertThemeSurface(`${label} half shell`, theme, '.reader-shell')
+      await assertPageFillHeight('half', label)
       await overflowAudit(`${label} half`)
       const halfFirst = await evaluate(`(() => {
         const root = document.querySelector('.reader-page-image')
@@ -672,8 +871,12 @@ async function main() {
       await clickAt(width * 0.14, centerY)
       await eventually(() => evaluate(`document.querySelector('.rtb-page-current')?.textContent === '1'`), `${label}: half prev tap failed`)
       await openChrome(centerX, centerY)
+      await assertThemeSurface(`${label} half bottombar`, theme, '.rbb-island')
+      if (mobile) await assertMobileModeButtons(label)
       await captureScreenshot(`${tag}-${theme}-half-controls.png`)
       await openSettings()
+      await assertThemeSurface(`${label} half settings`, theme, '.rsd-panel')
+      await assertToneControls(`${label} half settings`)
       await captureScreenshot(`${tag}-${theme}-half-settings.png`)
       await closePanel('.rsd-mask')
       await overflowAudit(`${label} half final`)

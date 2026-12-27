@@ -4,7 +4,12 @@
       <div
         ref="surfaceRef"
         class="reader-surface double-scroll"
-        :class="{ 'is-zoomed': readerUi.zoom > 1 }"
+        :class="{
+          'is-zoomed': readerUi.zoom > 1,
+          'is-fit-width': readerUi.fit === 'width',
+          'is-fit-height': readerUi.fit === 'height',
+          'is-fit-original': readerUi.fit === 'original',
+        }"
         @click="handleReaderClick"
         @pointerdown="handleReaderPointerDown"
         @pointermove="handleReaderPointerMove"
@@ -290,6 +295,41 @@ void props
 
 .double-page-img-box.is-single .double-page-slot {
   flex: 0 1 min(100%, 60rem);
+}
+
+.reader-surface.is-fit-width,
+.reader-surface.is-fit-original {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.reader-surface.is-fit-original {
+  overflow-x: auto;
+}
+
+.reader-surface.is-fit-width .double-page-img-box,
+.reader-surface.is-fit-original .double-page-img-box {
+  height: auto;
+  min-height: 100%;
+  align-items: flex-start;
+  overflow: visible;
+}
+
+.reader-surface.is-fit-width .double-page-slot,
+.reader-surface.is-fit-original .double-page-slot {
+  height: auto;
+  align-items: flex-start;
+  overflow: visible;
+}
+
+.reader-surface.is-fit-original .double-page-img-box {
+  width: max-content;
+  min-width: 100%;
+  justify-content: safe center;
+}
+
+.reader-surface.is-fit-original .double-page-slot {
+  flex: 0 0 auto;
 }
 
 .double-page-slot :deep(.reader-page-image.reader-page-fill.is-fit-contain) {

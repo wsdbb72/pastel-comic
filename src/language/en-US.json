@@ -677,10 +677,10 @@
     "flowWidthAuto": "Auto",
     "background": "Background tone",
     "backgroundTone": {
-      "auto": "Follow theme",
-      "black": "Pure black OLED",
-      "paper": "Warm paper",
-      "gray": "Soft gray"
+      "auto": "Theme",
+      "black": "OLED",
+      "paper": "Paper",
+      "gray": "Gray"
     },
     "shortcuts": "Shortcuts",
     "shortcutHelp": "Keyboard shortcuts",
@@ -712,6 +712,7 @@
     "chapterSearchEmpty": "No matching chapters",
     "zoomHint": "Ctrl + wheel to zoom; drag to pan when zoomed; double-tap to reset",
     "tapHint": "Tap outer 30% to turn pages, middle 40% to toggle controls",
-    "prefsSaved": "Saved"
+    "prefsSaved": "Saved",
+    "fitOriginal": "Original size"
   }
 }

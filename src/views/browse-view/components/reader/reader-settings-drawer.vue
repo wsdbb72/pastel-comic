@@ -71,7 +71,7 @@
 
           <section class="rsd-section">
             <h3 class="rsd-title">{{ $t('reader.fitMode') }}</h3>
-            <div class="rsd-grid rsd-grid-3">
+            <div class="rsd-grid rsd-grid-4">
               <button
                 v-for="fit in fits"
                 :key="fit"
@@ -177,7 +177,7 @@
                 @click="readerUi.setBackground(tone)"
               >
                 <span class="rsd-tone-swatch" aria-hidden="true" />
-                <span>{{ $t(readerBackgroundLabelKey(tone)) }}</span>
+                <span class="rsd-tone-label">{{ $t(readerBackgroundLabelKey(tone)) }}</span>
               </button>
             </div>
           </section>
@@ -240,7 +240,7 @@ const readerUi = useReaderUiStore()
 const actions = useReaderChapterActions()
 
 const modes: ReaderMode[] = ['flow', 'single', 'double', 'half']
-const fits: ReaderFitMode[] = ['contain', 'width', 'height']
+const fits: ReaderFitMode[] = ['contain', 'width', 'height', 'original']
 const tones: ReaderBackgroundTone[] = ['auto', 'black', 'paper', 'gray']
 
 const currentMode = computed(() => String(route.query.readerMode || 'flow'))
@@ -441,6 +441,10 @@ watch([customWidth, customQuality], () => {
   color: var(--reader-glass-text-2);
   font-size: 1.15rem;
   font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
@@ -634,10 +638,24 @@ watch([customWidth, customQuality], () => {
 .rsd-tone {
   flex-direction: column;
   gap: 0.4rem;
+  min-width: 0;
   min-height: 5.6rem;
-  padding: 0.5rem 0.2rem;
+  padding: 0.5rem 0.3rem;
   border-radius: 1.4rem;
   font-size: 1.05rem;
+  overflow: hidden;
+}
+
+.rsd-tone-label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: inherit;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rsd-tone-swatch {

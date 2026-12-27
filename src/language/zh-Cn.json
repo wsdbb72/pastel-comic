@@ -682,7 +682,7 @@
     "background": "背景色调",
     "backgroundTone": {
       "auto": "跟随主题",
-      "black": "纯黑 OLED",
+      "black": "纯黑",
       "paper": "暖纸",
       "gray": "浅灰"
     },
@@ -716,6 +716,7 @@
     "chapterSearchEmpty": "没有匹配的章节",
     "zoomHint": "Ctrl + 滚轮缩放，放大后可拖动画面，双击恢复",
     "tapHint": "左右 30% 翻页，中间 40% 显示或隐藏控件",
-    "prefsSaved": "已保存"
+    "prefsSaved": "已保存",
+    "fitOriginal": "原始尺寸"
   }
 }

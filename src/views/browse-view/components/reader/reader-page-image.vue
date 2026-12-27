@@ -130,13 +130,22 @@ const displaySrc = computed(() => {
 	return streamUrl.value
 })
 
-const cropStyle = computed(() => {
+const cropStyle = computed<Record<string, string>>(() => {
 	if (!props.crop) return {}
 	const defaultRatio = 0.36
-	const ratio = naturalWidth.value > 0 && naturalHeight.value > 0
+	const hasNatural = naturalWidth.value > 0 && naturalHeight.value > 0
+	const ratio = hasNatural
 		? (naturalWidth.value / 2) / naturalHeight.value
 		: defaultRatio
-	return { aspectRatio: String(ratio), '--rpi-crop-ratio': String(ratio) }
+	const style: Record<string, string> = {
+		aspectRatio: String(ratio),
+		'--rpi-crop-ratio': String(ratio),
+	}
+	if (hasNatural) {
+		style['--rpi-natural-width'] = `${Math.round(naturalWidth.value / 2)}px`
+		style['--rpi-natural-height'] = `${Math.round(naturalHeight.value)}px`
+	}
+	return style
 })
 
 function revokeLegacy() {
@@ -290,19 +299,24 @@ defineExpose({ retry })
 }
 
 .reader-page-image.is-fit-contain {
+	width: 100%;
+	height: 100%;
+	max-width: 100%;
 	max-height: 100%;
 }
 
 .reader-page-image.is-fit-contain .reader-page-image__img {
+	width: 100%;
+	height: 100%;
 	max-width: 100%;
 	max-height: 100%;
-	width: auto;
-	height: auto;
 	object-fit: contain;
 }
 
 .reader-page-image.is-fit-width {
 	width: 100%;
+	height: auto;
+	max-width: 100%;
 }
 
 .reader-page-image.is-fit-width .reader-page-image__img {
@@ -310,23 +324,44 @@ defineExpose({ retry })
 	max-width: 100%;
 	height: auto;
 	max-height: none;
+	object-fit: contain;
 }
 
 .reader-page-image.is-fit-height {
 	height: 100%;
 	max-height: 100%;
+	width: auto;
+	max-width: 100%;
 }
 
 .reader-page-image.is-fit-height .reader-page-image__img {
 	height: 100%;
 	width: auto;
 	max-height: 100%;
-	max-width: none;
+	max-width: 100%;
 	object-fit: contain;
+}
+
+.reader-page-image.is-fit-original {
+	width: auto;
+	height: auto;
+	max-width: none;
+	max-height: none;
+	overflow: visible;
+}
+
+.reader-page-image.is-fit-original .reader-page-image__img {
+	width: auto;
+	height: auto;
+	max-width: none;
+	max-height: none;
+	object-fit: none;
 }
 
 .reader-page-image.is-crop {
 	width: min(100%, calc((100dvh - var(--reader-top-inset, 0px)) * var(--rpi-crop-ratio, 0.36)));
+	height: auto;
+	max-height: 100%;
 	overflow: hidden;
 }
 
@@ -337,6 +372,12 @@ defineExpose({ retry })
 .reader-page-image.is-crop.is-fit-height {
 	width: min(100%, calc((100dvh - var(--reader-top-inset, 0px)) * var(--rpi-crop-ratio, 0.36)));
 	height: auto;
+}
+
+.reader-page-image.is-crop.is-fit-original {
+	width: var(--rpi-natural-width, auto);
+	height: var(--rpi-natural-height, auto);
+	max-height: none;
 }
 
 .reader-page-image.is-crop .reader-page-image__img {

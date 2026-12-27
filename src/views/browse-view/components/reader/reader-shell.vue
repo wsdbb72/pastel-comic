@@ -1,7 +1,7 @@
 <template>
   <div
     class="reader-shell"
-    :class="[`tone-${readerUi.background}`, `mode-${currentMode}`, { 'chrome-visible': readerUi.chromeVisible, 'is-zoomed': readerUi.zoom > 1 }]"
+    :class="[`tone-${readerUi.background}`, `mode-${currentMode}`, { 'chrome-visible': readerUi.chromeVisible, 'is-zoomed': readerUi.zoom > 1, 'is-dark-theme': isDarkTheme }]"
     :style="shellStyle"
     @wheel="onWheel"
   >
@@ -70,6 +70,7 @@ import ReaderBottomBar from './reader-bottom-bar.vue'
 import ReaderChapterDrawer from './reader-chapter-drawer.vue'
 import ReaderSettingsDrawer from './reader-settings-drawer.vue'
 import { userConfig } from '@/store'
+import { preferencesStore } from '@/store/preferences'
 
 const props = withDefaults(defineProps<{ mangaName?: string }>(), { mangaName: '' })
 const route = useRoute()
@@ -85,6 +86,9 @@ const nextChapter = computed(() => {
   if (index < 0 || index >= list.length - 1) return null
   return list[index + 1]
 })
+const isDarkTheme = computed(() => preferencesStore.shellTheme === 'D'
+  ? preferencesStore.themeDColor === 'dark'
+  : preferencesStore.colorTheme === 'dark')
 const showFinishCard = computed(() => readerUi.finished && !readerUi.finishDismissed)
 
 const shellStyle = computed(() => ({
@@ -321,12 +325,43 @@ onBeforeUnmount(registerBackHandler(() => {
   background-attachment: fixed;
 }
 
-:global(html.pastel-dark-ui) .reader-shell.tone-auto {
-  --reader-page-bg: #0e1120;
+.reader-shell.is-dark-theme {
+  --reader-glass-bg: rgba(24, 28, 46, 0.72);
+  --reader-glass-bg-strong: rgba(30, 34, 54, 0.84);
+  --reader-glass-surface: rgba(255, 255, 255, 0.08);
+  --reader-glass-surface-hover: rgba(130, 154, 255, 0.18);
+  --reader-glass-border: rgba(165, 169, 194, 0.16);
+  --reader-glass-border-soft: rgba(165, 169, 194, 0.14);
+  --reader-glass-text: #F0F0FA;
+  --reader-glass-text-2: #A5A9C2;
+  --reader-glass-text-3: #7F84A3;
+  --reader-glass-accent: #829AFF;
+  --reader-glass-accent-strong: #A5B4FC;
+  --reader-glass-accent-gradient: linear-gradient(135deg, #6689F5, #829AFF);
+  --reader-glass-shadow: 0 20px 48px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --reader-glass-shadow-sm: 0 14px 36px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --reader-glass-mask: rgba(8, 10, 26, 0.56);
+  --reader-glass-track: rgba(255, 255, 255, 0.16);
+  --reader-glass-ok-bg: rgba(111, 211, 172, 0.16);
+  --reader-glass-ok: #6FD3AC;
+  --reader-page-placeholder: rgba(255, 255, 255, 0.06);
+  --reader-skeleton-bg: rgba(255, 255, 255, 0.06);
+  --reader-skeleton-shine: rgba(255, 255, 255, 0.12);
+  --reader-skeleton-bar: rgba(255, 255, 255, 0.14);
+}
+
+.reader-shell.is-dark-theme.tone-auto {
+  --reader-page-bg: #171827;
+  background-color: #171827;
   background-image:
     radial-gradient(60% 48% at 14% 6%, rgba(102, 137, 245, 0.18), transparent 70%),
     radial-gradient(54% 46% at 86% 12%, rgba(167, 139, 250, 0.14), transparent 72%),
     radial-gradient(76% 58% at 50% 108%, rgba(130, 154, 255, 0.10), transparent 72%);
+}
+
+.reader-shell.is-dark-theme.tone-black {
+  --reader-page-bg: #000000;
+  background-color: #000000;
 }
 
 .reader-shell.tone-black {

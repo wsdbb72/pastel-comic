@@ -380,9 +380,17 @@ void onRangeKeydown
 }
 
 .rbb-mode {
+  min-width: 0;
   min-height: 3.1rem;
   padding: 0 0.9rem;
   font-size: 1.15rem;
+}
+
+.rbb-mode .pastel-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 1.6rem;
+  height: 1.6rem;
 }
 
 .rbb-mode.is-active {
@@ -451,12 +459,22 @@ void onRangeKeydown
     min-height: 3.2rem;
   }
 
-  .rbb-mode {
-    min-height: 2.9rem;
+  .rbb-modes {
+    min-width: 0;
   }
 
-  .rbb-modes .rbb-mode .pastel-icon {
-    display: none;
+  .rbb-mode {
+    min-width: 0;
+    min-height: 3.1rem;
+    padding: 0 0.35rem;
+  }
+
+  .rbb-mode .pastel-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    width: 1.6rem;
+    height: 1.6rem;
+    opacity: 1;
   }
 }
 </style>
