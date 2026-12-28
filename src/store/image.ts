@@ -7,8 +7,7 @@ function revokeBlobUrl(url: string) {
 /**
  * 图片 Object URL 的进程内 LRU 缓存。
  *
- * 原实现把动态字段直接挂在空 Pinia store 上，既没有明确 state，也没有在淘汰时
- * revokeObjectURL。这里将缓存状态和生命周期统一收口。
+ * 缓存负责创建、替换和释放共享 URL。使用方只能借用，解码失败时按 URL 失效。
  */
 const useImageStore = defineStore('image-cache', {
 	state: () => ({
@@ -25,22 +24,16 @@ const useImageStore = defineStore('image-cache', {
 			return url
 		},
 
-		set(file: string, url: string, limit = 0) {
+		set(file: string, blob: Blob, limit = 0) {
+			const url = URL.createObjectURL(blob)
 			const previous = this.urls[file]
-			if (previous && previous !== url) revokeBlobUrl(previous)
-
 			this.urls[file] = url
+			if (previous) revokeBlobUrl(previous)
 			this.order = this.order.filter((key) => key !== file)
 			this.order.push(file)
 
-			if (limit > 0) {
-				while (this.order.length > limit) {
-					const oldest = this.order.shift()
-					if (!oldest) break
-					const evicted = this.urls[oldest]
-					delete this.urls[oldest]
-					if (evicted) revokeBlobUrl(evicted)
-				}
+			while (limit > 0 && this.order.length > Math.max(1, limit)) {
+				this.remove(this.order[0])
 			}
 			return url
 		},
@@ -52,10 +45,17 @@ const useImageStore = defineStore('image-cache', {
 			if (url) revokeBlobUrl(url)
 		},
 
+		invalidate(url: string) {
+			// 旧请求的 error 回调不能删掉同一文件后来加载的新 URL。
+			const file = this.order.find((key) => this.urls[key] === url)
+			if (file) this.remove(file)
+		},
+
 		clear() {
-			for (const url of Object.values(this.urls as Record<string, string>)) revokeBlobUrl(url)
+			const urls = Object.values(this.urls as Record<string, string>)
 			this.urls = {}
 			this.order = []
+			for (const url of urls) revokeBlobUrl(url)
 		},
 	},
 })

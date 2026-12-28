@@ -1,4 +1,4 @@
-import Axios from 'axios';
+import Axios, {type AxiosResponse} from 'axios';
 import {watch} from 'vue';
 import {url, ajax} from '@/api';
 import {Cookies} from '@/utils';
@@ -14,6 +14,8 @@ import {
 import placeholder from '@/assets/s-blue-high.png';
 import { coverCompressionSignature } from '@/utils/cover-compression';
 import type { ReaderImageOptions, ReaderImageProfile } from '@/utils/reader-image-quality';
+
+class EmptyImageError extends Error {}
 
 const img = Axios.create({
 	baseURL: url + '/image',
@@ -36,13 +38,34 @@ const img = Axios.create({
 	transformResponse: [
 		function (data, _headers, status) {
 			if (status && status >= 400) return data;
-			data = data || {};
-			return URL.createObjectURL(data);
+			if (!(data instanceof Blob) || data.size === 0) {
+				throw new EmptyImageError('图片响应为空或无效');
+			}
+			return data;
 		},
 	],
 });
 
 const imageCache = useImageStore(pinia);
+
+function imageSource(response: AxiosResponse<Blob>, key?: string, signal?: AbortSignal) {
+	if (signal?.aborted) throw createAbortError();
+	if (key && response.headers['x-cover-cache'] !== 'stale') {
+		return imageCache.set(key, response.data, Number(userConfig.imageCacheLimit) || 0);
+	}
+
+	// 未缓存的图片也会被多个调用方共用。返回随引用释放的 Data URL，避免悬空的 Object URL。
+	return new Promise<string>((resolve, reject) => {
+		const reader = new FileReader();
+		const abort = () => reader.abort();
+		reader.onload = () => resolve(reader.result as string);
+		reader.onerror = () => reject(reader.error);
+		reader.onabort = () => reject(createAbortError());
+		reader.onloadend = () => signal?.removeEventListener('abort', abort);
+		signal?.addEventListener('abort', abort, {once: true});
+		reader.readAsDataURL(response.data);
+	});
+}
 
 interface ImageGetOptions {
 	file: string;
@@ -167,7 +190,6 @@ function getOrCreateImageRequest({
 		return existing;
 	}
 
-	let entry!: PendingImageRequest;
 	const handle = imageScheduler.schedule(
 		async (signal) => {
 			const cached = imageCache.get(key);
@@ -180,20 +202,12 @@ function getOrCreateImageRequest({
 					const response = coverUrl
 						? await img({url: coverUrl, signal})
 						: await img({data: {file, profile, ...chapter, ...(profile === 'custom' && {width, quality})}, signal});
-					if (signal.aborted) throw createAbortError();
-
-					if (entry.saveCache && response.headers['x-cover-cache'] !== 'stale') {
-						imageCache.set(
-							key,
-							response.data,
-							Number(userConfig.imageCacheLimit) || 0
-						);
-					}
-					return response.data;
+					return imageSource(response, entry.saveCache ? key : undefined, signal);
 				} catch (error) {
 					if (signal.aborted || Axios.isCancel(error) || isAbortError(error)) {
 						throw createAbortError();
 					}
+					if (error instanceof EmptyImageError) throw error;
 					if (coverUrl && Axios.isAxiosError(error) && [400, 401, 403, 404].includes(error.response?.status ?? 0)) break;
 
 					if (attempt + 1 < entry.maxAttempts) {
@@ -207,7 +221,7 @@ function getOrCreateImageRequest({
 		{priority}
 	);
 
-	entry = {
+	const entry: PendingImageRequest = {
 		file: key,
 		saveCache,
 		maxAttempts: again ? 2 : 1,
@@ -288,10 +302,8 @@ const imageApi = {
 			.then((response) => [response, null])
 			.catch((error) => [null, error]);
 
-		if (res) {
-			imageCache.set(file, res.data, Number(userConfig.imageCacheLimit) || 0);
-			return res.data;
-		}
+		if (res) return imageSource(res, file);
+		if (err instanceof EmptyImageError) throw err;
 
 		if (err && again) {
 			return this.get_from({file, origin, again: false});
@@ -313,18 +325,22 @@ const imageApi = {
 			const settings = typeof options === 'string' ? {profile: options} : options;
 			return this.get({file, ...settings, signal}, {page, chapterId, mangaId});
 		}
-		const res = await img({data: {file, page, chapterId, mangaId}});
-		return res.data;
+		const res = await img({data: {file, page, chapterId, mangaId}, signal});
+		return imageSource(res, undefined, signal);
 	},
 
 	async downloadOriginal(file: string) {
 		if (!file) return;
-		const { data: objectUrl } = await img({data: {file, profile: 'original'}});
+		const { data } = await img({data: {file, profile: 'original'}});
 		const link = document.createElement('a');
-		link.href = objectUrl;
 		link.download = file.split(/[\\/]/).pop() || 'pastel-comic-image';
-		link.click();
-		window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+		const objectUrl = URL.createObjectURL(data);
+		try {
+			link.href = objectUrl;
+			link.click();
+		} finally {
+			window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+		}
 	},
 
 	async upload({
