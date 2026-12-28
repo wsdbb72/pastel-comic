@@ -136,12 +136,12 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, onMounted, nextTick } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import TagChip from './tag-chip.vue'
 import tagApi, { tagItemType } from '@/api/tag'
 import i18n from '@/i18n'
 import { useThemeToast } from '@/views/composables/use-theme-toast'
-import { themeConfirm } from '@/views/composables/use-theme-confirm'
+import { themeConfirm, themeConfirmState } from '@/views/composables/use-theme-confirm'
 import { useTagPicker, invalidateTagCache } from './composables/use-tag-picker'
 import { useSessionStore } from '@/store/session'
 
@@ -223,24 +223,37 @@ async function save() {
   }
 }
 
+let pendingDiscard: typeof themeConfirmState.resolve = null
+
+onBeforeUnmount(() => {
+  if (pendingDiscard && pendingDiscard === themeConfirmState.resolve) pendingDiscard(false)
+})
+
 async function tryClose() {
+  if (saving.value || pendingDiscard || themeConfirmState.visible) return
   if (!dirty.value) {
     emit('close')
     return
   }
   try {
-    await themeConfirm({
+    const confirmation = themeConfirm({
       title: t('tagEditor.discardTitle'),
       message: t('tagEditor.discardConfirm'),
       type: 'warning',
       confirmText: t('option.confirm'),
       cancelText: t('option.cancel'),
     })
+    pendingDiscard = themeConfirmState.resolve
+    await confirmation
     emit('close')
   } catch {
     /* keep open */
+  } finally {
+    pendingDiscard = null
   }
 }
+
+defineExpose({ tryClose })
 
 async function createTag() {
   const name = newTagName.value.trim()
@@ -281,8 +294,10 @@ function cancelCreate() {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if (themeConfirmState.visible) return
   if (e.key === 'Escape') {
     e.preventDefault()
+    e.stopPropagation()
     tryClose()
   } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
     e.preventDefault()

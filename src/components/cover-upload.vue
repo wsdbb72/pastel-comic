@@ -8,7 +8,7 @@
           </div>
           <div class="upload-text">拖拽图片到此处，或点击上传</div>
           <div class="upload-hint">支持 JPG、PNG、GIF 等格式，文件大小不超过 10MB</div>
-          <input type="file" accept="image/*" class="upload-input" @change="handleFileSelect" />
+          <input ref="fileInput" type="file" accept="image/*" class="upload-input" @change="handleFileSelect" />
         </div>
         <div v-if="uploadFile || coverFileSrc" class="upload-preview">
           <img :src="coverFileSrc" alt="封面预览" class="upload-preview-img" />
@@ -25,7 +25,7 @@
 </template>
 
 <script lang="ts" setup>
-import {ref, computed, onMounted, watch} from 'vue';
+import {onBeforeUnmount, ref, watch} from 'vue';
 import {Upload} from '@element-plus/icons-vue';
 import imageApi from '@/api/image';
 
@@ -41,38 +41,40 @@ const emit = defineEmits<{
   'update:value': [value: string]; // 更新外部input的值
 }>();
 
-const coverFileSrc = ref<string>('');
+const fileInput = ref<HTMLInputElement | null>(null);
+const coverFileSrc = ref('');
+const uploadFile = ref<File | null>(null);
+let uploadedPath = '';
+let uploadRequest = 0;
 
-// 上传的文件对象
-const uploadFile = ref<any>(null);
+// 只释放组件自己创建的预览，imageApi.get 返回的 URL 可能正由其他组件共享。
+watch(uploadFile, (file, _, onCleanup) => {
+  if (!file) return;
+  const preview = URL.createObjectURL(file);
+  coverFileSrc.value = preview;
+  onCleanup(() => URL.revokeObjectURL(preview));
+});
 
 watch(
-  () => props.initCover,
-  async newVal => {
-    coverFileSrc.value = newVal ? await imageApi.get({file: newVal}) : '';
+  [() => props.initCover, () => props.bindId],
+  async ([path, id], [, oldId]) => {
+    if (id === oldId && uploadFile.value && path === uploadedPath) return;
+    const request = ++uploadRequest;
+    uploadFile.value = null;
+    coverFileSrc.value = '';
+    if (!path) return;
+    const src = await imageApi.get({file: path});
+    if (request === uploadRequest) coverFileSrc.value = src;
   },
   {immediate: true}
 );
 
+onBeforeUnmount(() => { uploadRequest++; });
+
 // 处理文件选择
-function handleFileSelect(event: Event) {
-  const target = event.target as HTMLInputElement;
-  if (target.files && target.files[0]) {
-    const file = target.files[0];
-    // 验证文件类型
-    if (!file.type.startsWith('image/')) {
-      ElMessage.warning('请选择有效的图片文件');
-      return;
-    }
-    // 验证文件大小（限制为10MB）
-    if (file.size > 10 * 1024 * 1024) {
-      ElMessage.warning('文件大小不能超过10MB');
-      return;
-    }
-    uploadFile.value = file;
-    // 自动上传文件
-    uploadImage(file);
-  }
+function handleFileSelect() {
+  const file = fileInput.value?.files?.[0];
+  if (file) uploadImage(file);
 }
 
 // 处理拖拽事件
@@ -93,21 +95,22 @@ function handleDrop(event: DragEvent) {
   const dragger = event.currentTarget as HTMLElement;
   dragger.classList.remove('drag-over');
 
-  if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0]) {
-    const file = event.dataTransfer.files[0];
-    // 检查是否为图片文件
-    if (file.type.startsWith('image/')) {
-      uploadFile.value = file;
-      // 自动上传文件
-      uploadImage(file);
-    } else {
-      ElMessage.warning('请选择图片文件');
-    }
-  }
+  const file = event.dataTransfer?.files[0];
+  if (file) uploadImage(file);
 }
 
 // 上传图片到服务器
 async function uploadImage(file: File) {
+  if (fileInput.value) fileInput.value.value = '';
+  if (!file.type.startsWith('image/')) {
+    ElMessage.warning('请选择有效的图片文件');
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    ElMessage.warning('文件大小不能超过10MB');
+    return;
+  }
+  const request = ++uploadRequest;
   const loading = ElLoading.service({
     lock: true,
     text: '正在上传文件，请稍候...',
@@ -123,13 +126,13 @@ async function uploadImage(file: File) {
     };
 
     const uploadResult = await imageApi.upload(params);
-    // 通过emit更新外部的input值
-    if (uploadResult) {
-      emit('update:value', uploadResult);
-      coverFileSrc.value = URL.createObjectURL(uploadFile.value);
-    }
-  } catch (uploadError) {
-    console.error('文件上传失败:', uploadError);
+    if (request !== uploadRequest) return;
+    if (!uploadResult) throw new Error('未返回封面路径');
+    uploadedPath = uploadResult;
+    uploadFile.value = file;
+    emit('update:value', uploadResult);
+  } catch {
+    if (request === uploadRequest) ElMessage.error('封面上传失败，请重试');
   } finally {
     loading.close();
   }
@@ -137,14 +140,13 @@ async function uploadImage(file: File) {
 
 // 移除选中的文件
 function removeFile() {
+  uploadRequest++;
   uploadFile.value = null;
+  coverFileSrc.value = '';
+  if (fileInput.value) fileInput.value.value = '';
   // 清空外部input值
   emit('update:value', '');
   ElMessage.success('文件已删除');
-  const input = document.querySelector('.upload-input') as HTMLInputElement;
-  if (input) {
-    input.value = '';
-  }
 }
 
 // 格式化文件大小

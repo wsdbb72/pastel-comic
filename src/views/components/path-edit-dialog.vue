@@ -141,6 +141,9 @@ const form = reactive<any>({
 
 // 重置表单
 function resetForm() {
+  // add_path 会把表单合并到 { mediaId }，不能保留编辑时的 ID（包括 undefined）。
+  delete form.pathId
+  delete form.mediaId
   Object.assign(form, {
     pathContent: '',
     storageRootId: undefined,
@@ -239,6 +242,8 @@ async function doPreview() {
       exclude: form.exclude,
     })
     previewDialog.value = true
+  } catch (e: any) {
+    showThemeAlert(e?.response?.data?.message || e?.message || '试扫描失败，请检查目录和扫描配置')
   } finally { previewLoading.value = false }
 }
 
@@ -248,11 +253,11 @@ function applyTemplate(templateKey: ScanTemplateKey) {
 
 // ---- 保存 ----
 async function doSave() {
+  if (isAdd.value && !form.pathContent) { showThemeAlert('路径不能为空'); return }
+  if (!validateConfig()) return
   saving.value = true
   try {
     if (isAdd.value) {
-      if (!form.pathContent) { showThemeAlert('路径不能为空'); return }
-      if (!validateConfig()) return
       await pathApi.add_path(props.mediaId, { ...form })
     } else {
       await pathApi.update_path(form.pathId, {

@@ -1,14 +1,15 @@
 <template>
   <teleport to="body">
     <transition name="thd-fade">
-      <div v-if="visible" class="thd-mask pastel-backable" @click.self="close" @contextmenu.stop.prevent>
+      <div v-if="visible" class="thd-mask pastel-backable" @click.self="editor?.tryClose()" @contextmenu.stop.prevent>
         <div class="thd-card ted-card" role="dialog" aria-modal="true">
           <div class="ted-head">
             <div class="thd-title ted-title">{{ title || t('rightSidebar.editTags') }}</div>
-            <button type="button" class="ted-close" :aria-label="t('option.cancel')" @click="close">×</button>
+            <button type="button" class="ted-close" :aria-label="t('option.cancel')" @click="editor?.tryClose()">×</button>
           </div>
           <div class="ted-body">
             <TagEditor
+              ref="editor"
               :manga-id="mangaId"
               :tags="tags || []"
               :allow-create="allowCreate"
@@ -23,8 +24,9 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import TagEditor from './tag-editor.vue'
+import { themeConfirmState } from '@/views/composables/use-theme-confirm'
 import { tagItemType } from '@/api/tag'
 import i18n from '@/i18n'
 
@@ -49,6 +51,7 @@ const emit = defineEmits<{
 }>()
 
 const visible = computed(() => props.modelValue)
+const editor = ref<InstanceType<typeof TagEditor> | null>(null)
 
 function close() {
   emit('update:modelValue', false)
@@ -58,15 +61,18 @@ function onUpdate(next: tagItemType[]) {
   emit('update:tags', next)
 }
 
-// 对齐旧 el-dialog 的 close-on-press-escape 行为
+// 焦点在编辑区外时也走丢弃确认。已有确认框时交给它的 window 监听器处理。
 function onEsc(e: KeyboardEvent) {
-  if (e.key === 'Escape') close()
+  if (e.key !== 'Escape' || e.defaultPrevented || themeConfirmState.visible) return
+  e.preventDefault()
+  e.stopPropagation()
+  editor.value?.tryClose()
 }
-watch(visible, (v) => {
-  if (v) window.addEventListener('keydown', onEsc)
-  else window.removeEventListener('keydown', onEsc)
-})
-onBeforeUnmount(() => window.removeEventListener('keydown', onEsc))
+watch(visible, (open, _, onCleanup) => {
+  if (!open) return
+  document.addEventListener('keydown', onEsc)
+  onCleanup(() => document.removeEventListener('keydown', onEsc))
+}, { immediate: true })
 </script>
 
 <style scoped lang="less">

@@ -198,6 +198,7 @@ const page = ref(1)
 const pageSize = 20
 const total = ref(0)
 const keyword = ref('')
+let loadSequence = 0
 const formError = ref('')
 const checkResult = ref<StorageRootCheckResult | null>(null)
 
@@ -226,16 +227,19 @@ function errorMessage(error: any, fallback: string) {
 }
 
 async function load() {
+  const sequence = ++loadSequence
   loading.value = true
   try {
     const response = await storageRootApi.list(page.value, pageSize, keyword.value)
+    if (sequence !== loadSequence) return
     roots.value = response.list || []
     total.value = Number(response.count) || 0
   } catch (error: any) {
+    if (sequence !== loadSequence) return
     roots.value = []
     ElMessage.error(errorMessage(error, '加载存储根失败'))
   } finally {
-    loading.value = false
+    if (sequence === loadSequence) loading.value = false
   }
 }
 
@@ -372,6 +376,9 @@ async function removeRoot(root: StorageRoot) {
       cancelButtonText: '取消',
     })
     await storageRootApi.remove(root.storageRootId)
+    if (page.value > 1 && roots.value.length === 1 && roots.value[0].storageRootId === root.storageRootId) {
+      page.value--
+    }
     await load()
   } catch (error: any) {
     if (error === 'cancel' || error === 'close') return
