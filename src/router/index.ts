@@ -33,29 +33,34 @@ export const close = () => {
 let deployState: 'unknown' | 'deployed' | 'undeployed' = 'unknown'
 let deployRetryAfter = 0
 
+const devRoutes: RouteRecordRaw[] = import.meta.env.DEV
+	? [
+		// 测试界面
+		{
+			path: '/test',
+			name: 'test',
+			meta: { sidebar: false, public: true },
+			component: () => import('../views/test/index.vue'),
+		},
+
+		// UI 风格预览
+		{
+			path: '/ui-preview',
+			name: 'ui-preview',
+			meta: { sidebar: false, title: 'UI Preview', public: true },
+			component: () => import('../views/ui-preview/index.vue'),
+		},
+	]
+	: [];
+
 const routes: RouteRecordRaw[] = [
 	{
 		path: '/init',
 		name: 'init',
-		meta: { sidebar: false, title: '初始化' },
+		meta: { sidebar: false, title: '初始化', public: true },
 		component: () => import('../views/theme-a/pages/init.vue'),
 	},
-
-	// 测试界面
-	{
-		path: '/test',
-		name: 'test',
-		meta: { sidebar: false },
-		component: () => import('../views/test/index.vue'),
-	},
-
-	// UI 风格预览
-	{
-		path: '/ui-preview',
-		name: 'ui-preview',
-		meta: { sidebar: false, title: 'UI Preview' },
-		component: () => import('../views/ui-preview/index.vue'),
-	},
+	...devRoutes,
 	{
 		path: '/',
 		component: ThemeLayout,
@@ -77,22 +82,22 @@ const routes: RouteRecordRaw[] = [
 			{ path: 'wiki', name: 't-wiki', component: ThemeBridge, props: { page: 'manage-wiki' }, meta: { title: '帮助文档' } },
 			{ path: 'ranking', name: 't-ranking', component: ThemeBridge, props: { page: 'ranking' }, meta: { title: '排行榜' } },
 			{ path: 'setting/user', name: 't-user-setting', component: ThemeBridge, props: { page: 'user-setting' }, meta: { title: '用户设置' } },
-			{ path: 'setting/serve', name: 't-serve-setting', component: ThemeBridge, props: { page: 'serve-setting' }, meta: { title: '服务器设置' } },
-			{ path: 'manage', name: 't-manage', component: ThemeBridge, props: { page: 'manage' }, meta: { title: '管理' } },
-			{ path: 'manage/users', name: 't-manage-users', component: ThemeBridge, props: { page: 'manage-users' }, meta: { title: '用户管理' } },
-			{ path: 'manage/media', name: 't-manage-media', component: ThemeBridge, props: { page: 'manage-media' }, meta: { title: '媒体库管理' } },
-			{ path: 'manage/manga', name: 't-manage-manga', component: ThemeBridge, props: { page: 'manage-manga' }, meta: { title: '漫画管理' } },
-			{ path: 'manage/chapters', name: 't-manage-chapters', component: ThemeBridge, props: { page: 'manage-chapters' }, meta: { title: '章节管理' } },
-			{ path: 'manage/paths', name: 't-manage-paths', component: ThemeBridge, props: { page: 'manage-paths' }, meta: { title: '路径管理' } },
-			{ path: 'manage/storage-roots', name: 't-manage-storage-roots', component: ThemeBridge, props: { page: 'manage-storage-roots' }, meta: { title: '存储根管理' } },
-			{ path: 'manage/bookmarks', name: 't-manage-bookmarks', component: ThemeBridge, props: { page: 'manage-bookmarks' }, meta: { title: '书签管理' } },
-			{ path: 'manage/tags', name: 't-manage-tags', component: ThemeBridge, props: { page: 'manage-tags' }, meta: { title: '标签管理' } },
-			{ path: 'manage/compress', name: 't-manage-compress', component: ThemeBridge, props: { page: 'manage-compress' }, meta: { title: '解压管理' } },
-			{ path: 'manage/jobs', name: 't-manage-jobs', component: ThemeBridge, props: { page: 'manage-jobs' }, meta: { title: '任务管理' } },
-			{ path: 'manage/system-tools', name: 't-manage-system-tools', component: ThemeBridge, props: { page: 'manage-system-tools' }, meta: { title: '系统工具' } },
-			{ path: 'manage/sync', name: 't-manage-sync', component: ThemeBridge, props: { page: 'manage-sync' }, meta: { title: '漫画同步' } },
-			{ path: 'manage/share', name: 't-manage-share', component: ThemeBridge, props: { page: 'manage-share' }, meta: { title: '漫画分享' } },
-			{ path: 'manage/server', name: 't-manage-server', component: ThemeBridge, props: { page: 'manage-server' }, meta: { title: '服务器设置' } },
+			{ path: 'setting/serve', name: 't-serve-setting', component: ThemeBridge, props: { page: 'serve-setting' }, meta: { title: '服务器设置', onlyAdmin: true } },
+			{ path: 'manage', name: 't-manage', component: ThemeBridge, props: { page: 'manage' }, meta: { title: '管理', onlyAdmin: true } },
+			{ path: 'manage/users', name: 't-manage-users', component: ThemeBridge, props: { page: 'manage-users' }, meta: { title: '用户管理', onlyAdmin: true } },
+			{ path: 'manage/media', name: 't-manage-media', component: ThemeBridge, props: { page: 'manage-media' }, meta: { title: '媒体库管理', onlyAdmin: true } },
+			{ path: 'manage/manga', name: 't-manage-manga', component: ThemeBridge, props: { page: 'manage-manga' }, meta: { title: '漫画管理', onlyAdmin: true } },
+			{ path: 'manage/chapters', name: 't-manage-chapters', component: ThemeBridge, props: { page: 'manage-chapters' }, meta: { title: '章节管理', onlyAdmin: true } },
+			{ path: 'manage/paths', name: 't-manage-paths', component: ThemeBridge, props: { page: 'manage-paths' }, meta: { title: '路径管理', onlyAdmin: true } },
+			{ path: 'manage/storage-roots', name: 't-manage-storage-roots', component: ThemeBridge, props: { page: 'manage-storage-roots' }, meta: { title: '存储根管理', onlyAdmin: true } },
+			{ path: 'manage/bookmarks', name: 't-manage-bookmarks', component: ThemeBridge, props: { page: 'manage-bookmarks' }, meta: { title: '书签管理', onlyAdmin: true } },
+			{ path: 'manage/tags', name: 't-manage-tags', component: ThemeBridge, props: { page: 'manage-tags' }, meta: { title: '标签管理', onlyAdmin: true } },
+			{ path: 'manage/compress', name: 't-manage-compress', component: ThemeBridge, props: { page: 'manage-compress' }, meta: { title: '解压管理', onlyAdmin: true } },
+			{ path: 'manage/jobs', name: 't-manage-jobs', component: ThemeBridge, props: { page: 'manage-jobs' }, meta: { title: '任务管理', onlyAdmin: true } },
+			{ path: 'manage/system-tools', name: 't-manage-system-tools', component: ThemeBridge, props: { page: 'manage-system-tools' }, meta: { title: '系统工具', onlyAdmin: true } },
+			{ path: 'manage/sync', name: 't-manage-sync', component: ThemeBridge, props: { page: 'manage-sync' }, meta: { title: '漫画同步', onlyAdmin: true } },
+			{ path: 'manage/share', name: 't-manage-share', component: ThemeBridge, props: { page: 'manage-share' }, meta: { title: '漫画分享', onlyAdmin: true } },
+			{ path: 'manage/server', name: 't-manage-server', component: ThemeBridge, props: { page: 'manage-server' }, meta: { title: '服务器设置', onlyAdmin: true } },
 			{ path: 'manage/log', name: 't-manage-log', component: ThemeBridge, props: { page: 'manage-log' }, meta: { title: '系统日志', onlyAdmin: true } },
 			{ path: 'manage/wiki', redirect: { name: 't-wiki' } },
 		],
@@ -102,7 +107,7 @@ const routes: RouteRecordRaw[] = [
 		name: 't-login',
 		component: ThemeBridge,
 		props: { page: 'login' },
-		meta: { sidebar: false, title: '登录' },
+		meta: { sidebar: false, title: '登录', public: true },
 	},
 	{
 		path: '/reader/:chapterId',
@@ -117,7 +122,7 @@ const routes: RouteRecordRaw[] = [
 	{
 		path: '/404',
 		name: '404',
-		meta: { sidebar: false },
+		meta: { sidebar: false, public: true },
 		component: () => import('../views/404/index.vue'),
 	},
 	{
@@ -165,10 +170,18 @@ router.beforeEach(async (to) => {
 		close()
 		return '/init'
 	}
-	if (to.meta.onlyAdmin) {
+	const isPublic = Boolean(to.meta.public)
+	const onlyAdmin = to.matched.some((record) => Boolean(record.meta.onlyAdmin))
+	if (!isPublic || onlyAdmin) {
 		sessionStore.hydrate()
-		if (!sessionStore.isAuthenticated) return { name: 't-login' }
-		if (!sessionStore.isAdmin) return { name: 't-home' }
+		if (!sessionStore.isAuthenticated) {
+			close()
+			return { name: 't-login' }
+		}
+		if (onlyAdmin && !sessionStore.isAdmin) {
+			close()
+			return { name: 't-home' }
+		}
 	}
 });
 
