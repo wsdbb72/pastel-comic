@@ -47,24 +47,21 @@
 </template>
 <script lang="ts" setup>
 import { computed, provide, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { globalData } from '@/store'
-import chapterApi from '@/api/chapter'
 import StorageAvailabilityNotice from '@/components/storage-availability-notice.vue'
-import { useNavigationStore } from '@/store/navigation'
+import { useNativeReader } from '@/views/theme-a/reader/use-native-reader'
 import TbSingle from './single.vue'
 import TbDouble from './double.vue'
 import TbFlow from './flow.vue'
 import { READER_BODY_CLASS_KEY } from '@/views/composables'
 
+defineOptions({ name: 'ThemeBReaderLayout' })
 provide(READER_BODY_CLASS_KEY, 'tb-reader-body')
-const route = useRoute()
 const router = useRouter()
-const navigation = useNavigationStore()
 const showControls = ref(true)
 const showChapters = ref(false)
-const mode = ref<'single' | 'double' | 'flow'>('single')
-const chapterId = computed(() => Number(route.params.chapterId) || 0)
+const { chapterId, mode, totalPages, pageDisplay, readerError, loadChapter } = useNativeReader()
 const chapters = computed<any[]>(() => Array.isArray(globalData.chapterList) ? globalData.chapterList : [])
 
 const readerComp = computed(() => {
@@ -73,12 +70,6 @@ const readerComp = computed(() => {
   return TbSingle
 })
 
-const imageCount = computed(() => globalData.imgPathList?.length || 0)
-const totalPages = computed(() => {
-  if (mode.value === 'double') return Math.max(1, Math.ceil(imageCount.value / 2))
-  return Math.max(1, imageCount.value)
-})
-const pageDisplay = computed(() => Math.min(totalPages.value, Math.max(1, Number(globalData.page || 0) + 1)))
 const pct = computed(() => Math.min(100, Math.max(0, Math.round((pageDisplay.value / totalPages.value) * 100))))
 const canPrevPage = computed(() => pageDisplay.value > 1)
 const canNextPage = computed(() => pageDisplay.value < totalPages.value)
@@ -86,49 +77,13 @@ const canNextPage = computed(() => pageDisplay.value < totalPages.value)
 const canPrevChapter = computed(() => globalData.chapterIndex > 0 && chapters.value.length > 0)
 const canNextChapter = computed(() => chapters.value.length > 0 && globalData.chapterIndex < chapters.value.length - 1)
 
-const readerError = ref('')
-let readerLoad = 0
-
-async function loadChapter(retry = false) {
-  const id = chapterId.value
-  if (!id) return
-  const currentLoad = ++readerLoad
-  readerError.value = ''
-  globalData.chapterId = id
-  if (!retry) {
-    const pageJump = navigation.consumeReaderPage()
-    globalData.page = pageJump > 1 ? pageJump - 1 : 0
-  }
-  try {
-    const r = await chapterApi.get_images(id, 0)
-    if (currentLoad !== readerLoad) return
-    globalData.imgPathList = r?.list || []
-    if (r.state === 'failed') readerError.value = r.message || '章节加载失败，请重试。'
-  } catch {
-    if (currentLoad !== readerLoad) return
-    globalData.imgPathList = []
-    readerError.value = '章节加载失败，请重试。'
-  }
-  if (!globalData.chapterName) globalData.chapterName = `Chapter ${id}`
-}
-
 watch(
-  () => chapterId.value,
+  chapterId,
   () => {
     showChapters.value = false
     loadChapter()
   },
   { immediate: true }
-)
-
-watch(
-  () => mode.value,
-  () => {
-    const maxPageIndex = mode.value === 'double' ? Math.max(0, Math.ceil(imageCount.value / 2) - 1) : Math.max(0, imageCount.value - 1)
-    const cur = Number(globalData.page || 0)
-    if (cur > maxPageIndex) globalData.page = maxPageIndex
-    if (cur < 0) globalData.page = 0
-  }
 )
 
 function goChapter(idx: number) {
