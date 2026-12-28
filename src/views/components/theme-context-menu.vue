@@ -3,7 +3,7 @@
     <div v-if="themeContextMenu.visible && themeContextMenu.presentation === 'menu'" class="tcm-backdrop pastel-backable" @mousedown.self="closeThemeContextMenu">
       <div ref="menuEl" class="tcm-menu" :style="[positionStyle, skinStyle]" role="menu" @contextmenu.prevent>
         <div class="tcm-title">{{ title }}</div>
-        <button v-for="action in actions" :key="action.key" class="tcm-action" :class="{ danger: action.danger }" :disabled="busy"
+        <button v-for="action in actions" :key="action.key" class="tcm-action" :class="{ danger: action.danger }" :disabled="busy || action.disabled"
           role="menuitem" @click="run(action.key)">
           <span class="tcm-action-icon" aria-hidden="true">{{ action.icon }}</span>
           {{ action.label }}
@@ -14,7 +14,7 @@
       <section class="tcm-sheet" :style="skinStyle" role="dialog" aria-modal="true" :aria-label="`${title}操作`">
         <div class="tcm-sheet-handle" />
         <div class="tcm-sheet-title">{{ title }}</div>
-        <button v-for="action in actions" :key="action.key" class="tcm-sheet-action" :class="{ danger: action.danger }" :disabled="busy"
+        <button v-for="action in actions" :key="action.key" class="tcm-sheet-action" :class="{ danger: action.danger }" :disabled="busy || action.disabled"
           type="button" @click="run(action.key)">
           <span class="tcm-sheet-action-icon" aria-hidden="true">{{ action.icon }}</span>
           <span>{{ action.label }}</span>
@@ -63,7 +63,7 @@ import { useMediaMaintenance } from '@/views/composables/use-media-maintenance'
 import { useDownloadsStore } from '@/store/downloads'
 import { displayMangaName } from '@/utils/display'
 
-type Action = { key: string; label: string; icon: string; danger?: boolean }
+type Action = { key: string; label: string; icon: string; danger?: boolean; disabled?: boolean }
 const menuEl = ref<HTMLElement>()
 const route = useRoute()
 const toast = useThemeToast()
@@ -71,7 +71,8 @@ const { t } = i18n.global
 const { submitMediaAction } = useMediaMaintenance()
 const downloads = useDownloadsStore()
 const busy = ref(false)
-const collected = ref(false)
+const collected = ref<boolean | null>(null)
+let collectRequest = 0
 const editMangaDialog = ref(false)
 const editChapterDialog = ref(false)
 const editMediaDialog = ref(false)
@@ -107,7 +108,12 @@ const skinStyle = computed<Record<string, string>>(() => {
 })
 
 const actions = computed<Action[]>(() => {
-  const common: Action[] = [{ key: 'collect', label: collected.value ? '取消收藏' : '收藏', icon: collected.value ? '★' : '☆' }]
+  const common: Action[] = [{
+    key: 'collect',
+    label: collected.value ? '取消收藏' : '收藏',
+    icon: collected.value ? '★' : '☆',
+    disabled: collected.value === null,
+  }]
   if (themeContextMenu.target === 'manga') {
     return [
       ...common,
@@ -142,12 +148,27 @@ const actions = computed<Action[]>(() => {
     : []
 })
 
-watch(() => [themeContextMenu.visible, themeContextMenu.target, item.value?.mangaId, item.value?.chapterId] as const, async ([visible, target]) => {
-  if (!visible || !item.value) return
-  if (target === 'manga') collected.value = await collectApi.is_collect('manga', item.value.mangaId)
-  if (target === 'chapter') collected.value = await collectApi.is_collect('chapter', item.value.chapterId)
+watch(() => [
+  themeContextMenu.visible,
+  themeContextMenu.target,
+  item.value.mangaId,
+  item.value.chapterId,
+] as const, async ([visible, target, mangaId, chapterId]) => {
+  const request = ++collectRequest
+  collected.value = null
+  if (!visible) return
+
   await nextTick()
+  if (request !== collectRequest) return
   placeMenu()
+  if (target === 'media') return
+
+  try {
+    const result = await collectApi.is_collect(target, target === 'manga' ? mangaId : chapterId)
+    if (request === collectRequest) collected.value = result
+  } catch {
+    if (request === collectRequest) collected.value = item.value.isCollected ?? null
+  }
 })
 
 function placeMenu() {

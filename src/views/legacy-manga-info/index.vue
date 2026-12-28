@@ -239,8 +239,8 @@
               <BatchToolbar
                 :batch="batch"
                 kind="chapter"
-                :rows="chapterList"
-                :scope="mangaId"
+                :rows="visibleChapterList"
+                :scope="`${mangaId}:${chapterFilter}`"
                 :owner-manga-id="Number(mangaInfo.mangaId) || 0"
                 :selection-target="chapterBatchActions"
                 :panel-target="chapterBatchActions"
@@ -272,7 +272,7 @@
 
         <div class="chapter-list chapter-list--simple" v-if="userConfig.simpleChapterView">
           <chapterSimple
-            v-for="(i, k) in visibleChapterList" v-batch-item="batch.item('chapter', i)"
+            v-for="i in visibleChapterList" v-batch-item="batch.item('chapter', i)"
             :key="i.chapterId"
             :chapterInfo="i"
             :sourceWebsite="sourceWebsite"
@@ -282,7 +282,7 @@
         </div>
         <div class="chapter-list" v-else>
           <chapter
-            v-for="(i, k) in visibleChapterList" v-batch-item="batch.item('chapter', i)"
+            v-for="i in visibleChapterList" v-batch-item="batch.item('chapter', i)"
             :key="i.chapterId"
             :chapterInfo="i"
             :load-cover="canLoadImages"
@@ -333,13 +333,7 @@
       @reload="render_meta"
     />
 
-
-
-
     <theme-share-dialog v-model="mangaShareDialog" :manga-info="mangaInfo" />
-
-    <!-- 主题右键菜单 -->
-    <theme-context-menu />
   </div>
 </template>
 
@@ -348,14 +342,14 @@ import BatchToolbar from '@/views/components/batch-toolbar.vue'
 import PastelIcon from '@/components/pastel-icon.vue'
 import { useBatchSelection } from '@/views/composables/use-batch-selection'
 import {useRoute, useRouter} from 'vue-router';
-import {onMounted, onBeforeUnmount, ref, reactive, computed, watch} from 'vue';
+import {onMounted, onBeforeUnmount, ref, computed, watch} from 'vue';
 import mangaApi from '@/api/manga';
 import StorageAvailabilityNotice from '@/components/storage-availability-notice.vue';
 import {isBannerBackground, useMangaImages} from '@/views/manga-info/use-manga-images';
 import {config, userConfig} from '@/store';
 import {tagItemType} from '@/type/tag';
 import {metaType} from '@/type/meta';
-import {mangaType, mangaInit} from '@/type/manga';
+import {createMangaInfo} from '@/type/manga';
 import {chapterType} from '@/type/chapter';
 import chapterApi from '@/api/chapter';
 import lastesApi from '@/api/latest';
@@ -372,11 +366,13 @@ import chapterSimple from '@/views/manga-info/components/chapter-simple.vue';
 import mangaModify from '@/views/components/manga-modify-dialog.vue';
 import mangaCoverEditDialog from '@/views/components/manga-cover-edit-dialog.vue';
 import mangaMetaEditDialog from '@/views/components/manga-meta-edit-dialog.vue';
-import ThemeContextMenu from '@/views/components/theme-context-menu.vue';
 import { openThemeContextMenu } from '@/views/context-menu';
 import { useThemeUiStore } from '@/store/theme-ui';
 import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state';
 import '@/views/components/list-page-panel.css';
+
+defineOptions({ name: 'LegacyMangaInfo' });
+
 const browse: any = useBrowseStore();
 const navigation = useNavigationStore();
 const themeUi = useThemeUiStore();
@@ -384,19 +380,19 @@ const listState = useThemeListStateStore();
 const router = useRouter();
 const route = useRoute();
 
-
-
-const continueRead = ref({
+const emptyReading = () => ({
   chapterId: 0,
   chapterName: '',
   chapterNumber: 0,
   page: 0,
 });
+const continueRead = ref(emptyReading());
 
 const chapterList = ref<chapterType[]>([]);
 const chapterKeyword = ref('');
+const chapterFilter = computed(() => chapterKeyword.value.trim().toLowerCase());
 const visibleChapterList = computed(() => {
-  const keyword = chapterKeyword.value.trim().toLowerCase();
+  const keyword = chapterFilter.value;
   if (!keyword) return chapterList.value;
   return chapterList.value.filter((item: any) => {
     const name = String(item?.chapterName || '').toLowerCase();
@@ -406,29 +402,29 @@ const visibleChapterList = computed(() => {
 });
 const editMangaDialog = ref(false);
 
-let mangaInfo = reactive<mangaType>(mangaInit);
+const mangaInfo = ref(createMangaInfo());
 
-let hasLatest = ref(false);
+const hasLatest = ref(false);
 
-let banner = ref<metaType[]>([]);
-let covers = ref<metaType[]>([]);
-let character = ref<metaType[]>([]);
-let mangaCover = ref<string>('');
+const banner = ref<metaType[]>([]);
+const covers = ref<metaType[]>([]);
+const character = ref<metaType[]>([]);
+const mangaCover = ref<string>('');
 const checkingStorage = ref(false);
 const {canLoadImages, beginImageLoad, applyAvailability, loadMetaImage, loadCover} = useMangaImages();
-let isCollect = ref(false);
-let editTagsDialog = ref(false);
-let editCover = ref(false);
-let editMetasDialog = ref(false);
-let mangaShareDialog = ref(false);
-let bannerModel = ref<string>('toptoon');
-let bannerBg = ref<metaType>();
+const isCollect = ref(false);
+const editTagsDialog = ref(false);
+const editCover = ref(false);
+const editMetasDialog = ref(false);
+const mangaShareDialog = ref(false);
+const bannerModel = ref<string>('toptoon');
+const bannerBg = ref<metaType>();
 const visibleBanners = computed(() => banner.value.filter(item => item.blob));
 const bannerForeground = computed(() => visibleBanners.value.find(item => item !== bannerBg.value));
-let hasManyCover = ref(false);
+const hasManyCover = computed(() => covers.value.length > 0);
 
-let sourceWebsite = ref('');
-let coverError = ref(false);
+const sourceWebsite = computed(() => mangaInfo.value.media?.sourceWebsite || '');
+const coverError = ref(false);
 
 const interval = ref(6 * 1000);
 
@@ -520,9 +516,14 @@ onMounted(async () => {
 // 监听 mangaId 变化（切换漫画时重新加载）
 watch(mangaId, async (newId) => {
   if (!newId) return;
-  Object.assign(mangaInfo, mangaInit);
+  mangaInfo.value = createMangaInfo();
+  isCollect.value = false;
+  hasLatest.value = false;
+  continueRead.value = emptyReading();
+  chapterKeyword.value = '';
   chapterList.value = [];
   banner.value = [];
+  covers.value = [];
   character.value = [];
   mangaCover.value = '';
   coverError.value = false;
@@ -550,16 +551,17 @@ async function refresh_continue_reading() {
 }
 
 async function get_first_chapter() {
-  const id = mangaInfo.mangaId;
+  const id = mangaInfo.value.mangaId;
   if (!id) return;
-  continueRead.value = await chapterApi.get_first(id, 'number');
+  const first = await chapterApi.get_first(id, 'number');
+  if (mangaId.value === id) continueRead.value = first;
 }
 
 async function get_latest_reading() {
-  const id = mangaInfo.mangaId;
+  const id = mangaInfo.value.mangaId;
   if (!id) return;
   const latest = await lastesApi.get_latest(id);
-  if (!latest) return;
+  if (!latest || mangaId.value !== id) return;
   if (latest.finish && latest.nextChapter) {
     continueRead.value = latest.nextChapter;
     continueRead.value.page = 1;
@@ -587,15 +589,15 @@ async function go_chapter() {
   router.push({
     path: `/reader/${chapterInfo.chapterId}`,
     query: {
-      mediaId: String(mangaInfo.mediaId),
-      mangaId: String(mangaInfo.mangaId),
+      mediaId: String(mangaInfo.value.mediaId),
+      mangaId: String(mangaInfo.value.mangaId),
     },
   });
 }
 
 function go_chapter_list() {
-  listState.remove(themeListKeys.chapter(mangaInfo.mangaId));
-  router.push(`/manga/${mangaInfo.mangaId}/chapters`);
+  listState.remove(themeListKeys.chapter(mangaInfo.value.mangaId));
+  router.push(`/manga/${mangaInfo.value.mangaId}/chapters`);
 }
 
 async function recheckStorage() {
@@ -617,40 +619,37 @@ async function render_meta() {
   const signal = beginImageLoad();
   const info = await mangaApi.get_manga_info(id);
   if (signal.aborted || mangaId.value !== id) return;
-  Object.assign(mangaInfo, info, {availability: info.availability});
+  mangaInfo.value = { ...createMangaInfo(), ...info };
+  const manga = mangaInfo.value;
   applyAvailability(info.availability);
   if (!canLoadImages.value) editCover.value = false;
-  if (mangaInfo?.media?.sourceWebsite) {
-    sourceWebsite.value = mangaInfo?.media?.sourceWebsite;
-  }
 
   mangaCover.value = '';
-  void loadCover(id, mangaInfo.mangaCover, mangaInfo.updateTime, signal).then(cover => {
+  void loadCover(id, manga.mangaCover, manga.updateTime, signal).then(cover => {
     if (signal.aborted) return;
     coverError.value = false;
     mangaCover.value = cover;
   });
 
-  const metas = mangaInfo.metas ?? [];
+  const metas = manga.metas ?? [];
 
   const title = metas.find((item: metaType) => item.metaName === 'title')?.metaContent;
-  if (title) mangaInfo.title = title;
+  if (title) manga.title = title;
 
   const author = metas.find((item: metaType) => item.metaName === 'author')?.metaContent;
-  if (author) mangaInfo.author = author;
+  if (author) manga.author = author;
 
   const publishDate = metas.find((item: metaType) => item.metaName === 'publishDate')?.metaContent;
-  if (publishDate) mangaInfo.publishDate = publishDate;
+  if (publishDate) manga.publishDate = publishDate;
 
   const describe = metas.find((item: metaType) => item.metaName === 'describe')?.metaContent;
-  if (describe) mangaInfo.describe = describe;
+  if (describe) manga.describe = describe;
 
   const star = metas.find((item: metaType) => item.metaName === 'star')?.metaContent;
-  if (star) mangaInfo.star = star;
+  if (star) manga.star = star;
   const imageMetas = metas.filter(item => item.hasImageFile ?? Boolean(item.metaFile));
 
   covers.value = imageMetas.filter(item => item.metaName === 'cover' && item.metaFile);
-  hasManyCover.value = covers.value.length > 0;
 
   banner.value = imageMetas.filter(item => /banner/.test(item.metaName));
   bannerBg.value = banner.value.find(isBannerBackground);
@@ -670,13 +669,13 @@ async function render_meta() {
 }
 
 async function render_chapter_list() {
-  const id = mangaInfo.mangaId;
+  const id = mangaInfo.value.mangaId;
   if (!id) return;
-  const chapterListResponse = await chapterApi.get({mangaId: id, mediaId: mangaInfo.mediaId, order: userConfig.chapterOrder});
+  const chapterListResponse = await chapterApi.get({mangaId: id, mediaId: mangaInfo.value.mediaId, order: userConfig.chapterOrder});
   if (mangaId.value !== id) return;
   const availability = chapterListResponse.availability;
   if (availability && availability.status !== 'available') {
-    mangaInfo.availability = availability;
+    mangaInfo.value.availability = availability;
     applyAvailability(availability);
     editCover.value = false;
   }
@@ -717,15 +716,18 @@ function character_wheel(event: any) {
 }
 
 async function get_collect_status() {
-  if (!mangaInfo.mangaId) return;
-  isCollect.value = await collectApi.is_collect('manga', mangaInfo.mangaId);
+  const id = mangaInfo.value.mangaId;
+  if (!id) return;
+  const collected = await collectApi.is_collect('manga', id);
+  if (mangaId.value === id) isCollect.value = collected;
 }
 
 async function download_manga() {
-  if (!mangaInfo.mangaId) return;
+  const { mangaId, mangaName } = mangaInfo.value;
+  if (!mangaId) return;
   try {
     const downloads = useDownloadsStore();
-    const count = await downloads.enqueueManga({ mangaId: mangaInfo.mangaId, mangaName: mangaInfo.mangaName });
+    const count = await downloads.enqueueManga({ mangaId, mangaName });
     ElMessage.success(count ? `已加入 ${count} 个章节下载任务` : '该漫画暂无可下载章节');
   } catch (e: any) {
     ElMessage.error(e?.message || '加入下载队列失败');
@@ -733,18 +735,14 @@ async function download_manga() {
 }
 
 async function collect_manga() {
-  if (!mangaInfo.mangaId) return;
-  await collectApi.add_collect(
-    Object.assign(mangaInfo, {
-      collectType: 'manga',
-    })
-  );
+  if (!mangaInfo.value.mangaId) return;
+  await collectApi.add_collect({ ...mangaInfo.value, collectType: 'manga' });
   get_collect_status();
 }
 
 async function remove_collect() {
-  if (!mangaInfo.mangaId) return;
-  await collectApi.remove_collect('manga', mangaInfo.mangaId);
+  if (!mangaInfo.value.mangaId) return;
+  await collectApi.remove_collect('manga', mangaInfo.value.mangaId);
   get_collect_status();
 }
 
@@ -752,13 +750,13 @@ function open_covers_edit() {
   if (!canLoadImages.value) return;
   editCover.value = true;
   covers.value.forEach(async (item: metaType) => {
-    item.active = item.metaFile === mangaInfo.mangaCover;
+    item.active = item.metaFile === mangaInfo.value.mangaCover;
     item.blob = await loadMetaImage(item);
   });
 }
 
 function update_tags(tagsParams: tagItemType[]) {
-  mangaInfo.tags = tagsParams;
+  mangaInfo.value.tags = tagsParams;
 }
 
 const batch = useBatchSelection()
