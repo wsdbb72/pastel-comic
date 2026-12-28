@@ -41,6 +41,7 @@ const navigationStore = useNavigationStore()
 const error = ref('')
 const ready = ref(false)
 const mangaName = ref('')
+let prepareId = 0
 
 function restoreStatusBar() {
   const dark = preferencesStore.shellTheme === 'D'
@@ -64,6 +65,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onVisibilityChange)
 })
 onBeforeUnmount(() => {
+  prepareId++
   readerImageQualityOverride.value = undefined
   flushLatestProgress()
   setImmersive(false)
@@ -71,7 +73,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 
-const readerRoutes = new Set(['flow', 'single', 'double', 'half', 'pdfView'])
+const imageModes = new Set(['flow', 'single', 'double', 'half'])
 const readerMode = computed(() => String(route.query.readerMode || 'flow'))
 const readerComponent = computed(() => {
   const readers = {
@@ -85,6 +87,7 @@ const readerComponent = computed(() => {
 })
 
 async function prepareReader() {
+  const current = ++prepareId
   ready.value = false
   error.value = ''
   mangaName.value = ''
@@ -95,14 +98,10 @@ async function prepareReader() {
   }
 
   try {
-    let chapter: { mangaId?: number; mediaId?: number; chapterType?: string; chapterPath?: string } | null = null
-    let mangaId = Number(route.query.mangaId)
-    let mediaId = Number(route.query.mediaId)
     const requestedMode = String(route.query.readerMode || '')
-    if (!mangaId || !mediaId || !readerRoutes.has(requestedMode)) {
-      chapter = await chapterApi.get_by_id(chapterId)
-    }
-    chapter ||= { mangaId, mediaId }
+    // 同一本漫画可以混排图片章和 PDF 章，章节类型以本次查询为准。
+    const chapter = await chapterApi.get_by_id(chapterId)
+    if (current !== prepareId) return
     if (!chapter?.mangaId || !chapter?.mediaId) throw new Error('章节不存在或无权访问')
 
     // 阅读模式来自漫画配置；接口暂时不可用时仍可用条漫模式打开阅读器。
@@ -110,19 +109,12 @@ async function prepareReader() {
     try {
       manga = await mangaApi.get_manga_info(Number(chapter.mangaId))
     } catch (cause) {
+      if (current !== prepareId) return
       console.warn('读取漫画阅读模式失败，使用条漫模式:', cause)
     }
-    mangaName.value = displayMangaName(
-      { mangaId: Number(chapter.mangaId), mangaName: manga?.mangaName, title: manga?.title, subTitle: manga?.subTitle, mangaPath: manga?.mangaPath },
-      '漫画',
-    )
-    // 双页的初始左右顺序来自漫画记录。新漫画在扫描入库时会继承媒体库配置；
-    // 旧数据或接口暂时不可用时按数据库默认值 1（从右到左）处理。
-    browseStore.readerFlags.direction = Number(manga?.direction ?? 1) === 1
-    readerUi.ensureDirection(browseStore.readerFlags.direction ? 'rtl' : 'ltr')
-    const browseType = chapter.chapterType === 'pdf'
-      ? 'pdfView'
-      : readerRoutes.has(requestedMode) ? requestedMode : (manga?.browseType && readerRoutes.has(manga.browseType) ? manga.browseType : 'flow')
+    if (current !== prepareId) return
+    const imageMode = imageModes.has(requestedMode) ? requestedMode : manga.browseType
+    const browseType = chapter.chapterType === 'pdf' ? 'pdfView' : imageModes.has(imageMode) ? imageMode : 'flow'
 
     const query = {
       ...route.query,
@@ -135,8 +127,18 @@ async function prepareReader() {
       || route.query.mangaId !== query.mangaId
       || route.query.chapterId !== query.chapterId
       || route.query.readerMode !== query.readerMode) {
-      await router.replace({ name: 't-reader', params: { chapterId }, query })
+      const failure = await router.replace({ name: 't-reader', params: { chapterId }, query })
+      if (current !== prepareId || failure) return
     }
+
+    mangaName.value = displayMangaName(
+      { mangaId: Number(chapter.mangaId), mangaName: manga?.mangaName, title: manga?.title, subTitle: manga?.subTitle, mangaPath: manga?.mangaPath },
+      '漫画',
+    )
+    // 双页的初始左右顺序来自漫画记录。新漫画在扫描入库时会继承媒体库配置；
+    // 旧数据或接口暂时不可用时按数据库默认值 1（从右到左）处理。
+    browseStore.readerFlags.direction = Number(manga?.direction ?? 1) === 1
+    readerUi.ensureDirection(browseStore.readerFlags.direction ? 'rtl' : 'ltr')
 
     // 阅读内容使用 1 起始的 browseStore.page。
     // 首页/历史/书签会在跳转前通过 pageJump 传入上次阅读页码。
@@ -150,10 +152,12 @@ async function prepareReader() {
     browseStore.pdfPath = ''
     browseStore.imageLoaded = false
     browseStore.lastPageCount = 0
+    browseStore.modeAnchorHalfPage = 0
     browseStore.page = Math.max(1, Number(pendingPage) || 1)
 
     ready.value = true
   } catch (cause) {
+    if (current !== prepareId) return
     console.error('打开阅读器失败:', cause)
     error.value = '无法打开该章节'
   }

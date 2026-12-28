@@ -67,6 +67,7 @@ import ReaderShell from './components/reader/reader-shell.vue'
 import ReaderPageImage from './components/reader/reader-page-image.vue'
 import ImagesLoader from './components/imagesLoader.vue'
 
+defineOptions({ name: 'DoubleReader' })
 const props = withDefaults(defineProps<{ mangaName?: string }>(), { mangaName: '' })
 const route = useRoute()
 const browseStore = useBrowseStore()
@@ -86,6 +87,10 @@ const prefetcher = useReaderPrefetch()
 const chapterId = computed(() => Number(route.params.chapterId) || Number(route.query.chapterId) || browseStore.chapterId)
 const mangaId = computed(() => Number(route.query.mangaId) || Number(browseStore.mangaId) || 0)
 const sourceCount = computed(() => browseStore.imagePathList.length)
+const stillDecompressing = computed(() => {
+  const manifest = readerUi.manifest
+  return manifest && !manifest.complete && manifest.pageCount > sourceCount.value
+})
 const pageCount = computed(() => Math.max(0, Number(browseStore.pageCount) || 0))
 const isRtl = computed(() => readerUi.effectiveDirection === 'rtl')
 
@@ -118,7 +123,7 @@ function displayPage(next: number, persist = true) {
   const index = (next - 1) * 2
   browseStore.pageImage = browseStore.imagePathList[index] || ''
   browseStore.imageLoaded = true
-  const atEnd = next >= pageCount.value
+  const atEnd = !stillDecompressing.value && next >= pageCount.value
   if (persist) browseStore.schedule_save_latest(atEnd)
   readerUi.setFinished(atEnd)
   prefetchAround(next)
@@ -173,13 +178,13 @@ const {
 function onLoaderPage(value: number) {
   const count = pageCount.value
   if (count <= 0) return
-  const manifest = readerUi.manifest
-  const stillDecompressing = Boolean(manifest && !manifest.complete && manifest.pageCount > count)
-  if (stillDecompressing && value < intendedPage.value) {
-    displayPage(Math.min(intendedPage.value, count), false)
+  // 部分解压时 loader 回传的是暂时可见的跨页，保留原目标直到对应原图就绪。
+  const target = Math.max(value, intendedPage.value)
+  if (stillDecompressing.value && target > count) {
+    displayPage(count, false)
     return
   }
-  commitPage(value)
+  commitPage(target)
 }
 
 function handleImageLoaded() {
@@ -244,8 +249,6 @@ watch(() => browseStore.readerActionTick.toggleRemoveFirst, (v, ov) => {
   if (v > (ov || 0)) browseStore.readerFlags.removeFirst = !browseStore.readerFlags.removeFirst
 })
 
-void loaderRef
-void surfaceRef
 void props
 </script>
 

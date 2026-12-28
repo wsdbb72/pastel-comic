@@ -8,6 +8,11 @@ const { t } = i18n.global
 
 export type ReaderMode = 'flow' | 'single' | 'double' | 'half' | 'pdfView'
 
+function pageFromHalfPage(halfPage: number, mode: string) {
+	if (mode === 'half') return halfPage
+	return Math.ceil(halfPage / (mode === 'double' ? 4 : 2))
+}
+
 /** 章节切换、模式切换与返回详情在顶栏、底栏、章节抽屉和快捷键之间共用。 */
 export function useReaderChapterActions() {
 	const route = useRoute()
@@ -33,18 +38,19 @@ export function useReaderChapterActions() {
 		const target = Number(chapterId)
 		if (!Number.isFinite(target) || target <= 0) return
 		if (target === Number(browseStore.chapterId)) return
+		// 同步取走旧章的待保存快照，不让网络延迟阻塞连续切章。
+		void browseStore.flush_save_latest()
 		readerUi.closePanels()
 		readerUi.resetChapter()
 		browseStore.page = 1
 		browseStore.pageImage = ''
 		const isReaderRoute = route.name === 't-reader'
+		const query = { ...route.query }
+		delete query.readerMode
 		void router.replace({
 			name: isReaderRoute ? 't-reader' : (route.name as string),
 			params: isReaderRoute ? { chapterId: target } : { ...route.params, chapterId: target },
-			query: {
-				...route.query,
-				chapterId: String(target),
-			},
+			query: { ...query, chapterId: String(target) },
 		})
 	}
 
@@ -76,6 +82,12 @@ export function useReaderChapterActions() {
 
 	function changeMode(mode: ReaderMode) {
 		if (String(route.query.readerMode || 'flow') === mode) return
+		// 往返切换时保留跨页中的第二张、原图中的第二半。翻页后再按当前页重新定位。
+		if (pageFromHalfPage(browseStore.modeAnchorHalfPage, browseStore.browseType) !== browseStore.page) {
+			browseStore.modeAnchorHalfPage = browseStore.browseType === 'half'
+				? browseStore.page : browseStore.sourcePage * 2 - 1
+		}
+		browseStore.page = pageFromHalfPage(browseStore.modeAnchorHalfPage, mode)
 		readerUi.closePanels()
 		readerUi.resetZoom()
 		readerUi.setFinished(false)

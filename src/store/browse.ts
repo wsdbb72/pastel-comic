@@ -12,7 +12,43 @@ import { ObjectFit } from '@/type/store';
 import { mangaType } from '@/type/manga';
 import { RouteLocationNormalizedLoaded } from 'vue-router';
 import { preferencesStore } from '@/store/preferences';
+import { useReaderUiStore } from '@/store/reader';
 import { localStorageCache } from '@/utils/persistence';
+
+type LatestProgress = Parameters<typeof latestApi.add>[0];
+let latestSaveTimer: ReturnType<typeof setTimeout> | undefined;
+let latestSavePending: LatestProgress | null = null;
+
+function modePageCount(sourceCount: number, mode: string) {
+	if (mode === 'double') return Math.ceil(sourceCount / 2);
+	if (mode === 'half') return sourceCount * 2;
+	return sourceCount;
+}
+
+interface ProgressSource {
+	mangaId: number;
+	chapterId: number;
+	page: number;
+	pageCount: number;
+	browseType: string;
+	imagePathList: string[];
+}
+
+function snapshotProgress(state: ProgressSource, lastImageShown: boolean): LatestProgress | null {
+	const mangaId = Number(state.mangaId);
+	const chapterId = Number(state.chapterId);
+	const page = Number(state.page);
+	const available = Number(state.pageCount);
+	if (!state.imagePathList.length || ![mangaId, chapterId, page, available].every(value => Number.isFinite(value) && value > 0)) return null;
+	// 解压初期可能只返回第一张图，临时列表的末页不能算作整章读完。
+	const manifest = useReaderUiStore().manifest;
+	const partial = manifest?.chapterId === chapterId && !manifest.complete && manifest.pageCount > state.imagePathList.length;
+	const count = partial ? modePageCount(manifest.pageCount, state.browseType) : available;
+	const finish = !partial && (lastImageShown || page >= count);
+	// 普通章节刚打开时保留原进度，单页章节或已完整显示的短章仍需记录完结。
+	if (page === 1 && !finish) return null;
+	return { mangaId, chapterId, page, count, finish };
+}
 
 /**
  * 共用阅读器的状态，以及阅读内容组件仍依赖的兼容字段。
@@ -24,9 +60,6 @@ import { localStorageCache } from '@/utils/persistence';
  * 等旧阅读内容组件不再复用后，再将阅读器状态整体迁出；迁移前不要维护两套
  * page/imagePathList/readerActionTick，以免出现双向同步和页码覆盖问题。
  */
-let latestSaveTimer: ReturnType<typeof setTimeout> | undefined;
-let latestSavePending: { lastImageShown: boolean; owner: any } | null = null;
-
 const useBrowseStore = defineStore('browse', {
 	state: () => ({
 		pulling: false,
@@ -47,6 +80,8 @@ const useBrowseStore = defineStore('browse', {
 		// 旧阅读器会话状态；新主题仅可通过 legacy reader 兼容层间接使用。
 		// 当前页码
 		page: 1,
+		// 模式切换前的精确位置，以半页为单位，切章时清空。
+		modeAnchorHalfPage: 0,
 		// 当前图片路径 用于书签 与 下载图片
 		pageImage: '',
 		// 获取书签列表
@@ -112,7 +147,7 @@ const useBrowseStore = defineStore('browse', {
 					return chapterOrderBy;
 				default:
 					return mangaOrderBy;
-			};
+			}
 		},
 		/**
 		 * @description: 当前章节
@@ -135,14 +170,6 @@ const useBrowseStore = defineStore('browse', {
 		 * @returns 
 		 */
 		pageCount: (state) => {
-			if (state.browseType === 'double') {
-				return Math.ceil(state.imagePathList.length / 2);
-			}
-
-			if (state.browseType === 'half') {
-				return state.imagePathList.length * 2;
-			}
-
 			if (state.browseType === 'flow') {
 				const length = state.imagePathList.length;
 				if (length === 0) {
@@ -152,38 +179,24 @@ const useBrowseStore = defineStore('browse', {
 				}
 			}
 
-			return state.imagePathList.length;
+			return modePageCount(state.imagePathList.length, state.browseType);
 		},
 
-		/**
-		 * 书签展示状态
-		 * @param state 
-		 */
-		bookmarkShow: (state) => {
-			let page = state.page;
+		/** 书签和模式切换共用从 1 起算的原图页码，双页取跨页中的第一张。 */
+		sourcePage: (state) => {
+			const page = Math.max(1, Math.floor(Number(state.page) || 1));
+			if (state.browseType === 'double') return page * 2 - 1;
+			if (state.browseType === 'half') return Math.ceil(page / 2);
+			return page;
+		},
 
-			if (state.browseType === 'double') {
-				page = page * 2 - 1;
-			}
+		currentBookmark(): bookmarkType | undefined {
+			return this.bookmarkList.find(bookmark =>
+				Number(bookmark.chapterId) === Number(this.chapterId) && Number(bookmark.page) === this.sourcePage);
+		},
 
-			if (state.browseType === 'half') {
-				page = Math.ceil(page / 2);
-			}
-
-			// 通过章节与页码判断书签展示
-			for (let i = 0; i < state.bookmarkList.length; i++) {
-				const bookmark = state.bookmarkList[i];
-
-				if (state.chapterId != bookmark.chapterId) {
-					continue;
-				}
-
-				if (bookmark.page == page) {
-					return true;
-				}
-			}
-
-			return false
+		bookmarkShow(): boolean {
+			return Boolean(this.currentBookmark);
 		},
 
 		flowViewStyle: (state) => {
@@ -273,24 +286,11 @@ const useBrowseStore = defineStore('browse', {
 		 * @return {*}
 		 */
 		async toggle_bookmark() {
-			// 计算特殊页码
-			let page = this.page;
-			if (this.browseType === 'double') {
-				page = page * 2 - 1;
-			}
-
-			if (this.browseType === 'half') {
-				page = Math.ceil(page / 2);
-			}
-
-			if (this.bookmarkShow) {
-				// 已存在书签 删除书签
-				const bookmark = this.bookmarkList.find((bookmark) => {
-					return bookmark.chapterId === this.chapterId && bookmark.page === page;
-				});
-				if (!bookmark) return;
+			const bookmark = this.currentBookmark;
+			if (bookmark) {
 				await bookmarkApi.delete(bookmark.bookmarkId);
 			} else {
+				const page = this.sourcePage;
 				let pageImage = this.pageImage;
 				if (!pageImage) {
 					const index = page - 1;
@@ -317,7 +317,7 @@ const useBrowseStore = defineStore('browse', {
 		 * @description: 更新书签列表
 		 */
 		async load_bookmark_list() {
-			this.bookmarkList = (await bookmarkApi.get()).list;
+			this.bookmarkList = (await bookmarkApi.get())?.list || [];
 		},
 
 		/**
@@ -361,42 +361,26 @@ const useBrowseStore = defineStore('browse', {
 		 * @description: 保存最近阅读
 		 */
 		async save_latest(lastImageShown: boolean = false) {
-			const mangaId = Number(this.mangaId);
-			const chapterId = Number(this.chapterId);
-			const page = Number(this.page);
-			const count = Number(this.pageCount);
-
-			// 刚开始观看不保留记录
-			if (page < 2) return;
-			// 切换章节或阅读模式时可能正处于路由更新的中间态，不发送无法通过后端校验的数据。
-			if (!Number.isFinite(mangaId) || mangaId <= 0
-				|| !Number.isFinite(chapterId) || chapterId <= 0
-				|| !Number.isFinite(page) || page < 0
-				|| !Number.isFinite(count) || count < 0) return;
-			await latestApi.add({
-				mangaId,
-				chapterId,
-				page,
-				count,
-				finish: lastImageShown || page >= count - 1
-			});
+			const progress = snapshotProgress(this, lastImageShown);
+			if (progress) await latestApi.add(progress);
 		},
 
 		/**
 		 * 防抖保存最近阅读进度：连续翻页时只保留最后一次进度，并在空闲 650ms 后同步。
 		 */
 		schedule_save_latest(lastImageShown: boolean = false) {
-			const owner = this;
-			const merged = Boolean(latestSavePending?.lastImageShown || lastImageShown);
-			latestSavePending = { lastImageShown: merged, owner };
+			const progress = snapshotProgress(this, lastImageShown);
+			if (!progress) return;
+			if (latestSavePending) {
+				if (latestSavePending.mangaId !== progress.mangaId || latestSavePending.chapterId !== progress.chapterId) {
+					void this.flush_save_latest();
+				} else {
+					progress.finish ||= latestSavePending.finish;
+				}
+			}
+			latestSavePending = progress;
 			if (latestSaveTimer) clearTimeout(latestSaveTimer);
-			latestSaveTimer = setTimeout(() => {
-				latestSaveTimer = undefined;
-				const pending = latestSavePending;
-				latestSavePending = null;
-				if (!pending) return;
-				void pending.owner.save_latest(pending.lastImageShown).catch(() => {});
-			}, 650);
+			latestSaveTimer = setTimeout(() => void this.flush_save_latest(), 650);
 		},
 
 		async flush_save_latest() {
@@ -408,7 +392,7 @@ const useBrowseStore = defineStore('browse', {
 			latestSavePending = null;
 			if (!pending) return;
 			try {
-				await pending.owner.save_latest(pending.lastImageShown);
+				await latestApi.add(pending);
 			} catch { /* ignore */ }
 		},
 
