@@ -154,22 +154,45 @@ import serveSettingApi from '@/api/serve-setting'
 import ReaderCompressionSettings from '@/components/reader-compression-settings.vue'
 import CoverCompressionSettings from '@/components/cover-compression-settings.vue'
 
-const form = reactive({
-  scan: { engine: 'template-v2' as string, interval: '', mediaPosterInterval: '', reloadCover: 0, ignoreHiddenFiles: 0, createMediaPoster: 0 },
-  sync: { interval: '' },
-  ssl: { pem: '', key: '' },
-  compress: { saveDuration: 30, sync: 1 },
-  queue: {
-    worker: { mode: 'embedded' },
-    workers: { background: { concurrency: 1 }, compress: { concurrency: 1 } },
-    attempts: 3, timeout: 120000, pollIntervalMs: 1000
-  },
-})
+function createDefaultForm() {
+  return {
+    scan: { engine: 'template-v2' as string, interval: '', mediaPosterInterval: '', reloadCover: 0, ignoreHiddenFiles: 0, createMediaPoster: 0 },
+    sync: { interval: '' },
+    ssl: { pem: '', key: '' },
+    compress: { saveDuration: 30, sync: 1 },
+    queue: {
+      worker: { mode: 'embedded' },
+      workers: { background: { concurrency: 1 }, compress: { concurrency: 1 } },
+      attempts: 3, timeout: 120000, pollIntervalMs: 1000
+    },
+  }
+}
+
+function isPlainObject(value: unknown): value is Record<string, any> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function mergeDefaults<T extends Record<string, any>>(defaults: T, source: unknown): T {
+  const result: Record<string, any> = {}
+  const src = isPlainObject(source) ? source : {}
+  for (const key of Object.keys(defaults)) {
+    const defVal = defaults[key]
+    const srcVal = src[key]
+    if (isPlainObject(defVal)) {
+      result[key] = mergeDefaults(defVal, srcVal)
+    } else {
+      result[key] = srcVal !== undefined && srcVal !== null ? srcVal : defVal
+    }
+  }
+  return result as T
+}
+
+const form = reactive(createDefaultForm())
 
 async function loadSettings() {
   try {
     const res = await serveSettingApi.get()
-    if (res) Object.assign(form, res)
+    if (res) Object.assign(form, mergeDefaults(createDefaultForm(), res))
   } catch { /* ignore */ }
 }
 

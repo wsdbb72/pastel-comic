@@ -134,8 +134,8 @@ const order = computed<string>({
 
 const sortOptions = [
   { label: '最近更新', value: 'updateTimeDesc' },
-  { label: '最早更新', value: 'updateTimeAsc' },
-  { label: '名称正序', value: 'nameAsc' },
+  { label: '最早更新', value: 'updateTime' },
+  { label: '名称正序', value: 'name' },
   { label: '名称倒序', value: 'nameDesc' },
   { label: 'ID 正序', value: 'id' },
 ]
@@ -148,8 +148,6 @@ function search() {
 
 function setOrder(value: string) {
   order.value = value
-  page.value = 1
-  loadData()
 }
 
 let loadScheduled = false
@@ -202,6 +200,12 @@ watch(() => route.params.mediaId, () => {
   mediaName.value = ''
   loadData()
 }, { immediate: true })
+
+// 监听全局排序变化（含顶栏排序切换）
+watch(() => userConfig.order, () => {
+  page.value = 1
+  loadData()
+})
 
 watch([pageSize, measurementReady], ([value, ready], [oldValue, oldReady]) => {
   if (ready && (value !== oldValue || !oldReady)) loadData()
