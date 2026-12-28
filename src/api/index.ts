@@ -1,11 +1,49 @@
-import Axios from 'axios';
+import Axios, {AxiosError, type AxiosRequestTransformer, type AxiosResponse, type InternalAxiosRequestConfig} from 'axios';
 import {Cookies} from '@/utils';
 import router from '@/router';
+import {getSessionBlobSignal, sessionStore} from '@/store/session';
 import Response from '@/type/response';
 
 // 接口路径的设置
 const url = import.meta.env.DEV ? import.meta.env.VITE_APP_PROXY_HTTP_URL : import.meta.env.VITE_APP_PATH;
 let lastTokenErrorAt = 0;
+
+function isApiRequest({baseURL, url: path}: InternalAxiosRequestConfig) {
+  try {
+    // 用 Axios 的拼接规则处理相对路径和 //host，再按浏览器实际使用的协议、主机、端口比对。
+    const target = new URL(Axios.getUri({baseURL, url: path}), document.baseURI);
+    return target.origin === new URL(url || '/', window.location.href).origin;
+  } catch {
+    return false;
+  }
+}
+
+export const setApiToken: AxiosRequestTransformer = function (data, headers) {
+  const token = isApiRequest(this) && Cookies.getToken();
+  if (!token) {
+    headers.delete('token');
+    return data;
+  }
+  headers.set('token', token);
+  // 封面等二进制内容仅在本次会话内有效，保留组件本身的取消信号。
+  if (this.responseType === 'blob') {
+    const sessionSignal = getSessionBlobSignal();
+    if (!this.signal) this.signal = sessionSignal;
+    else if (this.signal instanceof AbortSignal && AbortSignal.any) {
+      this.signal = AbortSignal.any([this.signal, sessionSignal]);
+    }
+  }
+  return data;
+};
+
+function handleTokenError(config: InternalAxiosRequestConfig) {
+  // 外部分享链接和上个账号迟到的错误都不能清掉当前登录态。
+  if (!isApiRequest(config) || (config.headers.get('token') || '') !== Cookies.getToken()) return;
+  sessionStore.logout();
+  if (router.currentRoute.value?.name !== 't-login') {
+    router.replace({name: 't-login'});
+  }
+}
 
 /**
  * 创建默认接口请求设置
@@ -21,10 +59,8 @@ const ajax = Axios.create({
     'Content-Type': 'application/json; charset=UTF-8',
   },
   transformRequest: [
+    setApiToken,
     (data, headers) => {
-      // 设置请求头
-      headers['token'] = Cookies.getToken();
-
       // 判断是否为FormData或不需要JSON转换的情况
       const contentType = headers['Content-Type'] || headers['content-type'];
       const isFormData = data instanceof FormData;
@@ -59,6 +95,8 @@ const ajax = Axios.create({
   ],
   transformResponse: [
     function (response: Response) {
+      // Blob.text() 是异步的，交给响应拦截器处理。
+      if (response instanceof Blob) return response;
       // 修复类型错误，确保response符合Response类型
       response = response || {code: 200, message: '', data: null};
 
@@ -115,14 +153,12 @@ const ajax = Axios.create({
       }
 
       // 初次部署
-      if (response.status === 'first deploy') {
+      if (response.status === 'first deploy' && isApiRequest(this)) {
         router.push('/init');
       }
 
-      // 登录信息错误，跳转到登录页（并发请求去重，已在登录页不重复跳转）。
-      if (isTokenError && !suppressTokenSpam && router.currentRoute.value?.name !== 't-login') {
-        router.push({ name: 't-login' });
-      }
+      // 消息可以去重，失效凭证必须每次清理。
+      if (isTokenError) handleTokenError(this);
 
       // 处理时间格式 —— 兼容:ISO字符串、Date对象、数字/字符串形式的毫秒或秒级时间戳
       // 无效时间不要覆盖成 "Invalid Date" 字符串
@@ -159,7 +195,7 @@ const ajax = Axios.create({
             normalizeTimes(val, depth + 1);
             continue;
           }
-          if (TIME_KEY_RE.test(key) && val !== null && val !== undefined && val !== '') {
+          if (key !== 'expiresAt' && TIME_KEY_RE.test(key) && val !== null && val !== undefined && val !== '') {
             const d = toValidDate(val);
             node[key] = d ? d.toLocaleString() : '';
           }
@@ -173,6 +209,37 @@ const ajax = Axios.create({
     },
   ],
 });
+
+// 下载接口即使返回 HTTP 200 也可能携带 JSON 业务错误。只读取 JSON 或小型错误体，避免展开整本漫画。
+async function decodeBlobError(response: AxiosResponse) {
+  const blob = response.data;
+  if (!(blob instanceof Blob)) return false;
+  const isJson = /[/+]json\b/i.test(blob.type || String(response.headers['content-type'] || ''));
+  if (!isJson && (blob.size > 64 * 1024 || !/^\s*\{/.test(await blob.slice(0, 64).text()))) return false;
+
+  try {
+    response.data = JSON.parse(await blob.text());
+  } catch {
+    if (!isJson) return false;
+    response.data = {message: '下载失败，服务器返回了无效的 JSON'};
+  }
+  if (response.data?.status === 'token error') handleTokenError(response.config);
+  return true;
+}
+
+ajax.interceptors.response.use(
+  async (response) => {
+    if (await decodeBlobError(response)) {
+      throw new AxiosError(response.data?.message || '下载失败', AxiosError.ERR_BAD_RESPONSE,
+        response.config, response.request, response);
+    }
+    return response;
+  },
+  async (error) => {
+    if (error.response) await decodeBlobError(error.response);
+    throw error;
+  },
+);
 
 /**
  * 将加载到的list进行排序

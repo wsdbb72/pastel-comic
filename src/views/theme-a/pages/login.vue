@@ -193,8 +193,8 @@ async function doLogin() {
     const res = await loginApi.login({ userName, passWord: password.value })
     if (res?.token && res?.serverKey) {
       session.start(res, { remember: remember.value })
-      void ensureReaderSession().catch(() => {})
-      await router.push('/')
+      await ensureReaderSession({ force: true }).catch(() => {})
+      if (session.isAuthenticated) await router.push('/')
     } else {
       error.value = res && res.token === undefined ? '用户名或密码错误' : '登录失败，请重试'
     }
