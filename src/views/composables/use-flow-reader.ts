@@ -22,28 +22,56 @@ export function useFlowReader(rootEl: Ref<HTMLElement | null>, options: FlowRead
   const scrollRootClass = options.scrollRootClass || injectedClass || ''
 
   let observer: IntersectionObserver | null = null
+  let mutationObserver: MutationObserver | null = null
+  let observedEls: HTMLElement[] = []
+  let observedRoot: HTMLElement | null = null
   let updatingFromScroll = false
   let lastScrollPage = -1
+  let reobserveScheduled = false
+  let disposed = false
+
+  function getScrollRoot() {
+    if (!rootEl.value) return null
+    return scrollRootClass && rootEl.value.closest(`.${scrollRootClass}`)
+      ? (rootEl.value.closest(`.${scrollRootClass}`) as HTMLElement | null)
+      : null
+  }
+
+  function queryElements() {
+    if (!rootEl.value) return []
+    return Array.from(rootEl.value.querySelectorAll<HTMLElement>(options.imgSelector))
+  }
+
+  function hasObservedTargetsChanged(els: HTMLElement[], scrollRoot: HTMLElement | null) {
+    if (scrollRoot !== observedRoot || els.length !== observedEls.length) return true
+    for (let i = 0; i < els.length; i++) {
+      if (els[i] !== observedEls[i]) return true
+    }
+    return false
+  }
 
   function setupObserver() {
     observer?.disconnect()
     observer = null
+    observedEls = []
+    observedRoot = null
+    lastScrollPage = -1
     if (!rootEl.value) return
-    const els = Array.from(rootEl.value.querySelectorAll<HTMLElement>(options.imgSelector))
+    const els = queryElements()
     if (!els.length) return
 
-    const scrollRoot =
-      scrollRootClass && rootEl.value.closest(`.${scrollRootClass}`)
-        ? (rootEl.value.closest(`.${scrollRootClass}`) as HTMLElement | null)
-        : null
+    const scrollRoot = getScrollRoot()
+    observedEls = els
+    observedRoot = scrollRoot
 
     observer = new IntersectionObserver(
       (entries) => {
         let bestIdx = -1
         let bestRatio = 0
-        for(const e of entries) {
+        for (const e of entries) {
           if (!e.isIntersecting) continue
-          const idx = Number((e.target as HTMLElement).dataset.idx || -1)
+          const rawIdx = (e.target as HTMLElement).dataset.idx
+          const idx = rawIdx !== undefined && rawIdx !== '' ? Number(rawIdx) : -1
           if (!Number.isFinite(idx) || idx < 0) continue
           if (e.intersectionRatio > bestRatio) {
             bestRatio = e.intersectionRatio
@@ -55,7 +83,7 @@ export function useFlowReader(rootEl: Ref<HTMLElement | null>, options: FlowRead
           updatingFromScroll = true
           globalData.page = bestIdx
           queueMicrotask(() => {
-            updatingFromScroll =false
+            updatingFromScroll = false
           })
         }
       },
@@ -64,7 +92,32 @@ export function useFlowReader(rootEl: Ref<HTMLElement | null>, options: FlowRead
     for (const el of els) observer.observe(el)
   }
 
+  function scheduleReobserve(force = false) {
+    if (reobserveScheduled && !force) return
+    reobserveScheduled = true
+    void nextTick(() => {
+      reobserveScheduled = false
+      if (disposed) return
+      const els = queryElements()
+      const scrollRoot = getScrollRoot()
+      if (force || hasObservedTargetsChanged(els, scrollRoot)) {
+        setupObserver()
+      }
+    })
+  }
+
+  function setupMutationObserver() {
+    mutationObserver?.disconnect()
+    mutationObserver = null
+    if (!rootEl.value || typeof MutationObserver === 'undefined') return
+    mutationObserver = new MutationObserver(() => {
+      scheduleReobserve()
+    })
+    mutationObserver.observe(rootEl.value, { childList: true })
+  }
+
   function scrollToPage(idx: number) {
+    lastScrollPage = -1
     if (!rootEl.value) return
     const el = rootEl.value.querySelector<HTMLElement>(`${options.imgSelector}[data-idx="${idx}"]`)
     if (!el) return
@@ -73,20 +126,36 @@ export function useFlowReader(rootEl: Ref<HTMLElement | null>, options: FlowRead
 
   onMounted(async () => {
     await nextTick()
+    if (disposed) return
+    setupMutationObserver()
     setupObserver()
     scrollToPage(Number(globalData.page || 0))
   })
 
   onBeforeUnmount(() => {
+    disposed = true
     observer?.disconnect()
     observer = null
+    mutationObserver?.disconnect()
+    mutationObserver = null
+    observedEls = []
+    observedRoot = null
+  })
+
+  watch(rootEl, () => {
+    setupMutationObserver()
+    scheduleReobserve(true)
   })
 
   watch(
-    () => options.filesLength(),
-    async () => {
-      await nextTick()
-      setupObserver()
+    [
+      () => options.filesLength(),
+      () => globalData.chapterId,
+      () => globalData.imgPathList,
+      () => (globalData.imgPathList || []).length,
+    ],
+    () => {
+      scheduleReobserve()
     }
   )
 
@@ -94,6 +163,7 @@ export function useFlowReader(rootEl: Ref<HTMLElement | null>, options: FlowRead
     () => globalData.page,
     (p) => {
       if (updatingFromScroll) return
+      lastScrollPage = -1
       const idx = Number(p || 0)
       if (!Number.isFinite(idx) || idx < 0) return
       scrollToPage(idx)
