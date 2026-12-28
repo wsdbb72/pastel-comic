@@ -119,11 +119,31 @@
             <div v-if="readerUi.quality === 'custom'" class="rsd-custom">
               <label class="rsd-field">
                 <span>{{ $t('reader.flowWidth') }} / px</span>
-                <input v-model.number="customWidth" class="rsd-number" type="number" min="320" max="4096" step="40" inputmode="numeric" />
+                <input
+                  v-model="customWidthInput"
+                  class="rsd-number"
+                  type="number"
+                  min="400"
+                  max="3200"
+                  step="40"
+                  inputmode="numeric"
+                  @blur="commitCustom"
+                  @keydown.enter.prevent="commitCustom"
+                />
               </label>
               <label class="rsd-field">
                 <span>{{ $t('reader.quality') }}</span>
-                <input v-model.number="customQuality" class="rsd-number" type="number" min="40" max="100" step="5" inputmode="numeric" />
+                <input
+                  v-model="customQualityInput"
+                  class="rsd-number"
+                  type="number"
+                  min="40"
+                  max="95"
+                  step="5"
+                  inputmode="numeric"
+                  @blur="commitCustom"
+                  @keydown.enter.prevent="commitCustom"
+                />
               </label>
             </div>
           </section>
@@ -148,20 +168,37 @@
               <span class="rsd-range-label">{{ $t('reader.flowWidth') }}</span>
               <input
                 class="rsd-range"
+                :class="{ 'is-auto': readerUi.flowWidth === 0 }"
                 type="range"
                 min="40"
                 max="100"
                 step="1"
                 :value="flowWidthDisplay"
-                :disabled="readerUi.flowWidth === 0"
                 :aria-label="$t('reader.flowWidth')"
                 @input="onFlowWidthInput"
               />
               <span class="rsd-range-value">{{ readerUi.flowWidth === 0 ? $t('reader.flowWidthAuto') : `${readerUi.flowWidth}%` }}</span>
             </div>
-            <button type="button" class="rsd-pill-btn" :class="{ 'is-active': readerUi.flowWidth === 0 }" @click="readerUi.setFlowWidth(0)">
-              {{ $t('reader.flowWidthAuto') }}
-            </button>
+            <div class="rsd-grid rsd-grid-2">
+              <button
+                type="button"
+                class="rsd-pill-btn"
+                :class="{ 'is-active': readerUi.flowWidth === 0 }"
+                :aria-pressed="readerUi.flowWidth === 0"
+                @click="readerUi.setFlowWidth(0)"
+              >
+                {{ $t('reader.flowWidthAuto') }}
+              </button>
+              <button
+                type="button"
+                class="rsd-pill-btn"
+                :class="{ 'is-active': readerUi.flowWidth > 0 }"
+                :aria-pressed="readerUi.flowWidth > 0"
+                @click="enableManualFlowWidth"
+              >
+                {{ $t('reader.qualityCustom') }}
+              </button>
+            </div>
           </section>
 
           <section class="rsd-section">
@@ -245,10 +282,11 @@ const tones: ReaderBackgroundTone[] = ['auto', 'black', 'paper', 'gray']
 
 const currentMode = computed(() => String(route.query.readerMode || 'flow'))
 const zoomPercent = computed(() => Math.round(readerUi.zoom * 100))
-const flowWidthDisplay = computed(() => readerUi.flowWidth || 100)
+const lastManualFlowWidth = ref(readerUi.flowWidth > 0 ? readerUi.flowWidth : 80)
+const flowWidthDisplay = computed(() => (readerUi.flowWidth > 0 ? readerUi.flowWidth : lastManualFlowWidth.value))
 
-const customWidth = ref(Number(readerImageQualityOverride.value?.width) || Number(userConfig.readImageCustomWidth) || 1080)
-const customQuality = ref(Number(readerImageQualityOverride.value?.quality) || Number(userConfig.readImageCustomQuality) || 80)
+const customWidthInput = ref(String(readerUi.customWidth || Number(userConfig.readImageCustomWidth) || 1200))
+const customQualityInput = ref(String(readerUi.customQuality || Number(userConfig.readImageCustomQuality) || 75))
 
 const streamSummary = computed(() => {
   const options = readerImageStreamOptions.value
@@ -285,31 +323,64 @@ function onGapInput(event: Event) {
 }
 
 function onFlowWidthInput(event: Event) {
-  readerUi.setFlowWidth(Number((event.target as HTMLInputElement).value))
+  const value = Number((event.target as HTMLInputElement).value)
+  if (Number.isFinite(value) && value > 0) {
+    lastManualFlowWidth.value = Math.min(100, Math.max(40, Math.round(value)))
+  }
+  readerUi.setFlowWidth(value)
 }
 
-function clampCustom() {
-  const width = Math.min(4096, Math.max(320, Math.round(Number(customWidth.value) || 1080)))
-  const quality = Math.min(100, Math.max(40, Math.round(Number(customQuality.value) || 80)))
-  customWidth.value = width
-  customQuality.value = quality
-  return { width, quality }
+function enableManualFlowWidth() {
+  if (readerUi.flowWidth > 0) return
+  readerUi.setFlowWidth(lastManualFlowWidth.value)
 }
+
+function parseClamped(raw: string | number, min: number, max: number, fallback: number) {
+  const text = String(raw ?? '').trim()
+  const numeric = Number(text)
+  if (!text || !Number.isFinite(numeric)) return fallback
+  return Math.min(max, Math.max(min, Math.round(numeric)))
+}
+
+function commitCustom() {
+  const width = parseClamped(customWidthInput.value, 400, 3200, readerUi.customWidth || 1200)
+  const quality = parseClamped(customQualityInput.value, 40, 95, readerUi.customQuality || 75)
+  customWidthInput.value = String(width)
+  customQualityInput.value = String(quality)
+  readerUi.setCustomImage(width, quality)
+  if (readerUi.quality === 'custom') {
+    readerImageQualityOverride.value = { profile: 'custom', width, quality }
+  }
+}
+
+watch(() => readerUi.flowWidth, (width) => {
+  if (width > 0) lastManualFlowWidth.value = width
+})
 
 watch(() => readerUi.quality, (quality, previous) => {
   const preference: ReaderImagePreference = readerImagePreference(quality)
   if (preference === 'custom') {
-    const { width, quality: q } = clampCustom()
-    readerImageQualityOverride.value = { profile: 'custom', width, quality: q }
+    customWidthInput.value = String(readerUi.customWidth)
+    customQualityInput.value = String(readerUi.customQuality)
+    readerImageQualityOverride.value = {
+      profile: 'custom',
+      width: readerUi.customWidth,
+      quality: readerUi.customQuality,
+    }
   } else if (previous === 'custom' || readerImageQualityOverride.value?.profile === 'custom') {
     readerImageQualityOverride.value = undefined
   }
 }, { immediate: true })
 
-watch([customWidth, customQuality], () => {
-  if (readerUi.quality !== 'custom') return
-  const { width, quality } = clampCustom()
-  readerImageQualityOverride.value = { profile: 'custom', width, quality }
+watch([() => readerUi.customWidth, () => readerUi.customQuality], ([width, quality]) => {
+  customWidthInput.value = String(width)
+  customQualityInput.value = String(quality)
+})
+
+watch(() => readerUi.settingsOpen, (open, wasOpen) => {
+  if (wasOpen && !open && readerUi.quality === 'custom') {
+    commitCustom()
+  }
 })
 </script>
 

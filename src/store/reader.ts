@@ -18,6 +18,8 @@ interface StoredReaderPrefs {
 	direction?: unknown
 	fit?: unknown
 	quality?: unknown
+	customWidth?: unknown
+	customQuality?: unknown
 	flowGap?: unknown
 	flowWidth?: unknown
 }
@@ -35,6 +37,9 @@ export interface ReaderUiState {
 	flowGap: number
 	flowWidth: number
 	quality: ReaderImagePreference
+	customWidth: number
+	customQuality: number
+	pdfPageCount: number
 	fullscreen: boolean
 	loading: boolean
 	status: ReaderLoadStatus
@@ -82,6 +87,18 @@ function normalizeFlowWidth(value: unknown): number {
 	return Math.min(100, Math.max(40, Math.round(numeric)))
 }
 
+function normalizeCustomWidth(value: unknown): number {
+	const numeric = Number(value)
+	if (!Number.isFinite(numeric) || numeric <= 0) return 1200
+	return Math.min(3200, Math.max(400, Math.round(numeric)))
+}
+
+function normalizeCustomQuality(value: unknown): number {
+	const numeric = Number(value)
+	if (!Number.isFinite(numeric) || numeric <= 0) return 75
+	return Math.min(95, Math.max(40, Math.round(numeric)))
+}
+
 export const useReaderUiStore = defineStore('reader-ui', {
 	state: (): ReaderUiState => {
 		const stored = readStoredPrefs()
@@ -98,6 +115,9 @@ export const useReaderUiStore = defineStore('reader-ui', {
 			flowGap: normalizeFlowGap(stored.flowGap),
 			flowWidth: normalizeFlowWidth(stored.flowWidth),
 			quality: readerImagePreference(stored.quality ?? 'auto'),
+			customWidth: normalizeCustomWidth(stored.customWidth),
+			customQuality: normalizeCustomQuality(stored.customQuality),
+			pdfPageCount: 0,
 			fullscreen: false,
 			loading: true,
 			status: 'idle',
@@ -124,6 +144,8 @@ export const useReaderUiStore = defineStore('reader-ui', {
 				direction: this.direction || undefined,
 				fit: this.fit,
 				quality: this.quality,
+				customWidth: this.customWidth,
+				customQuality: this.customQuality,
 				flowGap: this.flowGap,
 				flowWidth: this.flowWidth,
 			})
@@ -146,6 +168,15 @@ export const useReaderUiStore = defineStore('reader-ui', {
 		setQuality(quality: ReaderImagePreference) {
 			this.quality = readerImagePreference(quality)
 			this.persistPrefs()
+		},
+		setCustomImage(width: number, quality: number) {
+			this.customWidth = normalizeCustomWidth(width)
+			this.customQuality = normalizeCustomQuality(quality)
+			this.persistPrefs()
+		},
+		setPdfPageCount(count: number) {
+			const numeric = Number(count)
+			this.pdfPageCount = Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : 0
 		},
 		setFlowGap(gap: number) {
 			this.flowGap = normalizeFlowGap(gap)
@@ -216,6 +247,7 @@ export const useReaderUiStore = defineStore('reader-ui', {
 			this.errorMessage = ''
 			this.compressing = false
 			this.manifest = null
+			this.pdfPageCount = 0
 			this.finishDismissed = false
 			this.finished = false
 			this.chapterDrawerOpen = false

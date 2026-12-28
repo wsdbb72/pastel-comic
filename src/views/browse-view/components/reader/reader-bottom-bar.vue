@@ -18,9 +18,10 @@
             :style="rangeFillStyle"
             @pointerdown="beginDrag"
             @pointerup="endDragPointer"
+            @pointercancel="endDragPointer"
             @input="onInput"
             @change="commitPage"
-            @blur="dragging = false"
+            @blur="onRangeBlur"
           />
         </div>
         <span class="rbb-count">{{ currentPage }} / {{ pageCount }}</span>
@@ -119,9 +120,15 @@ const modes: ReaderMode[] = ['flow', 'single', 'double', 'half']
 const islandRef = ref<HTMLElement | null>(null)
 const draftPage = ref(1)
 const dragging = ref(false)
+let dragEndTimer: ReturnType<typeof setTimeout> | undefined
 
 const currentPage = computed(() => Math.max(1, Number(browseStore.page) || 1))
-const pageCount = computed(() => Math.max(0, Number(browseStore.pageCount) || Number(readerUi.manifest?.pageCount) || 0))
+const pageCount = computed(() => {
+  if (currentMode.value === 'pdfView') {
+    return Math.max(0, Number(readerUi.pdfPageCount) || Number(readerUi.manifest?.pageCount) || Number(browseStore.pageCount) || 0)
+  }
+  return Math.max(0, Number(browseStore.pageCount) || Number(readerUi.manifest?.pageCount) || 0)
+})
 const currentMode = computed(() => String(route.query.readerMode || 'flow') as ReaderMode)
 const isRtl = computed(() => readerUi.effectiveDirection === 'rtl')
 const isFirstChapter = computed(() => browseStore.chapterList.length > 0 && browseStore.currentChapterIndex <= 0)
@@ -137,17 +144,16 @@ const bubblePercent = computed(() => (isRtl.value ? 100 - sliderPercent.value : 
 
 const rangeFillStyle = computed(() => {
   const fill = sliderPercent.value
-  const start = isRtl.value ? 100 - fill : 0
-  const end = isRtl.value ? 100 : fill
   const accent = 'var(--reader-glass-accent)'
   const track = 'rgba(130, 154, 255, 0.22)'
   if (isRtl.value) {
+    const start = 100 - fill
     return {
-      background: `linear-gradient(to right, ${track} 0%, ${track} ${start}%, ${accent} ${end}%, ${accent} 100%)`,
+      background: `linear-gradient(to right, ${track} 0%, ${track} ${start}%, ${accent} ${start}%, ${accent} 100%)`,
     }
   }
   return {
-    background: `linear-gradient(to right, ${accent} 0%, ${accent} ${end}%, ${track} ${end}%, ${track} 100%)`,
+    background: `linear-gradient(to right, ${accent} 0%, ${accent} ${fill}%, ${track} ${fill}%, ${track} 100%)`,
   }
 })
 
@@ -158,25 +164,42 @@ function modeIcon(mode: ReaderMode) {
   return 'panel-right'
 }
 
+function clearDragEndTimer() {
+  if (dragEndTimer !== undefined) {
+    window.clearTimeout(dragEndTimer)
+    dragEndTimer = undefined
+  }
+}
+
 function beginDrag() {
+  clearDragEndTimer()
   draftPage.value = currentPage.value
   dragging.value = true
 }
 
 function onInput(event: Event) {
+  clearDragEndTimer()
   const target = event.target as HTMLInputElement
   draftPage.value = Number(target.value)
   dragging.value = true
 }
 
 function endDragPointer() {
+  clearDragEndTimer()
   // change 事件负责最终提交；此处仅兜底处理指针释放后的气泡收起。
-  window.setTimeout(() => {
+  dragEndTimer = window.setTimeout(() => {
+    dragEndTimer = undefined
     dragging.value = false
   }, 120)
 }
 
+function onRangeBlur() {
+  clearDragEndTimer()
+  dragging.value = false
+}
+
 function commitPage() {
+  clearDragEndTimer()
   const count = pageCount.value
   const target = Math.min(Math.max(1, Number(draftPage.value) || 1), Math.max(1, count))
   dragging.value = false
@@ -198,6 +221,7 @@ watch(pageCount, (value) => {
 }, { immediate: true })
 
 onBeforeUnmount(() => {
+  clearDragEndTimer()
   dragging.value = false
 })
 void emit
@@ -284,6 +308,10 @@ void onRangeKeydown
   border-radius: 999px;
   outline: none;
   cursor: pointer;
+}
+
+.rbb-range.is-rtl {
+  direction: rtl;
 }
 
 .rbb-range::-webkit-slider-thumb {
