@@ -73,37 +73,34 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import mangaApi from '@/api/manga'
 import CoverUpload from '@/components/cover-upload.vue'
-import { mangaInit } from '@/type/manga'
+import { createMangaInfo } from '@/type/manga'
 
 const editMangaDialog = defineModel<boolean>('editMangaDialog')
 const props = defineProps({
-  mangaInfo: { type: Object, default: () => ({ ...mangaInit }) },
+  mangaInfo: { type: Object, default: createMangaInfo },
 })
 const emit = defineEmits(['close', 'reload'])
 
-const form = reactive({ ...props.mangaInfo })
+const form = ref(createMangaInfo())
 const error = ref('')
 const submitting = ref(false)
 
-function syncForm() {
-  Object.assign(form, mangaInit, props.mangaInfo)
-}
-
-watch(() => props.mangaInfo, syncForm, { deep: true, immediate: true })
-watch(() => editMangaDialog.value, (open) => {
-  if (open) syncForm()
-})
+watch([editMangaDialog, () => props.mangaInfo], ([open, info]) => {
+  if (!open) return
+  error.value = ''
+  form.value = { ...createMangaInfo(), ...info }
+}, { deep: true, immediate: true })
 
 async function submit() {
   error.value = ''
-  if (!form.mangaName?.trim()) { error.value = '请输入漫画名称。'; return }
-  if (!form.mangaPath?.trim()) { error.value = '请输入漫画路径。'; return }
+  if (!form.value.mangaName?.trim()) { error.value = '请输入漫画名称。'; return }
+  if (!form.value.mangaPath?.trim()) { error.value = '请输入漫画路径。'; return }
   submitting.value = true
   try {
-    const res = await mangaApi.update_manga(form)
+    const res = await mangaApi.update_manga(form.value)
     if (res) { editMangaDialog.value = false; emit('reload') }
   } catch (e: any) {
     error.value = e?.response?.data?.message || e?.message || '操作失败'

@@ -3,7 +3,7 @@ import { metaType } from "./meta";
 import { tagItemType } from "./tag";
 import type { ResourceAvailability } from './availability';
 
-type mangaType = {
+export type mangaType = {
 	mediaId: number;
 	mangaId?: number;
 	mangaName: string;
@@ -28,7 +28,7 @@ type mangaType = {
 	availability?: ResourceAvailability;
 };
 
-const mangaInit: mangaType = {
+export const createMangaInfo = (): mangaType => ({
 	mediaId: 0,
 	mangaId: 0,
 	mangaName: '',
@@ -47,8 +47,5 @@ const mangaInit: mangaType = {
 	mangaCover: '',
 	metas: [],
 	tags: [],
-	media: mediaInit,
-};
-
-
-export {mangaType, mangaInit};
+	media: { ...mediaInit },
+});
