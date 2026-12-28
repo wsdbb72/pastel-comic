@@ -48,6 +48,10 @@ function fixtureServer(outDir, requests) {
         response.writeHead(200, { 'content-type': 'image/png' }).end(pixel)
         return
       }
+      if (url.pathname === '/api/image/cover/chapter/11') {
+        response.writeHead(200, { 'content-type': 'image/png', 'x-cover-cache': 'stale' }).end(pixel)
+        return
+      }
       if (url.pathname === '/api/reader/session') {
         response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
           code: 200, data: { expiresAt: Date.now() + 3600_000 },
@@ -274,6 +278,61 @@ test('reader streaming URL, auto DPR bucket, fallback, half crop and prefetch wi
       assert.ok(chapterTwo.some(r => r.path.includes('format=jpeg')), 'JPEG fallback attempt missing')
       assert.ok(requests.some(r => r.method === 'POST' && r.path === '/api/image'), 'Legacy /api/image fallback missing')
       assert.ok(requests.every(r => !r.path.includes('token')), 'Reader/image URLs must not contain login token')
+    })
+
+    await t.test('keeps the newest legacy URL decodable with unlimited and tiny cache limits', async () => {
+      const results = await evaluate(`(async () => {
+        const { imageApi, imageCache, setImageCacheLimit } = window.__readerFixture
+        const results = []
+        for (const limit of [0, 1, 0.5]) {
+          imageCache.clear()
+          setImageCacheLimit(limit)
+          const load = async page => {
+            const url = await imageApi.chapter_img('page-' + page + '.png', page, 2, 1, 'original')
+            const img = new Image()
+            img.src = url
+            await img.decode()
+            return url
+          }
+          const first = await load(1)
+          const second = await load(2)
+          const firstStillLive = await fetch(first).then(() => true, () => false)
+          results.push({
+            limit, firstStillLive, size: imageCache.order.length,
+            secondCached: second === await load(2),
+            firstReused: first === await load(1),
+          })
+        }
+        return results
+      })()`)
+      assert.deepEqual(results, [
+        { limit: 0, firstStillLive: true, size: 2, secondCached: true, firstReused: true },
+        { limit: 1, firstStillLive: false, size: 1, secondCached: true, firstReused: false },
+        { limit: 0.5, firstStillLive: false, size: 1, secondCached: true, firstReused: false },
+      ])
+    })
+
+    await t.test('bounds temporary Blob URLs without reusing stale or uncached responses', async () => {
+      const result = await evaluate(`(async () => {
+        const { imageApi, imageCache, setImageCacheLimit } = window.__readerFixture
+        imageCache.clear()
+        setImageCacheLimit(0)
+        const urls = []
+        for (let i = 0; i < 4; i++) {
+          urls.push(await imageApi.chapter_img('legacy.png', 1, 2, 1))
+          urls.push(await imageApi.get({ file: 'uncached.png', saveCache: false }))
+          urls.push(await imageApi.getCover({ kind: 'chapter', id: 11 }))
+        }
+        const canFetch = url => fetch(url).then(() => true, () => false)
+        const live = await Promise.all(urls.map(canFetch))
+        imageCache.clear()
+        const cleared = await Promise.all(urls.map(canFetch))
+        return { distinct: new Set(urls).size, blobs: urls.every(u => u.startsWith('blob:')), live, cleared }
+      })()`)
+      assert.equal(result.distinct, 12)
+      assert.equal(result.blobs, true)
+      assert.deepEqual(result.live, [...Array(4).fill(false), ...Array(8).fill(true)])
+      assert.ok(result.cleared.every(live => !live))
     })
     assert.deepEqual(dbg.errors, [])
   } finally {

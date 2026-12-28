@@ -207,7 +207,7 @@ async function fallbackToLegacy() {
 		)
 		if (request.signal.aborted) return
 		const url = typeof result === 'string' ? result : ''
-		if (!url.startsWith('blob:') && !url.startsWith('data:')) {
+		if (!url.startsWith('blob:')) {
 			fail()
 			return
 		}

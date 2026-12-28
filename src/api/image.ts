@@ -50,21 +50,11 @@ const imageCache = useImageStore(pinia);
 
 function imageSource(response: AxiosResponse<Blob>, key?: string, signal?: AbortSignal) {
 	if (signal?.aborted) throw createAbortError();
+	const limit = Number(userConfig.imageCacheLimit) || 0;
 	if (key && response.headers['x-cover-cache'] !== 'stale') {
-		return imageCache.set(key, response.data, Number(userConfig.imageCacheLimit) || 0);
+		return imageCache.set(key, response.data, limit);
 	}
-
-	// 未缓存的图片也会被多个调用方共用。返回随引用释放的 Data URL，避免悬空的 Object URL。
-	return new Promise<string>((resolve, reject) => {
-		const reader = new FileReader();
-		const abort = () => reader.abort();
-		reader.onload = () => resolve(reader.result as string);
-		reader.onerror = () => reject(reader.error);
-		reader.onabort = () => reject(createAbortError());
-		reader.onloadend = () => signal?.removeEventListener('abort', abort);
-		signal?.addEventListener('abort', abort, {once: true});
-		reader.readAsDataURL(response.data);
-	});
+	return imageCache.setTemporary(response.data, limit);
 }
 
 interface ImageGetOptions {
