@@ -41,13 +41,15 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, watch, onMounted } from 'vue'
+import { ref, watch } from 'vue'
 import { showThemeAlert, showThemeConfirm } from '@/views/components/theme-alert'
 import chapterApi from '@/api/chapter'
 import ChapterModifyDialog from '@/views/components/chapter-modify-dialog.vue'
 import SortSelector from '@/views/components/sort-selector.vue'
 import ResponsiveTable from '@/views/components/responsive-table.vue'
 import type { RtColumn } from '@/views/components/responsive-table.vue'
+
+defineOptions({ name: 'ManageChaptersPage' })
 
 const columns: RtColumn[] = [
   { key: '_idx', label: '#', type: 'index', hideOnMobile: true },
@@ -70,18 +72,33 @@ const orderBy = ref('updateTimeDesc')
 const editDialog = ref(false)
 const editingChapter = ref<any>(null)
 
-async function load() {
-  const mid = Number(searchMangaId.value) || 0
+const filters = ref({ mangaId: 0, keyWord: '', order: orderBy.value })
+
+watch([page, filters], async ([currentPage, applied], _, onCleanup) => {
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
   try {
-    const res = await chapterApi.get({ mangaId: mid, page: page.value, pageSize: pageSize.value, order: orderBy.value, keyWord: keyword.value })
-    total.value = res.count || 0; list.value = res.list || []
-  } catch { list.value = [] }
+    const res = await chapterApi.get({ ...applied, page: currentPage, pageSize: pageSize.value }, controller.signal)
+    if (controller.signal.aborted) return
+    total.value = res.count || 0
+    list.value = res.list || []
+  } catch {
+    if (!controller.signal.aborted) list.value = []
+  }
+}, { immediate: true })
+
+function search() {
+  selected.value = []
+  list.value = []
+  total.value = 0
+  page.value = 1
+  filters.value = { mangaId: Number(searchMangaId.value) || 0, keyWord: keyword.value, order: orderBy.value }
 }
 
-function search() { page.value = 1; load() }
-function reload() { keyword.value = ''; page.value = 1; selected.value = []; load() }
-
-watch(page, () => load())
+function reload() {
+  keyword.value = ''
+  search()
+}
 
 function openEdit(row: any) {
   editingChapter.value = { ...row }
@@ -99,11 +116,11 @@ async function deleteCompress(row: any) {
 }
 
 async function batchDelete() {
-  if (!(await showThemeConfirm(`确定删除选中的 ${selected.value.length} 个章节吗？`))) return
-  try { await chapterApi.batch_delete_chapter(selected.value); reload() } catch (e: any) { showThemeAlert(e?.message || '删除失败') }
+  const ids = selected.value
+  if (!ids.length || !(await showThemeConfirm(`确定删除选中的 ${ids.length} 个章节吗？`))) return
+  if (selected.value !== ids) return
+  try { await chapterApi.batch_delete_chapter(ids); reload() } catch (e: any) { showThemeAlert(e?.message || '删除失败') }
 }
-
-onMounted(() => load())
 </script>
 
 <style scoped>
