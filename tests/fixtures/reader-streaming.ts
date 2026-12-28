@@ -1,4 +1,7 @@
 import { createApp, h, ref } from 'vue'
+import imageApi from '@/api/image'
+import { userConfig } from '@/store'
+import useImageStore from '@/store/image'
 import pinia from '@/store/pinia'
 import i18n from '@/i18n'
 import PastelIcon from '@/components/pastel-icon.vue'
@@ -76,6 +79,11 @@ async function runPrefetch() {
 
 const fixture = {
   buildUrl,
+  imageApi,
+  imageCache: useImageStore(pinia),
+  setImageCacheLimit: (limit: number) => {
+    userConfig.imageCacheLimit = limit
+  },
   normalizeBase: normalizeReaderBaseUrl,
   autoWidth: autoReaderImageWidth,
   autoStream: (viewportWidth: number, dpr: number) => buildReaderStreamOptions('auto', { viewportWidth, dpr }),

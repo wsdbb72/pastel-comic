@@ -46,6 +46,7 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import imageApi from '@/api/image'
+import useImageStore from '@/store/image'
 import { buildReaderPageUrl, normalizeReaderBaseUrl } from '@/api/reader'
 import { url as apiBaseUrl } from '@/api'
 import {
@@ -103,16 +104,12 @@ const legacyUrl = ref('')
 const naturalWidth = ref(0)
 const naturalHeight = ref(0)
 const imageEl = ref<HTMLImageElement | null>(null)
-let loadToken = 0
+const imageCache = useImageStore()
+let legacyRequest: AbortController | undefined
 
 const altText = computed(() => props.alt || `第 ${props.page} 页`)
 
 const streamOptions = computed(() => readerImageStreamOptions.value)
-
-const streamKey = computed(() => {
-	const options = streamOptions.value
-	return [props.chapterId, props.page, options.format, options.width, options.quality, options.preference].join('|')
-})
 
 const streamUrl = computed(() => {
 	const options = streamOptions.value
@@ -148,16 +145,9 @@ const cropStyle = computed<Record<string, string>>(() => {
 	return style
 })
 
-function revokeLegacy() {
-	if (legacyUrl.value) {
-		URL.revokeObjectURL(legacyUrl.value)
-		legacyUrl.value = ''
-	}
-}
-
 function resetState() {
-	loadToken++
-	revokeLegacy()
+	legacyRequest?.abort()
+	legacyUrl.value = ''
 	stage.value = 'primary'
 	loading.value = true
 	failed.value = false
@@ -182,7 +172,6 @@ function handleLoad() {
 
 async function handleError() {
 	if (loading.value === false && failed.value) return
-	const token = ++loadToken
 	const options = streamOptions.value
 	if (stage.value === 'primary' && options.format === 'webp') {
 		// 浏览器不支持 WebP/服务端编码失败时先尝试 JPEG，再回退旧的 Blob 通道。
@@ -191,19 +180,22 @@ async function handleError() {
 		return
 	}
 	if (stage.value === 'primary' || stage.value === 'jpeg') {
-		await fallbackToLegacy(token)
+		await fallbackToLegacy()
 		return
 	}
+	if (legacyUrl.value.startsWith('blob:')) imageCache.invalidate(legacyUrl.value)
 	fail()
 }
 
-async function fallbackToLegacy(token: number) {
+async function fallbackToLegacy() {
 	if (!props.file) {
 		fail()
 		return
 	}
 	stage.value = 'legacy'
 	loading.value = true
+	const request = new AbortController()
+	legacyRequest = request
 	try {
 		const result = await imageApi.chapter_img(
 			props.file,
@@ -211,32 +203,19 @@ async function fallbackToLegacy(token: number) {
 			props.chapterId,
 			props.mangaId,
 			readerImageRequestOptions.value,
+			request.signal,
 		)
-		if (token !== loadToken) return
+		if (request.signal.aborted) return
 		const url = typeof result === 'string' ? result : ''
-		if (!url || !url.startsWith('blob:')) {
+		if (!url.startsWith('blob:')) {
 			fail()
 			return
 		}
 		legacyUrl.value = url
-		loading.value = true
-		failed.value = false
-		// 等 img 的 load/error 回调决定最终状态。
-		const probe = new Image()
-		probe.onload = () => {
-			if (token !== loadToken || stage.value !== 'legacy') return
-			naturalWidth.value = probe.naturalWidth
-			naturalHeight.value = probe.naturalHeight
-			loading.value = false
-			failed.value = false
-			emit('loaded', { naturalWidth: probe.naturalWidth, naturalHeight: probe.naturalHeight })
-		}
-		probe.onerror = () => {
-			if (token === loadToken) fail()
-		}
-		probe.src = url
 	} catch {
-		if (token === loadToken) fail()
+		if (!request.signal.aborted) fail()
+	} finally {
+		if (legacyRequest === request) legacyRequest = undefined
 	}
 }
 
@@ -253,21 +232,16 @@ function retry() {
 }
 
 watch(
-	() => [props.chapterId, props.page, props.file, streamKey.value],
+	[() => props.chapterId, () => props.page, () => props.file, streamOptions],
 	() => {
+		if (failed.value) return retry()
+		// 文件名补齐或画质偏好改变时，若主通道地址未变，浏览器不会再次触发 load。
+		if (stage.value === 'primary' && imageEl.value?.getAttribute('src') === streamUrl.value) return
 		resetState()
 	},
 )
 
-// 运行中切换画质/宽度后如果已经失败，允许重新尝试。
-watch(streamOptions, () => {
-	if (failed.value) retry()
-})
-
-onBeforeUnmount(() => {
-	loadToken++
-	revokeLegacy()
-})
+onBeforeUnmount(() => legacyRequest?.abort())
 
 defineExpose({ retry })
 </script>
