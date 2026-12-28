@@ -90,8 +90,8 @@ async function login() {
     const r = await loginApi.login({ userName, passWord: form.password })
     if (r?.token && r?.serverKey) {
       session.start(r)
-      void ensureReaderSession().catch(() => {})
-      await router.push('/')
+      await ensureReaderSession({ force: true }).catch(() => {})
+      if (session.isAuthenticated) await router.push('/')
     } else {
       error.value = '用户名或密码错误'
     }

@@ -1,6 +1,9 @@
 import { defineStore } from 'pinia'
 import pinia from '@/store/pinia'
 import { userInfo } from '@/store'
+import useBrowseStore from '@/store/browse'
+import useImageStore from '@/store/image'
+import { destroyReaderSession, resetReaderSessionCache } from '@/api/reader'
 import { Cookies } from '@/utils'
 import { clearSessionTagMatchMode } from '@/utils/tag-filter-mode'
 import {
@@ -62,6 +65,11 @@ function syncLegacyUserInfo(profile: SessionProfile) {
 }
 
 const initialProfile = readProfile()
+let sessionBlobs = new AbortController()
+
+export function getSessionBlobSignal() {
+	return sessionBlobs.signal
+}
 
 export const useSessionStore = defineStore('session', {
 	state: () => ({
@@ -104,6 +112,8 @@ export const useSessionStore = defineStore('session', {
 
 		start(payload: LoginSessionPayload, options: { remember?: boolean } = {}) {
 			const serverKey = String(payload.serverKey || this.serverKey || '')
+			// 已登录时直接打开登录页切号，也要先隔离上个账号的阅读数据。
+			if (this.token && payload.token && this.token !== payload.token) this.logout()
 			if (serverKey) setServerKey(serverKey)
 			// 勾选「记住登录状态」保持 365 天持久化；取消勾选写入会话级 cookie（关闭浏览器失效）
 			const cookieDays = options.remember === false ? 0 : 365
@@ -146,6 +156,14 @@ export const useSessionStore = defineStore('session', {
 		},
 
 		logout() {
+			// 阻止尚未返回的封面重新写入下一个账号的缓存。
+			sessionBlobs.abort()
+			sessionBlobs = new AbortController()
+			// DELETE 需要携带原 token，必须在同步清理 Cookie 之前发出。
+			if (Cookies.getToken()) void destroyReaderSession()
+			else resetReaderSessionCache()
+			useImageStore(pinia).clear()
+			useBrowseStore(pinia).$reset()
 			clearSessionTagMatchMode()
 			// token/role 名称依赖 serverKey，必须先删它们，再删 serverKey。
 			Cookies.removeToken()

@@ -123,9 +123,7 @@ const historyApi = {
 			chapterName ||= detail?.chapterName;
 		}
 		if (!hasHistory) await this.add({ mediaId, mangaId, chapterId, chapterName });
-		const latestResponse = await latestApi.add({ chapterId, mangaId, finish: true, page: 0, count: 0 });
-		ensureHistorySuccess(latestResponse, '标记已读失败');
-		return latestResponse;
+		return latestApi.add({ chapterId, mangaId, finish: true, page: 0, count: 0 });
 	},
 };
 

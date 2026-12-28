@@ -89,8 +89,8 @@ async function doLogin(){
     const r = await loginApi.login({ userName, passWord: password.value })
     if (r?.token && r?.serverKey) {
       session.start(r)
-      void ensureReaderSession().catch(() => {})
-      await router.push('/')
+      await ensureReaderSession({ force: true }).catch(() => {})
+      if (session.isAuthenticated) await router.push('/')
     } else {
       error.value = '登录失败'
     }

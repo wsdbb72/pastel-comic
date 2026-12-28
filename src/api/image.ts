@@ -1,7 +1,6 @@
 import Axios from 'axios';
 import {watch} from 'vue';
-import {url, ajax} from '@/api';
-import {Cookies} from '@/utils';
+import {url, ajax, setApiToken} from '@/api';
 import useImageStore from '@/store/image';
 import {userConfig} from '@/store';
 import pinia from '@/store/pinia';
@@ -25,8 +24,8 @@ const img = Axios.create({
 		'Content-Type': 'application/json; charset=UTF-8',
 	},
 	transformRequest: [
-		(data, headers) => {
-			headers['token'] = Cookies.getToken();
+		setApiToken,
+		(data) => {
 			const timestamp = new Date().getTime();
 			data = data || {};
 			data = Object.assign(data, {timestamp});

@@ -44,7 +44,8 @@ export class ReaderApiError extends Error {
 
 /** 浏览器只保存 HttpOnly 会话 Cookie，前端仅记录到期时间用于提前续期。 */
 let sessionExpiresAt = 0;
-let sessionPromise: Promise<void> | null = null;
+let sessionRequest: { controller: AbortController; promise: Promise<void> } | null = null;
+let pendingDestroy: Promise<unknown> | null = null;
 
 function readApiPayload(payload: any) {
 	if (!payload || typeof payload !== 'object') return null;
@@ -71,40 +72,44 @@ function normalizeExpiresAt(value: unknown): number {
 
 export function resetReaderSessionCache() {
 	sessionExpiresAt = 0;
+	sessionRequest?.controller.abort();
+	sessionRequest = null;
+}
+
+async function requestReaderSession(signal: AbortSignal) {
+	// 快速切号时先等上个账号的 DELETE 完成，避免它清掉新签发的 Cookie。
+	if (pendingDestroy) await pendingDestroy;
+	const response = await ajax.post('reader/session', undefined, { signal }).catch((error) => {
+		throw extractError(error, '阅读器会话创建失败');
+	});
+	const payload = readApiPayload(response.data);
+	if (Number(payload?.code) !== 200) {
+		throw new ReaderApiError(payload?.message || '阅读器会话创建失败', Number(payload?.code) || 0);
+	}
+	if (!signal.aborted) sessionExpiresAt = normalizeExpiresAt(payload?.data?.expiresAt);
 }
 
 /** 用当前登录 token 换取同源 HttpOnly 阅读器会话；并发调用共享同一次请求。 */
-export function ensureReaderSession(force = false): Promise<void> {
-	if (!force && sessionExpiresAt > Date.now() + 30_000) return Promise.resolve();
-	if (sessionPromise) return sessionPromise;
+export function ensureReaderSession({ force = false }: { force?: boolean } = {}): Promise<void> {
+	if (force) resetReaderSessionCache();
+	if (sessionExpiresAt > Date.now() + 30_000) return Promise.resolve();
+	if (sessionRequest) return sessionRequest.promise;
 
-	const request = ajax.post('reader/session')
-		.then((response) => {
-			const payload = readApiPayload(response.data);
-			if (Number(payload?.code) !== 200) {
-				throw new ReaderApiError(payload?.message || '阅读器会话创建失败', Number(payload?.code) || 0);
-			}
-			sessionExpiresAt = normalizeExpiresAt(payload?.data?.expiresAt);
-		})
-		.catch((error) => {
-			sessionExpiresAt = 0;
-			throw extractError(error, '阅读器会话创建失败');
-		})
-		.finally(() => {
-			if (sessionPromise === request) sessionPromise = null;
-		});
-	sessionPromise = request;
-	return request;
+	const controller = new AbortController();
+	const promise = requestReaderSession(controller.signal).finally(() => {
+		if (sessionRequest?.controller === controller) sessionRequest = null;
+	});
+	sessionRequest = { controller, promise };
+	return promise;
 }
 
 /** 退出登录或会话失效时清除服务端 Cookie，不阻塞调用方。 */
 export async function destroyReaderSession() {
-	sessionExpiresAt = 0;
-	try {
-		await ajax.delete('reader/session');
-	} catch {
-		// Cookie 清理失败不影响页面退出流程。
-	}
+	resetReaderSessionCache();
+	pendingDestroy ??= ajax.delete('reader/session')
+		.catch(() => { /* Cookie 清理失败不影响页面退出流程。 */ })
+		.finally(() => { pendingDestroy = null; });
+	await pendingDestroy;
 }
 
 export async function getReaderManifest(chapterId: number, signal?: AbortSignal): Promise<ReaderManifest> {
