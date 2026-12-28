@@ -6,11 +6,11 @@
           <h2>新建媒体库</h2>
           <p>创建媒体库后会添加首个扫描路径，并提交首次扫描任务。</p>
         </div>
-        <button type="button" class="tm-icon-button" aria-label="关闭" @click="close">×</button>
+        <button type="button" class="tm-icon-button" aria-label="关闭" :disabled="submitting" @click="close">×</button>
       </header>
 
       <div class="tm-create-content">
-        <section class="tm-create-section">
+        <fieldset class="tm-create-section" :disabled="submitting || !!createdMediaId">
           <h3>媒体库</h3>
           <div class="tm-create-grid">
             <label class="tm-field tm-field-wide">
@@ -50,9 +50,9 @@
               <span>阅读时跳过首图</span>
             </label>
           </div>
-        </section>
+        </fieldset>
 
-        <section class="tm-create-section">
+        <fieldset class="tm-create-section" :disabled="submitting">
           <div class="tm-section-heading">
             <div>
               <h3>首个扫描路径</h3>
@@ -115,15 +115,13 @@
               <textarea v-model="pathForm.metadataProfileConfig" rows="4" placeholder="可选：配置来源、优先级、覆盖策略和文件大小限制"></textarea>
             </label>
           </div>
-        </section>
-
-        <p v-if="createdMediaId" class="tm-warning">媒体库已创建，请修正路径后再次提交以完成首个扫描路径。</p>
-        <p v-if="error" class="tm-error" role="alert">{{ error }}</p>
+        </fieldset>
       </div>
 
+      <p v-if="error" class="tm-error" role="alert">{{ error }}</p>
       <footer class="tm-create-actions">
         <button type="button" class="tm-secondary-button" :disabled="submitting" @click="close">取消</button>
-        <button type="submit" class="tm-primary-button" :disabled="submitting">
+        <button type="submit" class="tm-primary-button" :disabled="submitting || previewLoading">
           {{ submitting ? '创建中…' : createdMediaId ? '添加路径并扫描' : '创建并扫描' }}
         </button>
       </footer>
@@ -286,8 +284,9 @@ function applyRecommendedTemplate(templateKey: ScanTemplateKey) {
 }
 
 async function submit() {
-  if (!validateForm()) return
+  if (submitting.value || previewLoading.value || !validateForm()) return
   submitting.value = true
+  const firstPath = { ...pathForm, pathContent: pathForm.pathContent.trim() }
   try {
     if (!createdMediaId.value) {
       const response = await mediaApi.add_media({
@@ -295,16 +294,13 @@ async function submit() {
         mediaName: mediaForm.mediaName.trim(),
       })
       const mediaId = Number((response as any)?.data?.mediaId ?? (response as any)?.mediaId)
-      if (!mediaId) throw new Error('媒体库创建成功，但未返回媒体库 ID。')
+      if (!mediaId) throw new Error('未返回媒体库 ID，请先检查媒体库列表，避免重复创建。')
       createdMediaId.value = mediaId
     }
 
     const completedMediaId = createdMediaId.value
-    if (!completedMediaId) throw new Error('媒体库创建成功，但未返回媒体库 ID。')
-    const path = await pathApi.add_path(completedMediaId, {
-      ...pathForm,
-      pathContent: pathForm.pathContent.trim(),
-    })
+    const path = await pathApi.add_path(completedMediaId, firstPath)
+    if (!path) throw new Error('服务器未返回路径信息。')
     const completedScanRunId = Number(path?.scanRunId) || null
     scanMediaId.value = completedMediaId
     scanRunId.value = completedScanRunId
@@ -313,9 +309,9 @@ async function submit() {
     visible.value = false
     if (completedScanRunId) scanRunDialog.value = true
   } catch (cause) {
-    const message = errorMessage(cause, createdMediaId.value ? '请修正后再次提交。' : '创建媒体库失败。')
+    const message = errorMessage(cause, createdMediaId.value ? '请检查目录和扫描配置。' : '创建媒体库失败。')
     error.value = createdMediaId.value
-      ? `媒体库已创建，但首个路径未添加：${message}`
+      ? `媒体库「${mediaForm.mediaName.trim()}」已创建，但添加首个路径失败：${message} 再次提交只会添加路径。`
       : message
   } finally {
     submitting.value = false
@@ -328,6 +324,7 @@ function errorMessage(cause: unknown, fallback: string) {
 }
 
 function close() {
+  if (submitting.value) return
   resetForm()
   visible.value = false
 }
@@ -356,6 +353,7 @@ function resetForm() {
 .tm-create-header h2 { font-size: 1.8rem; }
 .tm-create-header p, .tm-section-heading p, .tm-field small { margin-top: 0.4rem; color: var(--sd-text-muted, #64748b); font-size: 1.2rem; line-height: 1.45; }
 .tm-create-content { overflow: auto; padding: 2.2rem; }
+.tm-create-section { min-width: 0; margin: 0; padding: 0; border: 0; }
 .tm-create-section + .tm-create-section { margin-top: 2.4rem; padding-top: 2.4rem; border-top: 1px solid var(--sd-border, #e5e7eb); }
 .tm-create-section h3 { font-size: 1.5rem; }
 .tm-section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1.6rem; margin-bottom: 1.4rem; }
@@ -372,9 +370,7 @@ function resetForm() {
 .tm-primary-button { padding: 0.9rem 1.5rem; color: #fff; background: var(--sd-primary, #2563eb); }
 .tm-secondary-button { padding: 0.8rem 1.3rem; color: var(--sd-text-muted, #475569); background: transparent; border: 1px solid var(--sd-border, #dbe2ea); }
 .tm-icon-button { padding: 0.2rem 0.8rem; color: var(--sd-text-muted, #64748b); background: transparent; font-size: 2.4rem; line-height: 1; }
-.tm-primary-button:disabled, .tm-secondary-button:disabled { cursor: not-allowed; opacity: .6; }
-.tm-error, .tm-warning { margin: 1.6rem 0 0; padding: 1rem 1.2rem; border-radius: 0.8rem; font-size: 1.3rem; line-height: 1.45; }
-.tm-error { color: #b42318; background: #fef3f2; }
-.tm-warning { color: #92400e; background: #fffbeb; }
+.tm-primary-button:disabled, .tm-secondary-button:disabled, .tm-icon-button:disabled { cursor: not-allowed; opacity: .6; }
+.tm-error { margin: 0 1.6rem 1.6rem; padding: 1rem 1.2rem; border-radius: 0.8rem; font-size: 1.3rem; line-height: 1.45; color: #b42318; background: #fef3f2; overflow-wrap: anywhere; }
 @media (max-width: 64rem) { .tm-create-backdrop { padding: 1.2rem; } .tm-create-content { padding: 1.6rem; } .tm-create-header, .tm-create-actions { padding: 1.4rem 1.6rem; } .tm-create-grid { grid-template-columns: 1fr; } .tm-field-wide, .tm-field-full { grid-column: auto; } }
 </style>

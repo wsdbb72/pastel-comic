@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" title="扫描记录" width="min(980px, 95vw)" destroy-on-close>
+  <el-dialog v-model="visible" title="扫描记录" width="min(980px, 95vw)" destroy-on-close @close="stopPolling">
     <div v-if="view === 'list'">
       <div class="toolbar">
         <el-select v-model="statusFilter" clearable placeholder="全部状态" style="width: 150px" @change="loadRuns(1)">
@@ -108,7 +108,7 @@
 </template>
 
 <script setup lang="ts">
-import {computed, onUnmounted, ref, watch} from 'vue';
+import {computed, onBeforeUnmount, ref, watch} from 'vue';
 import scanRunApi from '@/api/scan-run';
 import type {ScanReportItem, ScanReportLevel, ScanRun, ScanRunStatus} from '@/type/scan';
 
@@ -141,7 +141,9 @@ const itemPage = ref(1);
 const itemPageSize = 100;
 const levelFilter = ref<ScanReportLevel | ''>('');
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
-let pollFailures = 0;
+// 关闭、切换任务或手动刷新时，让旧请求失效，即使重新打开的是同一任务。
+let viewVersion = 0;
+let itemsRequest = 0;
 
 const isActive = computed(() => currentRun.value?.status === 'pending' || currentRun.value?.status === 'running');
 const detailColumns = computed(() => (window.innerWidth < 720 ? 1 : 4));
@@ -167,28 +169,20 @@ const summaryEntries = computed(() => {
 });
 
 watch(
-  () => props.modelValue,
-  value => {
-    if (!value) {
-      stopPolling();
-      return;
-    }
-    if (props.initialScanRunId) openRun(props.initialScanRunId);
+  [() => props.modelValue, () => props.initialScanRunId],
+  ([open, scanRunId]) => {
+    if (!open) stopPolling();
+    else if (scanRunId) openRun(scanRunId);
     else loadRuns(1);
-  }
+  },
+  {immediate: true}
 );
 
-watch(
-  () => props.initialScanRunId,
-  value => {
-    if (props.modelValue && value) openRun(value);
-  }
-);
-
-onUnmounted(stopPolling);
+onBeforeUnmount(stopPolling);
 
 async function loadRuns(page = 1) {
   stopPolling();
+  const version = viewVersion;
   view.value = 'list';
   runPage.value = page;
   listLoading.value = true;
@@ -197,56 +191,76 @@ async function loadRuns(page = 1) {
       mediaId: props.mediaId,
       status: statusFilter.value || undefined,
     });
+    if (version !== viewVersion) return;
     runs.value = result.list || [];
     runCount.value = Number(result.count || 0);
   } finally {
-    listLoading.value = false;
+    if (version === viewVersion) listLoading.value = false;
   }
 }
 
 async function openRun(scanRunId: number) {
   stopPolling();
+  const version = viewVersion;
   view.value = 'detail';
+  if (currentRun.value?.scanRunId !== scanRunId) {
+    currentRun.value = null;
+    items.value = [];
+    itemCount.value = 0;
+  }
   detailLoading.value = true;
   try {
-    currentRun.value = await scanRunApi.show(scanRunId);
+    const run = await scanRunApi.show(scanRunId);
+    if (version !== viewVersion || !visible.value || run?.scanRunId !== scanRunId) return;
+    currentRun.value = run;
     await loadItems(1);
-    pollFailures = 0;
-    if (isActive.value) schedulePolling(scanRunId);
+    schedulePolling(scanRunId, version);
+  } catch {
+    if (version === viewVersion && visible.value) ElMessage.error('加载扫描详情失败，请重试');
+    schedulePolling(scanRunId, version, 1);
   } finally {
-    detailLoading.value = false;
+    if (version === viewVersion) detailLoading.value = false;
   }
+}
+
+function isCurrentRun(scanRunId: number, version: number) {
+  return version === viewVersion && visible.value && view.value === 'detail' && currentRun.value?.scanRunId === scanRunId;
 }
 
 async function loadItems(page = 1) {
   if (!currentRun.value) return;
+  const {scanRunId} = currentRun.value;
+  const version = viewVersion;
+  const request = ++itemsRequest;
   itemPage.value = typeof page === 'number' ? page : 1;
-  const result = await scanRunApi.items(currentRun.value.scanRunId, itemPage.value, itemPageSize, {
+  const result = await scanRunApi.items(scanRunId, itemPage.value, itemPageSize, {
     level: levelFilter.value || undefined,
   });
+  if (!isCurrentRun(scanRunId, version) || request !== itemsRequest) return;
   items.value = result.list || [];
   itemCount.value = Number(result.count || 0);
 }
 
-function schedulePolling(scanRunId: number) {
-  stopPolling();
-  const delay = Math.min(2000 * 2 ** pollFailures, 10000);
+function schedulePolling(scanRunId: number, version: number, failures = 0) {
+  if (!isCurrentRun(scanRunId, version) || !isActive.value) return;
+  const delay = Math.min(2000 * 2 ** failures, 10000);
   pollTimer = setTimeout(async () => {
-    if (!props.modelValue || view.value !== 'detail') return;
+    if (!isCurrentRun(scanRunId, version) || !isActive.value) return;
     try {
-      currentRun.value = await scanRunApi.show(scanRunId);
+      const run = await scanRunApi.show(scanRunId);
+      if (!isCurrentRun(scanRunId, version) || run?.scanRunId !== scanRunId) return;
+      currentRun.value = run;
       await loadItems(itemPage.value);
-      pollFailures = 0;
-      if (isActive.value) schedulePolling(scanRunId);
+      schedulePolling(scanRunId, version);
     } catch {
-      pollFailures += 1;
-      schedulePolling(scanRunId);
+      schedulePolling(scanRunId, version, failures + 1);
     }
   }, delay);
 }
 
 function stopPolling() {
-  if (pollTimer) {
+  viewVersion++;
+  if (pollTimer !== null) {
     clearTimeout(pollTimer);
     pollTimer = null;
   }
