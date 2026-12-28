@@ -1,0 +1,364 @@
+diff --git a/app/controllers/files_controller.ts b/app/controllers/files_controller.ts
+index 5fb2975..e650013 100644
+--- a/app/controllers/files_controller.ts
++++ b/app/controllers/files_controller.ts
+@@ -3,31 +3,17 @@ import fs from 'fs'
+ import path from 'path'
+ import { get_os, is_img } from '#utils/index'
+ import { fileQueryValidator } from '#validators/file'
+-import {
+-  authorizeLibraryOrCompressFile,
+-  resolveRealFile,
+-} from '#services/media_file_access_service'
++import { FILE_NOT_FOUND, resolveAuthorizedFile } from '#services/media_file_access_service'
+
+ export default class FilesController {
++  constructor(private readonly resolveFile = resolveAuthorizedFile) {}
++
+   public async index({ request, response }: HttpContext) {
+     const { file } = await fileQueryValidator.validate(request.qs())
+
+-    // 先解析 realpath，边界判断全部基于真实路径，阻断 `..` 与符号链接逃逸。
+-    const resolved = await resolveRealFile(file)
++    const resolved = await this.resolveFile((request as any).user, file, 'file')
+     if (!resolved) {
+-      return response.status(400).json({
+-        message: '图片路径错误',
+-        error: 'image error.',
+-      })
+-    }
+-
+-    // 只允许媒体根目录/解压目录内的文件，同时必须拥有对应媒体库权限。
+-    const user = (request as any).user
+-    if (!(await authorizeLibraryOrCompressFile(user, resolved.realPath))) {
+-      return response.status(403).json({
+-        message: '无权访问该路径',
+-        error: 'path not allowed.',
+-      })
++      return response.status(FILE_NOT_FOUND.code).json(FILE_NOT_FOUND)
+     }
+
+     let fileType = 'image/jpeg'
+diff --git a/app/controllers/images_controller.ts b/app/controllers/images_controller.ts
+index 30df622..249fda5 100644
+--- a/app/controllers/images_controller.ts
++++ b/app/controllers/images_controller.ts
+@@ -4,10 +4,7 @@ import fs from 'fs'
+ import path from 'path'
+ import { imageFileBodyValidator, uploadImageBodyValidator } from '#validators/image'
+ import { compressReaderImage, readerImageContentType } from '#services/reader_image_service'
+-import {
+-  authorizeImageFile,
+-  resolveRealFile,
+-} from '#services/media_file_access_service'
++import { FILE_NOT_FOUND, resolveAuthorizedFile } from '#services/media_file_access_service'
+ import {
+   openZipEntryReadable,
+   resolveReaderPageSource,
+@@ -19,14 +16,15 @@ import { send_file_with_range, send_stream_with_range } from '#utils/http_file_r
+ import { zipEntryVersionKey } from '#utils/zip_index'
+
+ export default class ImagesController {
++  constructor(private readonly resolveFile = resolveAuthorizedFile) {}
++
+   public async index({ request, response }: HttpContext) {
+     const payload = await imageFileBodyValidator.validate(request.all())
+     const { file: requestedFile, chapterId, page, profile = 'original', width, quality } = payload
+     const user = (request as any).user
+     const cacheControl = 'private, max-age=3600'
+
+-    let file = ''
+-    let stat: { size: number; mtimeMs: number; ino?: number }
++    let imagePath = requestedFile
+     let forcedContentType: string | undefined
+
+     if (chapterId != null || page != null) {
+@@ -50,6 +48,9 @@ export default class ImagesController {
+         allowZipExtract: false,
+       })
+       if (!located.ok) {
++        if (located.status === 403 || located.status === 404) {
++          return response.status(FILE_NOT_FOUND.code).json(FILE_NOT_FOUND)
++        }
+         if (located.status === 503) {
+           response.header('Retry-After', String(located.retryAfterSeconds ?? 2))
+         }
+@@ -85,54 +86,23 @@ export default class ImagesController {
+         )
+       }
+
+-      const target = await resolveRealFile(located.file)
+-      if (!target) {
+-        return response.status(404).json({
+-          code: 404,
+-          message: '图片文件不存在',
+-          error: 'image not found.',
+-        })
+-      }
+-      if (!(await authorizeImageFile(user, located.file, target.realPath))) {
+-        return response.status(403).json({
+-          code: 403,
+-          message: '没有权限访问该图片',
+-          error: 'image access denied.',
+-        })
+-      }
+-      file = target.realPath
+-      stat = target.stat
++      imagePath = located.file
+       forcedContentType = located.contentType
+-    } else {
+-      if (!requestedFile) {
+-        return response.status(400).json({
+-          code: 400,
+-          message: '图片路径错误',
+-          error: 'image error.',
+-        })
+-      }
+-
+-      const target = await resolveRealFile(requestedFile)
+-      if (!target) {
+-        return response.status(400).json({
+-          code: 400,
+-          message: '图片路径错误',
+-          error: 'image error.',
+-        })
+-      }
++    }
+
+-      if (!(await authorizeImageFile(user, requestedFile, target.realPath))) {
+-        return response.status(403).json({
+-          code: 403,
+-          message: '没有权限访问该图片',
+-          error: 'image access denied.',
+-        })
+-      }
+-      file = target.realPath
+-      stat = target.stat
++    if (!imagePath) {
++      return response.status(400).json({
++        code: 400,
++        message: '图片路径错误',
++        error: 'image error.',
++      })
+     }
+
+-    // 后续只使用已通过 realpath 边界校验的真实路径。
++    const target = await this.resolveFile(user, imagePath, 'image')
++    if (!target) {
++      return response.status(FILE_NOT_FOUND.code).json(FILE_NOT_FOUND)
++    }
++    const { realPath: file, stat } = target
+     const identity = `image:${file}:${profile}:${width ?? ''}:${quality ?? ''}`
+     const validators = make_file_validators(stat, identity)
+     response.header('Cache-Control', cacheControl)
+@@ -153,7 +123,7 @@ export default class ImagesController {
+
+     if (profile !== 'original') {
+       const config = normalizeImageCompressionConfig(get_config().imageCompress)
+-      const converted = await compressReaderImage(file, stat as any, profile, config, {
++      const converted = await compressReaderImage(file, stat, profile, config, {
+         width,
+         quality,
+       })
+diff --git a/app/middleware/auth_middleware.ts b/app/middleware/auth_middleware.ts
+index 17ed390..3c50515 100644
+--- a/app/middleware/auth_middleware.ts
++++ b/app/middleware/auth_middleware.ts
+@@ -165,13 +165,14 @@ export default class AuthMiddleware {
+       }
+     }
+
+-    // DELETE 默认要求管理员；个人阅读数据（书签/历史/最近阅读/收藏）的控制器
+-    // 已按 userId 做归属校验，允许普通用户删除自己的记录。
+-    const isOwnScopedDelete = /^\/bookmark\/\d+(?:(?:,|%2c)\d+)*(?:\/batch)?$/i.test(url)
+-      || /^\/history(?:\/\d+)?$/i.test(url)
+-      || /^\/latest\/\d+$/i.test(url)
+-      || /^\/collect\/\d+$/i.test(url)
+-      || /^\/collect-(?:manga|chapter)\/\d+$/i.test(url)
++    // 普通用户只能清除当前浏览器的阅读器 Cookie 或删除经控制器校验归属的个人数据。
++    const isOwnScopedDelete =
++      /^\/reader\/session$/i.test(url) ||
++      /^\/bookmark\/\d+(?:(?:,|%2c)\d+)*(?:\/batch)?$/i.test(url) ||
++      /^\/history(?:\/\d+)?$/i.test(url) ||
++      /^\/latest\/\d+$/i.test(url) ||
++      /^\/collect\/\d+$/i.test(url) ||
++      /^\/collect-(?:manga|chapter)\/\d+$/i.test(url)
+     if (request.method() === 'DELETE' && user.role !== 'admin' && !isOwnScopedDelete) {
+       return response
+         .status(401)
+diff --git a/app/services/media_file_access_service.ts b/app/services/media_file_access_service.ts
+index 2fe7304..33c6fe1 100644
+--- a/app/services/media_file_access_service.ts
++++ b/app/services/media_file_access_service.ts
+@@ -361,8 +361,14 @@ async function findActiveCompress(realFile: string) {
+ /** `/api/file` 使用的访问策略：真实文件必须落在活跃/归档媒体根或解压目录内。 */
+ export async function authorizeLibraryOrCompressFile(user: FileAccessUser, realFile: string) {
+   if (!user) return false
++  return authorizeLibraryOrCompressPath(user, realFile, await loadLibraryRoots())
++}
+
+-  const roots = await loadLibraryRoots()
++async function authorizeLibraryOrCompressPath(
++  user: FileAccessUser,
++  realFile: string,
++  roots: LibraryRoot[]
++) {
+   for (const root of roots) {
+     if (
+       isWithinLibraryDirectory(root.realRoot, realFile) &&
+@@ -481,6 +487,14 @@ export async function authorizeImageFile(
+ ) {
+   if (!user) return false
+   if (await authorizeLibraryOrCompressFile(user, realFile)) return true
++  return authorizeManagedImage(user, requestedFile, realFile)
++}
++
++async function authorizeManagedImage(
++  user: FileAccessUser,
++  requestedFile: string,
++  realFile: string
++) {
+   if (await isAvatarImage(realFile)) return true
+   // 管理员在封面编辑弹窗上传后、保存 DB 前会立即请求预览；poster 目录内仅存放封面图。
+   if (await isAdminPosterPreview(user, realFile)) return true
+@@ -490,6 +504,55 @@ export async function authorizeImageFile(
+   return false
+ }
+
++export const FILE_NOT_FOUND = {
++  code: 404,
++  message: '文件不存在',
++  error: 'file not found.',
++} as const
++
++/** 只解析已配置的根目录，不探测客户端指定的文件或子目录。 */
++async function mapManagedRoot(file: string, kind: 'file' | 'image') {
++  const directories = [path_compress()]
++  if (kind === 'image') {
++    directories.push(path_avatars(), path_bookmark(), path_poster(), path_cache())
++  }
++  for (const rawRoot of directories) {
++    if (!isWithinLibraryDirectory(rawRoot, file)) continue
++    const realRoot = await realpathOrNull(rawRoot)
++    if (realRoot) return path.join(realRoot, path.relative(rawRoot, file))
++  }
++  return file
++}
++
++/** 先按请求路径鉴权，再检查文件。符号链接解析后必须仍在有权访问的范围内。 */
++export async function resolveAuthorizedFile(
++  user: FileAccessUser,
++  requestedFile: string,
++  kind: 'file' | 'image',
++  readRoots = loadLibraryRoots
++): Promise<ResolvedRealFile | null> {
++  if (!user || !requestedFile || requestedFile.includes('\0')) return null
++  const roots = await readRoots()
++  const allowed = async (file: string) =>
++    (await authorizeLibraryOrCompressPath(user, file, roots)) ||
++    (kind === 'image' && (await authorizeManagedImage(user, requestedFile, file)))
++
++  const absolute = path.resolve(requestedFile)
++  // 配置的媒体根本身可以是符号链接。rawRoot 仅用于预检，不能作为最终边界。
++  const inRawRoot = roots.some(
++    (root) =>
++      isWithinLibraryDirectory(root.rawRoot, absolute) && userCanAccessMedia(user, root.mediaId)
++  )
++  const candidate = inRawRoot ? absolute : await mapManagedRoot(absolute, kind)
++  if (!inRawRoot && !(await allowed(candidate))) return null
++
++  const target = await resolveRealFile(absolute)
++  if (!target) return null
++  // 普通受管图片和解压文件无需重复查库。
++  if (!inRawRoot && target.realPath === candidate) return target
++  return (await allowed(target.realPath)) ? target : null
++}
++
+ /** 解析章节真实路径，并确认目录/文件仍在对应媒体根目录内。 */
+ export async function resolveChapterSource(chapter: any): Promise<ChapterSourceResult> {
+   if (!chapter?.chapterPath || !chapter?.pathId) {
+diff --git a/tests/unit/media_file_access_service.spec.ts b/tests/unit/media_file_access_service.spec.ts
+index 1853c30..58753f6 100644
+--- a/tests/unit/media_file_access_service.spec.ts
++++ b/tests/unit/media_file_access_service.spec.ts
+@@ -2,9 +2,13 @@ import fs from 'node:fs'
+ import os from 'node:os'
+ import path from 'node:path'
+ import { test } from '@japa/runner'
++import type { HttpContext } from '@adonisjs/core/http'
++import FilesController from '#controllers/files_controller'
++import ImagesController from '#controllers/images_controller'
+ import {
+   is_active_compressing_record,
+   listChapterImages,
++  resolveAuthorizedFile,
+   resolveLibraryRoot,
+   resolveRealFile,
+   userCanAccessMedia,
+@@ -49,6 +53,66 @@ test.group('media file access policy', () => {
+   })
+ })
+
++test.group('authorized file paths', () => {
++  for (const kind of ['file', 'image'] as const) {
++    test(`/api/${kind} checks ownership before lookup and rechecks symlink targets`, async ({
++      assert,
++    }) => {
++      const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'smanga-authorized-'))
++      const media = path.join(fixture, 'media')
++      const alias = path.join(fixture, 'alias')
++      const other = path.join(fixture, 'media-other')
++      try {
++        fs.mkdirSync(media)
++        fs.mkdirSync(other)
++        fs.symlinkSync(media, alias, 'dir')
++        fs.writeFileSync(path.join(media, 'page.png'), 'page')
++        fs.writeFileSync(path.join(other, 'private.png'), 'private')
++        fs.symlinkSync(path.join(other, 'private.png'), path.join(media, 'escape.png'))
++        fs.symlinkSync(path.join(media, 'page.png'), path.join(other, 'inbound.png'))
++
++        const permitted = await resolveLibraryRoot({ pathId: 1, mediaId: 1, pathContent: alias })
++        const denied = await resolveLibraryRoot({ pathId: 2, mediaId: 2, pathContent: other })
++        assert.isNotNull(permitted)
++        assert.isNotNull(denied)
++        const user = { role: 'user', mediaLimit: [1] }
++        const readRoots = async () => [permitted!, denied!]
++        const resolve: typeof resolveAuthorizedFile = (viewer, file, scope) =>
++          resolveAuthorizedFile(viewer, file, scope, readRoots)
++        const controller =
++          kind === 'file' ? new FilesController(resolve) : new ImagesController(resolve)
++        const requestFile = (file: string) => {
++          const input = () => ({ file })
++          return controller.index({
++            request: { user, qs: input, all: input },
++            response: {
++              status: (status: number) => ({ json: (body: unknown) => ({ status, body }) }),
++            },
++          } as unknown as HttpContext)
++        }
++
++        const page = await resolve(user, path.join(alias, 'page.png'), kind)
++        assert.equal(page?.realPath, fs.realpathSync(path.join(media, 'page.png')))
++        assert.equal(fs.readFileSync(page!.realPath, 'utf8'), 'page')
++
++        const missing = await requestFile(path.join(alias, 'missing.png'))
++        assert.deepEqual(missing, {
++          status: 404,
++          body: { code: 404, message: '文件不存在', error: 'file not found.' },
++        })
++        assert.deepEqual(await requestFile(path.join(other, 'private.png')), missing)
++        assert.deepEqual(await requestFile(path.join(other, 'missing.png')), missing)
++        // 未授权路径即便指向有权读取的文件，也不能仅凭 realpath 放行。
++        assert.deepEqual(await requestFile(path.join(other, 'inbound.png')), missing)
++        assert.deepEqual(await requestFile(path.join(alias, 'escape.png')), missing)
++        assert.deepEqual(await requestFile(`${alias}/../media-other/private.png`), missing)
++      } finally {
++        fs.rmSync(fixture, { recursive: true, force: true })
++      }
++    })
++  }
++})
++
+ test.group('OPDS active compress wait', () => {
+   test('detects active compressing window and waits until compressed', async ({ assert }) => {
+     const now = 1_000_000
