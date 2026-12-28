@@ -9,7 +9,7 @@
  *  - 登录状态下同步写回服务端用户配置，保证刷新/换设备后仍使用上次选择
  */
 import { computed, ref, watch } from 'vue'
-import { userConfig } from '@/store'
+import { pageSizeConfig, userConfig } from '@/store'
 import { set_theme } from '@/style/theme'
 import { preferencesStore } from '@/store/preferences'
 import { Cookies } from '@/utils'
@@ -29,12 +29,17 @@ watch(activeColorTheme, (theme) => {
  */
 let persistTimer: ReturnType<typeof setTimeout> | null = null
 function persistTheme() {
-	if (!Cookies.getToken()) return
+	const token = Cookies.getToken()
+	if (!token) return
 	if (persistTimer) clearTimeout(persistTimer)
 	persistTimer = setTimeout(() => {
 		persistTimer = null
 		import('@/api/account')
-			.then(({ default: userApi }) => userApi.update_user_config({ userConfig }))
+			.then(({ default: userApi }) => {
+				if (Cookies.getToken() !== token) return
+				// 服务端整份替换用户配置，提交结构与用户设置页保持一致。
+				return userApi.update_user_config({ userConfig: { userConfig, pageSizeConfig } })
+			})
 			.catch((error) => console.warn('[theme] 保存主题设置失败', error))
 	}, 300)
 }
