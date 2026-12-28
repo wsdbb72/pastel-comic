@@ -96,10 +96,7 @@ const serveSettingApi = {
 	 * @return {*}
 	 */
 	async set_ssl(pem: string, key: string) {
-		const res = ajax({
-			url: 'deploy/set_ssl',
-			data: { pem, key },
-		});
+		const res = ajax.post('deploy/set_ssl', { pem, key });
 
 		return (await res).data;
 	},

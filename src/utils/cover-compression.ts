@@ -23,7 +23,7 @@ export function applyCoverCompressionConfig(config?: CoverCompressionConfig) {
 export const coverCompressionSignature = computed(() => {
 	const config = coverCompression.value
 	if (!config) return ''
-	const profile = config.enabled ? config.profile : 'original'
+	const profile = config.enabled && coverProfiles.includes(config.profile) ? config.profile : 'original'
 	const spec = profile === 'custom'
 		? [config.maxWidth, config.maxHeight, config.quality]
 		: profile === 'original' ? null : Object.values(coverPresets[profile])

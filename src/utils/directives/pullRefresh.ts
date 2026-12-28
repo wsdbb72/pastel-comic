@@ -1,4 +1,4 @@
-import {Directive} from 'vue';
+import type {Directive} from 'vue';
 
 // 下拉刷新指令配置接口
 interface PullRefreshOptions {
@@ -16,8 +16,10 @@ interface PullRefreshOptions {
   onProgress?: (ratio: number) => void;
 }
 
+const cleanups = new WeakMap<HTMLElement, () => void>();
+
 // 创建下拉刷新指令
-const pullRefresh: Directive = {
+const pullRefresh: Directive<HTMLElement> = {
   mounted(el, binding) {
     // 获取配置项
     const options: PullRefreshOptions =
@@ -46,6 +48,8 @@ const pullRefresh: Directive = {
     let pullingDistance = 0;
     let isPulling = false;
     let isRefreshing = false;
+    let disposed = false;
+    let resetTimer: number | undefined;
     let scrollTop = 0;
     let originalTransition = '';
 
@@ -154,7 +158,7 @@ const pullRefresh: Directive = {
     };
 
     // 正在下拉
-    const doPull = (y: number) => {
+    const doPull = (event: MouseEvent | TouchEvent, y: number) => {
       if (!isPulling || isRefreshing) return;
 
       currentY = y;
@@ -162,7 +166,7 @@ const pullRefresh: Directive = {
 
       if (distance > 0 && scrollTop <= 0) {
         // 阻止默认滚动
-        event?.preventDefault?.();
+        if (event.cancelable) event.preventDefault();
 
         pullingDistance = Math.min(distance, maxDistance);
         contentWrapper.style.transform = `translateY(${pullingDistance}px)`;
@@ -211,15 +215,19 @@ const pullRefresh: Directive = {
 
       try {
         // 执行刷新回调
-        await Promise.resolve(onRefresh());
+        await onRefresh();
+      } catch (error) {
+        console.warn('下拉刷新失败', error);
       } finally {
         // 无论成功失败都复位
-        setTimeout(() => {
-          resetPosition();
-          isRefreshing = false;
-          spinner.classList.remove('refreshing');
-          spinner.querySelector('.spinner-text')!.textContent = phaseText('pull');
-        }, 500);
+        if (!disposed) {
+          resetTimer = window.setTimeout(() => {
+            resetPosition();
+            isRefreshing = false;
+            spinner.classList.remove('refreshing');
+            spinner.querySelector('.spinner-text')!.textContent = phaseText('pull');
+          }, 500);
+        }
       }
     };
 
@@ -237,7 +245,7 @@ const pullRefresh: Directive = {
     };
 
     const handleMouseMove = (e: MouseEvent) => {
-      doPull(e.clientY);
+      doPull(e, e.clientY);
     };
 
     const handleMouseUp = () => {
@@ -249,7 +257,7 @@ const pullRefresh: Directive = {
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      doPull(e.touches[0].clientY);
+      doPull(e, e.touches[0].clientY);
     };
 
     const handleTouchEnd = () => {
@@ -261,7 +269,7 @@ const pullRefresh: Directive = {
 
     // 绑定鼠标事件（PC端）
     el.addEventListener('mousedown', handleMouseDown);
-    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mousemove', handleMouseMove, {passive: false});
     document.addEventListener('mouseup', handleMouseUp);
 
     // 绑定触摸事件（移动端）
@@ -269,42 +277,23 @@ const pullRefresh: Directive = {
     el.addEventListener('touchmove', handleTouchMove, {passive: false});
     el.addEventListener('touchend', handleTouchEnd);
 
-    // 存储事件处理器以便后续清理
-    (el as any).__pullRefreshHandlers = {
-      handleMouseDown,
-      handleMouseMove,
-      handleMouseUp,
-      handleTouchStart,
-      handleTouchMove,
-      handleTouchEnd,
-      updateScrollTop,
-    };
+    cleanups.set(el, () => {
+      disposed = true;
+      window.clearTimeout(resetTimer);
+      el.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseup', handleMouseUp);
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', handleTouchEnd);
+      scrollEl.removeEventListener('scroll', updateScrollTop);
+      style.remove();
+    });
   },
 
   unmounted(el) {
-    // 清理事件监听器
-    const handlers = (el as any).__pullRefreshHandlers;
-    if (handlers) {
-      el.removeEventListener('mousedown', handlers.handleMouseDown);
-      document.removeEventListener('mousemove', handlers.handleMouseMove);
-      document.removeEventListener('mouseup', handlers.handleMouseUp);
-      el.removeEventListener('touchstart', handlers.handleTouchStart);
-      el.removeEventListener('touchmove', handlers.handleTouchMove);
-      el.removeEventListener('touchend', handlers.handleTouchEnd);
-
-      const scrollEl = el.querySelector('.scroll') || el.querySelector('.pull-refresh-wrapper');
-      if (scrollEl) {
-        scrollEl.removeEventListener('scroll', handlers.updateScrollTop);
-      }
-    }
-
-    // 移除样式元素
-    const styleElements = document.head.querySelectorAll('style');
-    styleElements.forEach(style => {
-      if (style.textContent?.includes('.pull-refresh-spinner')) {
-        document.head.removeChild(style);
-      }
-    });
+    cleanups.get(el)?.();
+    cleanups.delete(el);
   },
 };
 

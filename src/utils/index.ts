@@ -221,18 +221,9 @@ export function get_cookie(key: string) {
  * @description: 延迟函数，使用Promise实现
  * @returns 
  */
-export async function delay(ms: number) {
-    return new Promise(resolve => {
-        const now = new Date().getTime();
-        const target = now + ms;
-
-        while (new Date().getTime() < target) {
-            continue;
-        }
-
-        resolve(true); // 延时结束，返回结果
-    });
-};
+export function delay(ms: number) {
+    return new Promise<boolean>(resolve => setTimeout(() => resolve(true), ms));
+}
 
 /**
  * 

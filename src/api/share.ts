@@ -17,7 +17,7 @@ const shareApi = {
     },
 
     async get({ page, pageSize }: listParamsType) {
-        const res = ajax.get('share', { data: { page, pageSize } });
+        const res = ajax.get('share', { params: { page, pageSize } });
 
         return (await res).data;
     },
