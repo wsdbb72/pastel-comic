@@ -216,6 +216,7 @@ export function writeLocalPreference(key: string, value: string, legacyCookieKey
 }
 
 export function toStoredNumber(value: string, fallback = 0): number {
+	if (!value.trim()) return fallback
 	const parsed = Number(value)
 	return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
 }

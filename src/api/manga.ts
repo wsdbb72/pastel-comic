@@ -58,7 +58,7 @@ const mangaApi = {
 	},
 
 	/**
-	 * @description: 根据标签获取漫画
+	 * @description: 根据父目录获取漫画
 	 * @return {*}
 	 */
 	async get_by_parent_path(
@@ -67,9 +67,8 @@ const mangaApi = {
 		pageSize: number,
 		order = ''
 	) {
-		const res = ajax({
-			url: 'manga',
-			data: { parentPath, page, pageSize, order },
+		const res = ajax.get('manga', {
+			params: { parentPath, page, pageSize, order },
 		});
 
 		const data: ResType<unknown, mangaType> = (await res).data;
@@ -81,14 +80,11 @@ const mangaApi = {
 	},
 
 	/**
-	 * @description: 根据标签获取漫画
+	 * @description: 根据媒体库获取漫画
 	 * @return {*}
 	 */
 	async get_sub_path(mediaId: number) {
-		const res = ajax({
-			url: 'manga',
-			data: { mediaId },
-		});
+		const res = ajax.get('manga', { params: { mediaId } });
 
 		const data: ResType<unknown, mangaType> = (await res).data;
 

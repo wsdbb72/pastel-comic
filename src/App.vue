@@ -18,6 +18,7 @@ import { computed, onBeforeUnmount, watch, watchEffect } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { set_theme } from '@/style/theme';
 import userApi from './api/account';
+import bookmarkApi from './api/bookmark';
 import useBrowseStore from './store/browse';
 import { sessionStore } from '@/store/session';
 import { preferencesStore } from '@/store/preferences';
@@ -103,31 +104,45 @@ onBeforeUnmount(() => window.removeEventListener('smanga-platform-ready', init_p
 sessionStore.hydrate();
 
 let initializedToken = '';
+let initSequence = 0;
 // 首次直开首页时，路由 path 在导航完成前后都可能是 /。
 watch([() => route.name, () => route.path], system_init, { immediate: true });
 
 // 设置屏幕尺寸
 set_screen_type();
 window.addEventListener('resize', set_screen_type);
+onBeforeUnmount(() => {
+	initSequence++;
+	window.removeEventListener('resize', set_screen_type);
+});
 
 async function system_init() {
-	if (!route.name || route.name === 'init' || route.name === '404') return;
-	if (route.name === 't-login') {
+	const sequence = ++initSequence;
+	const token = Cookies.getToken();
+	if (!token || route.name === 't-login') {
 		initializedToken = '';
+		browse.bookmarkList = [];
 		return;
 	}
+	if (!route.name || route.name === 'init' || route.name === '404') return;
 
-	const token = Cookies.getToken();
-	if (token) void refreshReaderCompressionAvailability(token !== initializedToken);
-	if (token && token === initializedToken) return;
+	void refreshReaderCompressionAvailability(token !== initializedToken);
+	if (token === initializedToken) return;
 
-	// 获取用户设置
-	const loaded = await get_setting();
-	if (!loaded) return;
-	initializedToken = token;
+	const isCurrent = () => sequence === initSequence && token === Cookies.getToken();
+	initializedToken = '';
+	try {
+		const settings = await userApi.get_user_config();
+		if (!isCurrent() || !apply_setting(settings)) return;
 
-	// 获取书签列表
-	browse.load_bookmark_list();
+		// 在写入 store 前再次确认会话，避免旧请求覆盖新用户的书签。
+		const bookmarks = await bookmarkApi.get();
+		if (!isCurrent()) return;
+		browse.bookmarkList = Array.isArray(bookmarks?.list) ? bookmarks.list : [];
+		initializedToken = token;
+	} catch (error) {
+		if (isCurrent()) console.warn('加载用户设置或书签失败', error);
+	}
 }
 
 function refreshCompressionOnFocus() {
@@ -175,8 +190,7 @@ function set_screen_type() {
 	config.isMobile = getNativeEnv().isMobile || screen < 768;
 }
 
-async function get_setting() {
-	const res = await userApi.get_user_config();
+function apply_setting(res: unknown) {
 	const configValue = normalizeUserConfigPayload(res);
 	if (!configValue) return false;
 

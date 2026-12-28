@@ -22,7 +22,7 @@ export function parseFlexibleTime(raw: unknown): number {
 
   // 解析 "2026/12/26 下午7:30:00"、"2026-12-26 19:30:00" 等常见本地化格式
   const cnMatch = text.match(
-    /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[,\sT]+(上午|下午|凌晨|中午|晚上)?\s*(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\s*(AM|PM))?)?/i
+    /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[,\sT]+(上午|下午|凌晨|中午|晚上)?\s*(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\s*(AM|PM))?)?$/i
   )
   if (cnMatch) {
     const year = Number(cnMatch[1])
