@@ -48,6 +48,7 @@ import chapterApi from '@/api/chapter';
 import i18n from '@/i18n';
 import imageApi from '@/api/image';
 import { ensureReaderSession, getReaderManifest, type ReaderManifest } from '@/api/reader';
+import placeholder from '@/assets/s-blue-high.png';
 import useBrowseStore from '@/store/browse';
 import { useReaderUiStore } from '@/store/reader';
 
@@ -62,6 +63,7 @@ const compressState = ref<'loadingImages' | 'compressing' | 'compressed' | 'fail
 let intervalId: ReturnType<typeof setInterval> | undefined;
 let retryId: ReturnType<typeof setTimeout> | undefined;
 let loadId = 0;
+let loadController: AbortController | undefined;
 
 const emit = defineEmits<{
   (e: 'page_change', page: number): void;
@@ -84,10 +86,15 @@ function i18nText(key: string) {
 onMounted(() => {
   void chapter_images_load();
 });
-onBeforeUnmount(() => {
+onBeforeUnmount(cancelLoad);
+
+function cancelLoad() {
+  // get_images 不支持取消，先让在途响应失效，避免超时后再次安排轮询。
   loadId++;
+  loadController?.abort();
+  loadController = undefined;
   stopTimers();
-});
+}
 
 function stopTimers() {
   clearInterval(intervalId);
@@ -172,7 +179,7 @@ function finish_loader() {
 }
 
 function fail_loader(message: string) {
-  stopTimers();
+  cancelLoad();
   compressState.value = 'failed';
   errorMessage.value = message;
   readerUi.setLoading('failed', message);
@@ -181,9 +188,14 @@ function fail_loader(message: string) {
   }
 }
 
-async function applyPdf(src: string) {
-  const pdf = await imageApi.get({ file: src });
-  browseStore.pdfPath = String(pdf || '');
+async function applyPdf(src: string, current: number) {
+  const pdf = await imageApi.get({ file: src, signal: loadController?.signal }).catch(() => '');
+  if (current !== loadId) return;
+  if (!pdf || pdf === placeholder) {
+    fail_loader(i18nFallback('reader.loadFailed', '章节加载失败，请重试'));
+    return;
+  }
+  browseStore.pdfPath = pdf;
   browseStore.imagePathList = [src];
   browseStore.imageFileList = [];
   finish_loader();
@@ -213,14 +225,11 @@ async function pollLegacy(
       || String(route.query.readerMode || '') === 'pdfView';
     if (isPdf) {
       if (state === 'compressed' && list.length > 0) {
-        await applyPdf(list[0]);
+        await applyPdf(list[0], current);
         return;
       }
       if (state === 'compressing') {
         readerUi.setLoading('compressing');
-        if (list.length > 0 && !browseStore.pdfPath) {
-          // PDF 章节未完成解压前也先显示解压胶囊。
-        }
         retryId = setTimeout(() => void pollLegacy(current, id, attempt + 1, manifest), 2000);
         return;
       }
@@ -275,8 +284,10 @@ async function chapter_images_load(overrideChapterId?: number) {
     fail_loader(i18nFallback('reader.loadFailed', '章节加载失败，请重试'));
     return;
   }
-  const current = ++loadId;
-  stopTimers();
+  cancelLoad();
+  const current = loadId;
+  loadController = new AbortController();
+  browseStore.pdfPath = '';
   browseStore.imageLoaded = false;
   errorMessage.value = '';
   compressState.value = 'loadingImages';
@@ -289,7 +300,7 @@ async function chapter_images_load(overrideChapterId?: number) {
 
   let manifest: ReaderManifest | null = null;
   try {
-    manifest = await getReaderManifest(id);
+    manifest = await getReaderManifest(id, loadController.signal);
     if (current !== loadId) return;
     readerUi.manifest = manifest;
   } catch (error: any) {

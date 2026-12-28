@@ -1,6 +1,6 @@
 <template>
   <div class="td-single">
-    <t-reader-image v-if="currentFile" :file="currentFile" class="td-single-img" :lazy="false" @click="nextPage" />
+    <t-reader-image v-if="currentFile" :file="currentFile" class="td-single-img" :lazy="false" @click.stop="nextPage" />
     <div v-else class="td-single-empty">加载中...</div>
   </div>
 </template>
@@ -9,6 +9,8 @@
 import { computed } from 'vue'
 import { globalData } from '@/store'
 import TReaderImage from '@/views/components/reader-image.vue'
+
+defineOptions({ name: 'ThemeDReaderSingle' })
 
 const currentFile = computed(() => {
   const list = globalData.imgPathList || []
