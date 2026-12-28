@@ -1,0 +1,344 @@
+diff --git a/app/controllers/opds_controller.ts b/app/controllers/opds_controller.ts
+index 368348a..6bb5624 100644
+--- a/app/controllers/opds_controller.ts
++++ b/app/controllers/opds_controller.ts
+@@ -115,7 +115,7 @@ export function positive_page(value: unknown): number {
+  * - If-None-Match（含 `*`、弱 ETag、多值列表）匹配时返回 304，无响应体；即使客户端同时
+  *   发送 `Cache-Control: no-cache` 也按 If-None-Match 正常命中 304。
+  * - 304 与 200 保持一致的 `Cache-Control`、`ETag` 与 `Vary` 头。
+- * - `Vary: Authorization` 提示共享缓存按 Basic Auth 用户区分（响应也带 `Cache-Control: no-cache`）。
++ * - 共享缓存必须按认证信息及影响绝对 URL 的请求头隔离。
+  */
+ function send_xml(
+   request: any,
+@@ -127,7 +127,7 @@ function send_xml(
+   const etag = strong_etag(xml)
+   response.header('ETag', etag)
+   response.header('Cache-Control', cacheControl)
+-  response.header('Vary', 'Authorization')
++  response.header('Vary', 'Authorization, Host, X-Forwarded-Host, X-Forwarded-Proto')
+   if (if_none_match_matches(request.header('if-none-match'), etag)) {
+     return response.status(304).send('')
+   }
+@@ -583,6 +583,7 @@ export default class OpdsController {
+    */
+   public async opensearch({ request, response }: HttpContext) {
+     const base = opds_base_url(request)
++    const template = opds_url(base, '/opds/search?q={searchTerms}&page={startPage?}')
+     const xml =
+       '<?xml version="1.0" encoding="UTF-8"?>\n' +
+       '<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n' +
+@@ -590,7 +591,7 @@ export default class OpdsController {
+       '  <Description>搜索宇宙漫画媒体库中的漫画</Description>\n' +
+       '  <InputEncoding>UTF-8</InputEncoding>\n' +
+       `  <Url type="${OPDS_ACQ_TYPE}"` +
+-      `       template="${opds_url(base, '/opds/search?q={searchTerms}&amp;page={startPage?}')}"/>\n` +
++      `       template="${xml_escape(template)}"/>\n` +
+       '</OpenSearchDescription>\n'
+     return send_xml(
+       request,
+@@ -1118,9 +1119,6 @@ export default class OpdsController {
+       entries,
+     }
+
+-    // 引用 xml_escape 仅为消除未使用警告 (将作为 todo: 用于自定义渲染)
+-    void xml_escape
+-
+     return send_xml(request, response, render_feed(feed), OPDS_ACQ_TYPE)
+   }
+
+diff --git a/app/services/reader_session_service.ts b/app/services/reader_session_service.ts
+index a6d6efe..2fcb381 100644
+--- a/app/services/reader_session_service.ts
++++ b/app/services/reader_session_service.ts
+@@ -1,5 +1,7 @@
+-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+-import { get_config } from '#utils/index'
++import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
++import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
++import { join } from 'node:path'
++import { path_config } from '#utils/index'
+
+ /**
+  * 阅读器同源 Cookie 会话：
+@@ -25,15 +27,36 @@ type SignedReaderSession = {
+   payload: ReaderSessionPayload
+ }
+
+-function sessionSecret(): Buffer {
+-  let serverKey = ''
+-  try {
+-    serverKey = String((get_config() as any)?.serverKey || '')
+-  } catch {
+-    serverKey = ''
++/** 不将密钥写入会下发给客户端的配置。读取、写入或格式错误必须阻止启动。 */
++function readerSessionKey(configDir: string): Buffer {
++  const dir = join(configDir, 'reader-session')
++  const file = join(dir, 'signing.key')
++  if (!existsSync(file)) {
++    // 连同临时目录一起 rename。非空目录不能被替换，避免并发启动时覆盖已发布的密钥。
++    const temp = mkdtempSync(join(configDir, '.reader-session-'))
++    try {
++      writeFileSync(join(temp, 'signing.key'), randomBytes(32), { mode: 0o600, flush: true })
++      renameSync(temp, dir)
++    } catch (error) {
++      rmSync(temp, { recursive: true, force: true })
++      if (!existsSync(file)) throw error
++    }
+   }
+-  const base = serverKey || process.env.SMANGA_READER_SESSION_SECRET || 'pastel-comic-reader-session-v1'
+-  return createHash('sha256').update(`pc-reader-session:${base}`).digest()
++
++  const key = readFileSync(file)
++  if (key.length !== 32) throw new Error(`Invalid reader session key length in ${file}`)
++  return key
++}
++
++export function createReaderSessionSigner(configDir: string, override?: string) {
++  const key = override?.trim() || readerSessionKey(configDir)
++  return (payload: string) => createHmac('sha256', key).update(payload).digest('base64url')
++}
++
++let signer: ReturnType<typeof createReaderSessionSigner>
++
++export function initReaderSessionSecret() {
++  signer ??= createReaderSessionSigner(path_config(), process.env.SMANGA_READER_SESSION_SECRET)
+ }
+
+ export function readerTokenDigest(token: string): string {
+@@ -45,7 +68,8 @@ function b64url(input: Buffer | string): string {
+ }
+
+ function sign(payloadPart: string): string {
+-  return createHmac('sha256', sessionSecret()).update(payloadPart).digest('base64url')
++  initReaderSessionSecret()
++  return signer(payloadPart)
+ }
+
+ export function signReaderSession(input: {
+diff --git a/app/utils/opds.ts b/app/utils/opds.ts
+index 3b4e44e..ee46703 100644
+--- a/app/utils/opds.ts
++++ b/app/utils/opds.ts
+@@ -9,6 +9,8 @@
+  *   dc          : http://purl.org/dc/terms/
+  */
+
++import { isIPv4, isIPv6 } from 'node:net'
++import type { Request } from '@adonisjs/core/http'
+ import { get_config } from '#utils/index'
+ import { isDirectoryChapterType } from './archive_types.js'
+
+@@ -319,11 +321,31 @@ export function render_feed(feed: OpdsFeed): string {
+ // URL 构造工具
+ // ----------------------------------------------------------------------------
+
+-/**
+- * 计算 OPDS 链接的 base URL.
+- *  - 优先使用 smanga.json 中 opds.baseUrl
+- *  - 否则根据请求的 protocol + host 推断
+- */
++/** 只接受单个 DNS 名、IPv4 或方括号 IPv6，可带 1–65535 端口。 */
++function is_opds_host(value: unknown): value is string {
++  if (typeof value !== 'string' || value.length > 260) return false
++  const match = /^([a-z0-9.-]+|\[[a-f0-9:.]+\])(?::(\d{1,5}))?$/i.exec(value)
++  if (!match) return false
++  const [, host, port] = match
++  if (port && (Number(port) < 1 || Number(port) > 65535)) return false
++  if (host.startsWith('[')) return isIPv6(host.slice(1, -1))
++
++  const name = host.replace(/\.$/, '')
++  // 避免 URL 解析器把简写、八进制或十六进制主机名解释成另一个地址。
++  if (/(?:^|\.)(?:\d+|0x[a-f0-9]*)$/i.test(name)) return isIPv4(host)
++  return (
++    name.length <= 253 &&
++    name.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))
++  )
++}
++
++function opds_protocol(value: unknown) {
++  if (typeof value !== 'string') return
++  const protocol = value.toLowerCase()
++  if (protocol === 'http' || protocol === 'https') return protocol
++}
++
++/** 优先使用管理员配置的 HTTP(S) 地址，否则从请求推断并保留 /api 前缀。 */
+ export function resolve_opds_base_url(input: {
+   configuredBase?: string | null
+   protocol?: string | null
+@@ -331,37 +353,45 @@ export function resolve_opds_base_url(input: {
+   path?: string | null
+ }): string {
+   const configured = String(input.configuredBase || '').trim()
+-  if (configured) return configured.replace(/\/+$/, '')
++  const base = /^https?:\/\/([^/]+)(?:\/[^\s?#\\<>"]*)?$/i.exec(configured)
++  if (base && is_opds_host(base[1])) return configured.replace(/\/+$/, '')
+
+-  const proto = String(input.protocol || 'http')
+-  const host = String(input.host || '')
+   const rawPath = String(input.path || '').split('?')[0] || '/'
+-  // 路由实际挂载在 /api/opds；默认 base URL 必须保留 /api，
+-  // 否则客户端按 href 请求 /opds/... 会落到前端静态路由或 404。
+   const prefix = rawPath === '/api' || rawPath.startsWith('/api/') ? '/api' : ''
+-  return `${proto}://${host}${prefix}`.replace(/\/+$/, '')
++  // Host 非法或缺失时只输出同源路径，不把客户端引向其他主机。
++  if (!is_opds_host(input.host)) return prefix
++  return `${opds_protocol(input.protocol) || 'http'}://${input.host}${prefix}`
+ }
+
+-export function opds_base_url(request: {
+-  protocol(): string
+-  header(name: string): any
+-  url?(): string
+-}): string {
+-  let envBase = ''
++function opds_config(): { baseUrl?: string; trustedProxies?: string[] } {
+   try {
+-    envBase = String(((get_config() || {}).opds || {}).baseUrl || '').trim()
++    return get_config()?.opds || {}
+   } catch {
+-    envBase = ''
++    // 未读取到配置时不信任任何代理。
++    return {}
++  }
++}
++
++export function opds_base_url(
++  request: Pick<Request, 'request' | 'header' | 'url'>,
++  config = opds_config()
++): string {
++  // Adonis 的 protocol()/host() 也可能读取转发头。仅以直连 socket 判断 TLS 和代理 IP。
++  const socket = request.request.socket
++  const peer = socket.remoteAddress?.replace(/^::ffff:(?=\d+\.)/i, '')
++  let protocol = 'encrypted' in socket && socket.encrypted === true ? 'https' : 'http'
++  let host = request.header('host')
++  if (peer && Array.isArray(config.trustedProxies) && config.trustedProxies.includes(peer)) {
++    const forwardedHost = request.header('x-forwarded-host')
++    if (is_opds_host(forwardedHost)) host = forwardedHost
++    protocol = opds_protocol(request.header('x-forwarded-proto')) || protocol
+   }
+-  if (envBase) return envBase.replace(/\/+$/, '')
+-
+-  // X-Forwarded-* 优先 (反向代理场景)
+-  const xfProto = request.header('x-forwarded-proto')
+-  const xfHost = request.header('x-forwarded-host')
+-  const proto = (Array.isArray(xfProto) ? xfProto[0] : xfProto) || request.protocol() || 'http'
+-  const host = (Array.isArray(xfHost) ? xfHost[0] : xfHost) || request.header('host') || ''
+-  const requestPath = typeof request.url === 'function' ? request.url() : ''
+-  return resolve_opds_base_url({ protocol: proto, host, path: requestPath })
++  return resolve_opds_base_url({
++    configuredBase: config.baseUrl,
++    protocol,
++    host,
++    path: request.url(),
++  })
+ }
+
+ /** 统一的 opds.enabled 开关解析：缺省开启，0/false/"0"/"false"/"off"/"no" 关闭。 */
+diff --git a/start/kernel.ts b/start/kernel.ts
+index 0aaa1b1..4fce2ad 100644
+--- a/start/kernel.ts
++++ b/start/kernel.ts
+@@ -22,6 +22,7 @@ import init, { init_dirs_only } from './init.js'
+ import { get_os, get_config } from '#utils/index'
+ import prisma from './prisma.js'
+ import { mark_startup_stage } from '#utils/startup_timing'
++import { initReaderSessionSecret } from '#services/reader_session_service'
+
+ mark_startup_stage('kernel preload started')
+
+@@ -68,6 +69,8 @@ router.use([
+ const os = get_os()
+ const config = get_config()
+
++if (process.env.NODE_ENV !== 'test') initReaderSessionSecret()
++
+ if (process.env.NODE_ENV === 'test') {
+   // 单元测试只加载路由和依赖，不启动目录初始化、cron、队列 worker 或 P2P 后台服务。
+ } else if (!config.sql?.deploy) {
+diff --git a/tests/unit/opds_reader_security.spec.ts b/tests/unit/opds_reader_security.spec.ts
+new file mode 100644
+index 0000000..06cc3c0
+--- /dev/null
++++ b/tests/unit/opds_reader_security.spec.ts
+@@ -0,0 +1,80 @@
++import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { HttpContextFactory, RequestFactory } from '@adonisjs/core/factories/http'
++import { test } from '@japa/runner'
++import { parseStringPromise } from 'xml2js'
++import OpdsController from '#controllers/opds_controller'
++import { createReaderSessionSigner } from '#services/reader_session_service'
++import { opds_base_url, resolve_opds_base_url } from '#utils/opds'
++
++function opdsRequest(host: string, proto: string) {
++  const request = new RequestFactory().merge({ url: '/api/opds/opensearch.xml' }).create()
++  Object.defineProperty(request.request.socket, 'remoteAddress', { value: '::ffff:127.0.0.1' })
++  request.request.headers = {
++    'host': 'direct.test:9797',
++    'x-forwarded-host': host,
++    'x-forwarded-proto': proto,
++  }
++  return request
++}
++
++test('OPDS only accepts single valid forwarded values from a trusted peer', ({ assert }) => {
++  const trusted = { trustedProxies: ['127.0.0.1'] }
++  const request = opdsRequest('[::1]:8080', 'https')
++  assert.equal(opds_base_url(request, {}), 'http://direct.test:9797/api')
++  assert.equal(opds_base_url(request, trusted), 'https://[::1]:8080/api')
++  for (const host of ['a"><x>', 'host,other', 'a@b', 'bad/path', 'a:65536', '[host]', '127.1']) {
++    assert.equal(
++      opds_base_url(opdsRequest(host, 'https,http'), trusted),
++      'http://direct.test:9797/api'
++    )
++    assert.equal(resolve_opds_base_url({ host, path: '/api/opds' }), '/api')
++  }
++})
++
++test('OpenSearch escapes the template once and varies both 200 and 304 responses', async ({
++  assert,
++}) => {
++  const request = opdsRequest('a"><x>', 'https')
++  const controller = new OpdsController()
++  const ctx = new HttpContextFactory().merge({ request }).create()
++  await controller.opensearch(ctx)
++  const xml = ctx.response.getBody()
++  const parsed = await parseStringPromise(xml)
++  const template = parsed.OpenSearchDescription.Url[0].$.template
++  assert.notInclude(template, '<x>')
++  assert.include(template, '/opds/search?q={searchTerms}&page={startPage?}')
++  request.request.headers['if-none-match'] = String(ctx.response.getHeader('etag'))
++  const cached = new HttpContextFactory().merge({ request }).create()
++  await controller.opensearch(cached)
++  assert.equal(cached.response.getStatus(), 304)
++  for (const { response } of [ctx, cached]) {
++    assert.equal(
++      response.getHeader('vary'),
++      'Authorization, Host, X-Forwarded-Host, X-Forwarded-Proto'
++    )
++  }
++})
++
++test('reader signatures survive restarts and serverKey changes, with explicit override priority', ({
++  assert,
++  cleanup,
++}) => {
++  const dir = mkdtempSync(join(tmpdir(), 'reader-secret-'))
++  cleanup(() => rmSync(dir, { recursive: true, force: true }))
++  const file = join(dir, 'reader-session', 'signing.key')
++  const config = join(dir, 'smanga.json')
++  writeFileSync(config, JSON.stringify({ serverKey: 'first' }))
++  const signature = createReaderSessionSigner(dir)('payload')
++  const key = readFileSync(file)
++  assert.equal(key.length, 32)
++  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600)
++  writeFileSync(config, JSON.stringify({ serverKey: 'second' }))
++  assert.equal(createReaderSessionSigner(dir)('payload'), signature)
++  assert.notEqual(createReaderSessionSigner(dir, 'override')('payload'), signature)
++  assert.deepEqual(readFileSync(file), key)
++  writeFileSync(file, '')
++  assert.throws(() => createReaderSessionSigner(dir), /Invalid reader session key/)
++  assert.throws(() => createReaderSessionSigner(config), /ENOTDIR|ENOENT/)
++})
