@@ -1,0 +1,92 @@
+diff --git a/app/controllers/charts_controller.ts b/app/controllers/charts_controller.ts
+index 009cfb6..1b09d26 100644
+--- a/app/controllers/charts_controller.ts
++++ b/app/controllers/charts_controller.ts
+@@ -2,4 +2,5 @@ import { activeManga, activeChapter } from '#services/library_visibility'
+ import type { HttpContext } from '@adonisjs/core/http'
+ import prisma from '#start/prisma'
++import { resolveLibraryFiles } from '#services/library_file_response'
+ import { sliceChartValidator } from '#validators/chart'
+ import { display_manga_name } from '#utils/display_name'
+@@ -286,4 +287,5 @@ export default class ChartsController {
+         mangaId: true,
+         mediaId: true,
++        pathId: true,
+         mangaName: true,
+         title: true,
+@@ -305,4 +307,5 @@ export default class ChartsController {
+         mediaId: Number(manga.mediaId),
+         mediaName: manga.media?.mediaName || '',
++        pathId: manga.pathId,
+         mangaCover: manga.mangaCover || '',
+         chapterCount: Number(manga.chapterCount || 0),
+@@ -329,5 +332,6 @@ export default class ChartsController {
+
+     const total = rows.length
+-    const data = rows.slice(offset, offset + limit)
++    const pageRows = await resolveLibraryFiles(rows.slice(offset, offset + limit))
++    const data = pageRows.map(({ pathId: _pathId, ...row }) => row)
+     return response.json({ code: 200, data, message: '', total })
+   }
+diff --git a/app/controllers/opds_controller.ts b/app/controllers/opds_controller.ts
+index 368348a..395922c 100644
+--- a/app/controllers/opds_controller.ts
++++ b/app/controllers/opds_controller.ts
+@@ -22,4 +22,5 @@ import {
+   OPDS_ACQ_TYPE,
+   OPDS_ENTRY_TYPE,
++  atom_date,
+   download_mime_for_chapter,
+   OpdsEntry,
+@@ -1296,4 +1297,5 @@ export default class OpdsController {
+       const chapterId = Number(row.chapterId)
+       const pageNo = Math.max(1, Number(row.page) || 1)
++      const rawDate = row.updateTime || row.createTime || OPDS_FALLBACK_UPDATED
+       const chapter: any = {
+         ...row.chapter,
+@@ -1312,7 +1314,5 @@ export default class OpdsController {
+           pseCount: typeof chapter.picNum === 'number' && chapter.picNum > 0 ? chapter.picNum : undefined,
+           pseLastRead: pageNo,
+-          pseLastReadDate: (row.updateTime || row.createTime || OPDS_FALLBACK_UPDATED) instanceof Date
+-            ? (row.updateTime || row.createTime).toISOString()
+-            : new Date(row.updateTime || row.createTime || OPDS_FALLBACK_UPDATED).toISOString(),
++          pseLastReadDate: atom_date(rawDate),
+         },
+         {
+@@ -1331,5 +1331,5 @@ export default class OpdsController {
+         id: opds_url(base, `/opds/chapter/${chapterId}?bookmark=${row.bookmarkId}`),
+         title: `${display_manga_name(chapter)} · ${display_chapter_name(chapter)} · 第 ${pageNo} 页`,
+-        updated: row.updateTime || row.createTime || OPDS_FALLBACK_UPDATED,
++        updated: rawDate,
+         summary: `书签页码：${pageNo}`,
+         links,
+diff --git a/app/controllers/searches_controller.ts b/app/controllers/searches_controller.ts
+index ee1a9c6..478b800 100644
+--- a/app/controllers/searches_controller.ts
++++ b/app/controllers/searches_controller.ts
+@@ -8,4 +8,9 @@ import { searchMangaValidator, searchChapterValidator } from '#validators/search
+ import { extended_chapter_search_conditions, extended_manga_search_conditions } from '#utils/search_conditions'
+
++function mediaFilter(mediaId: number | undefined, isAdmin: boolean, permittedMediaIds: number[]) {
++  if (mediaId !== undefined) return { mediaId: Number(mediaId) }
++  return isAdmin ? {} : { mediaId: { in: permittedMediaIds } }
++}
++
+ export default class SearchesController {
+   public async mangas({ request, response }: HttpContext) {
+@@ -41,6 +46,5 @@ export default class SearchesController {
+         // Issue #33: 同时匹配 mangaName/title/subTitle，并扩展作者/标签/分类。
+         OR: extended_manga_search_conditions(searchText),
+-        ...(mediaId !== undefined && { mediaId: Number(mediaId) }),
+-        ...(!isAdmin && { mediaId: { in: permittedMediaIds } }),
++        ...mediaFilter(mediaId, isAdmin, permittedMediaIds),
+       },
+       skip: (page - 1) * pageSize,
+@@ -112,6 +116,5 @@ export default class SearchesController {
+       // Issue #33: 历史 chapter.subTitle 大量为空，章节搜索同时匹配 chapterName 及漫画信息。
+       OR: extended_chapter_search_conditions(searchText),
+-      ...(mediaId !== undefined && { mediaId: Number(mediaId) }),
+-      ...(!isAdmin && { mediaId: { in: permittedMediaIds } }),
++      ...mediaFilter(mediaId, isAdmin, permittedMediaIds),
+     }
+     const numberDirection = chapter_order_number_direction(order)
