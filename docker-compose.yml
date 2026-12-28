@@ -32,8 +32,10 @@ services:
       DB_USERNAME: smanga
       DB_PASSWORD: "${SMANGA_DB_PASSWORD:?set SMANGA_DB_PASSWORD in .env}"
       DB_DATABASE: smanga
-      PUID: 0
-      PGID: 0
+      # NAS 可改为宿主用户的 UID/GID，确需 root 权限时再将两项设为 0。
+      # 若已有 ./data 数据卷归 root 所有，升级前请先在宿主机执行 chown -R 1000:1000 ./data（按实际 UID/GID 调整）。
+      PUID: 1000
+      PGID: 1000
       TZ: Asia/Shanghai
     restart: unless-stopped
     depends_on:

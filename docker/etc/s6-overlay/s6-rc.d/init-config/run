@@ -10,11 +10,10 @@ INIT_START_MS=$(now_ms)
 # 设置默认值
 DB_TYPE=${DB_TYPE:-sqlite}
 DB_HOST=${DB_HOST:-127.0.0.1}
-DB_PORT=${DB_PORT:-3306}
 DB_USERNAME=${DB_USERNAME:-smanga}
 DB_PASSWORD=${DB_PASSWORD:-smanga}
 DB_DATABASE=${DB_DATABASE:-smanga}
-DB_FILE=${DB_FILE:-./data/smanga.db}
+DB_FILE=${DB_FILE:-/data/db/smanga.db}
 WEB_PORT=${WEB_PORT:-9797}
 QUEUE_WORKER_MODE=${QUEUE_WORKER_MODE:-external}
 PUID=${PUID:-1000}
@@ -35,19 +34,12 @@ case "$DB_TYPE" in
         ;;
 esac
 
-# 将数据库 URL 中的用户/密码/库名做 percent-encoding，避免 @ : / # % 等字符破坏连接串。
-# 使用镜像内已安装的 jq @uri；密码本身仍原样保存在 smanga.json 中。
-urlencode() {
-    jq -rn --arg value "$1" '$value|@uri'
-}
-
 if [ ! -f /app/adonis/.env ]; then
     cat > /app/adonis/.env << EOF
 TZ=UTC
 PORT=$WEB_PORT
 HOST=0.0.0.0
 LOG_LEVEL=info
-APP_KEY=0idvSh_Fq0b5rbHGIx7WIXJ5tySdGO-D
 NODE_ENV=production
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -68,18 +60,26 @@ CONFIG_FILE="/data/config/smanga.json"
 # 检查smanga.json文件是否存在
 if [ ! -f "$CONFIG_FILE" ]; then
     echo "smanga.json not found, creating new configuration file..."
-    
+
     # 创建新的smanga.json配置文件，包含数据库配置
-    cat > "$CONFIG_FILE" << EOF
+    if ! jq -n \
+        --arg client "$DB_TYPE" \
+        --arg host "$DB_HOST" \
+        --arg port "$DB_PORT" \
+        --arg username "$DB_USERNAME" \
+        --arg password "$DB_PASSWORD" \
+        --arg database "$DB_DATABASE" \
+        --arg file "$DB_FILE" \
+        --arg worker_mode "$QUEUE_WORKER_MODE" '
 {
   "sql": {
-    "client": "$DB_TYPE",
-    "host": "$DB_HOST",
-    "port": ${DB_PORT:-null},
-    "username": "$DB_USERNAME",
-    "password": "$DB_PASSWORD",
-    "database": "$DB_DATABASE",
-    "file": "$DB_FILE",
+    "client": $client,
+    "host": $host,
+    "port": (if $port == "" then null else $port | tonumber end),
+    "username": $username,
+    "password": $password,
+    "database": $database,
+    "file": $file,
     "deploy": false
   },
   "imagick": {
@@ -122,7 +122,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
       "jitter": true
     },
     "worker": {
-      "mode": "$QUEUE_WORKER_MODE",
+      "mode": $worker_mode,
       "stalledAfterMs": 60000,
       "heartbeatIntervalMs": 10000,
       "gracefulShutdownMs": 30000
@@ -141,42 +141,28 @@ if [ ! -f "$CONFIG_FILE" ]; then
     }
   }
 }
-EOF
-    
+' > "$CONFIG_FILE"; then
+        rm -f "$CONFIG_FILE"
+        echo "[init-config] Failed to create smanga.json" >&2
+        exit 1
+    fi
+
     echo "Created new smanga.json configuration file with database settings."
 else
     echo "smanga.json already exists, skipping configuration file creation."
     echo "Queue worker mode is controlled by the existing smanga.json."
 fi
 
-if [ ! -d /data/db ]; then
-    mkdir -p /data/db
-fi
-
-if [ ! -f /data/db/smanga.db ]; then
-    cp /app/adonis/smanga.db /data/db/smanga.db
-fi
-
 cp -rf /app/adonis/file /data
 
-# 如果使用的是SQLite，确保数据目录存在
-if [ "$DB_TYPE" = "sqlite" ]; then
-    mkdir -p "$(dirname "$DB_FILE")"
-fi
-
-# 使用 jq 获取 sql 部分的变量
+# 在 jq 中编码连接串参数，避免 shell 命令替换丢失凭据末尾的换行符。
 CLIENT=$(jq -r '.sql.client' "$CONFIG_FILE")
 HOST=$(jq -r '.sql.host' "$CONFIG_FILE")
 PORT=$(jq -r '.sql.port' "$CONFIG_FILE")
-USERNAME=$(jq -r '.sql.username' "$CONFIG_FILE")
-PASSWORD=$(jq -r '.sql.password' "$CONFIG_FILE")
-DATABASE=$(jq -r '.sql.database' "$CONFIG_FILE")
-FILE=$(jq -r '.sql.file' "$CONFIG_FILE")
+USERNAME_URL=$(jq -r '.sql.username | @uri' "$CONFIG_FILE")
+PASSWORD_URL=$(jq -r '.sql.password | @uri' "$CONFIG_FILE")
+DATABASE_URL=$(jq -r '.sql.database | @uri' "$CONFIG_FILE")
 
-# 拼接数据库连接字符串（用户名、密码、库名必须 percent-encoding）
-USERNAME_URL=$(urlencode "$USERNAME")
-PASSWORD_URL=$(urlencode "$PASSWORD")
-DATABASE_URL=$(urlencode "$DATABASE")
 if [ "$CLIENT" == "mysql" ]; then
   DB_URL="mysql://$USERNAME_URL:$PASSWORD_URL@$HOST:$PORT/$DATABASE_URL"
   VAR_NAME="DB_URL_MYSQL"
@@ -186,7 +172,13 @@ elif [ "$CLIENT" == "pgsql" ] || [ "$CLIENT" == "postgresql" ]; then
   VAR_NAME="DB_URL_POSTGRESQL"
   SCHEMA_PATH="./prisma/pgsql/schema.prisma"
 elif [ "$CLIENT" == "sqlite" ]; then
-  DB_URL="file:/data/db/smanga.db"  # SQLite 连接字符串
+  FILE=$(jq -r '.sql.file // empty' "$CONFIG_FILE")
+  FILE=${FILE:-$DB_FILE}
+  # 旧版默认配置写的是相对路径，实际一直使用 /data/db 下的数据库。
+  if [ "$FILE" = "./data/smanga.db" ] && [ -f /data/db/smanga.db ]; then
+    FILE=/data/db/smanga.db
+  fi
+  DB_URL="file:$FILE"
   VAR_NAME="DB_URL_SQLITE"
   SCHEMA_PATH="./prisma/sqlite/schema.prisma"
 else
@@ -196,23 +188,48 @@ fi
 
 # 修改 /app/adonis/.env 文件
 ENV_FILE="/app/adonis/.env"
+if [ -s "$ENV_FILE" ] && [ -n "$(tail -c 1 "$ENV_FILE")" ]; then
+  printf '\n' >> "$ENV_FILE"
+fi
 
 # 更新 .env 文件中的对应变量
-if grep -q "$VAR_NAME=" "$ENV_FILE"; then
+if grep -q "^$VAR_NAME=" "$ENV_FILE"; then
   # 如果存在，则替换
-  sed -i "s|^$VAR_NAME=.*|$VAR_NAME=$DB_URL|" "$ENV_FILE"
+  ESCAPED_DB_URL=$(printf '%s' "$DB_URL" | sed 's/[\\&|]/\\&/g')
+  sed -i "s|^$VAR_NAME=.*|$VAR_NAME=$ESCAPED_DB_URL|" "$ENV_FILE"
 else
   # 如果不存在，则添加
   echo "$VAR_NAME=$DB_URL" >> "$ENV_FILE"
 fi
 
 # 更新PORT
-if grep -q "PORT" "$ENV_FILE"; then
+if grep -q "^PORT=" "$ENV_FILE"; then
   # 存在则替换
   sed -i "s|^PORT=.*|PORT=$WEB_PORT|" "$ENV_FILE"
 else
   # 如果不存在，则添加
   echo "PORT=$WEB_PORT" >> "$ENV_FILE"
+fi
+
+# 清除旧密钥。显式 APP_KEY 由 s6 传给服务，无需再写入文件。
+chmod 600 "$ENV_FILE" || exit 1
+sed -i '/^APP_KEY=/d' "$ENV_FILE" || exit 1
+if [ -z "${APP_KEY:-}" ]; then
+    APP_KEY_FILE=/data/config/app.key
+    if [ ! -e "$APP_KEY_FILE" ]; then
+        # mktemp 创建权限为 600 的文件，生成成功后再发布，不覆盖已有密钥。
+        (
+            key_tmp=$(mktemp "$APP_KEY_FILE.XXXXXX") || exit 1
+            trap 'rm -f "$key_tmp"' EXIT
+            openssl rand -base64 32 > "$key_tmp" && mv -n "$key_tmp" "$APP_KEY_FILE"
+        ) || exit 1
+    fi
+    if [ ! -f "$APP_KEY_FILE" ] || [ -L "$APP_KEY_FILE" ] ||
+       ! APP_KEY=$(< "$APP_KEY_FILE") || [[ ! "$APP_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+        echo "[init-config] Invalid or unreadable APP_KEY file: $APP_KEY_FILE" >&2
+        exit 1
+    fi
+    printf 'APP_KEY=%s\n' "$APP_KEY" >> "$ENV_FILE" || exit 1
 fi
 
 echo "[init-config] Checking ownership for smanga (${PUID}:${PGID})..."
@@ -268,6 +285,18 @@ echo "[init-config] Ownership check complete."
 OWNERSHIP_DONE_MS=$(now_ms)
 
 cd /app/adonis || exit
+
+# 用服务账号创建自定义路径，避免在数据卷中留下 root 属主的目录和文件。
+if [ "$CLIENT" = "sqlite" ]; then
+    # Prisma 相对 schema 所在目录解析 file: URL。
+    if [[ "$FILE" != /* ]]; then
+        FILE="$(dirname "$SCHEMA_PATH")/$FILE"
+    fi
+    s6-setuidgid smanga mkdir -p "$(dirname "$FILE")" || exit 1
+    if [ ! -f "$FILE" ] && [ -f /app/adonis/smanga.db ]; then
+        s6-setuidgid smanga cp /app/adonis/smanga.db "$FILE" || exit 1
+    fi
+fi
 
 # Dockerfile 已按 SMANGA_DB_CLIENT 生成对应 Prisma Client；只有配置切换了
 # 数据库类型或客户端缺失时才在启动阶段重新 generate，避免无谓的启动写入。

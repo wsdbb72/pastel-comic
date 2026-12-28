@@ -55,10 +55,14 @@ def convert(mobi_path, keep=False):
         if not imgs:
             print("FAIL 无图片: %s" % os.path.basename(mobi_path))
             return False
-        with zipfile.ZipFile(cbz_path, "w", zipfile.ZIP_STORED) as z:
-            for i, f in enumerate(imgs, 1):
-                ext = os.path.splitext(f)[1].lower()
-                z.write(os.path.join(img_dir, f), "%04d%s" % (i, ext))
+        # 临时文件与目标在同一文件系统，写入或关闭失败时自动清理。
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(cbz_path) or ".") as staging:
+            tmp_path = os.path.join(staging, "archive.tmp")
+            with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_STORED) as z:
+                for i, f in enumerate(imgs, 1):
+                    ext = os.path.splitext(f)[1].lower()
+                    z.write(os.path.join(img_dir, f), "%04d%s" % (i, ext))
+            os.replace(tmp_path, cbz_path)
         print("OK %s -> %d 张 (%.1fMB)" % (
             os.path.basename(mobi_path), len(imgs), os.path.getsize(cbz_path) / 1048576))
         if not keep:
