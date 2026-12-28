@@ -50,7 +50,7 @@
   </div>
 </template>
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import loginApi from '@/api/login'
 import { ensureReaderSession } from '@/api/reader'
@@ -122,6 +122,10 @@ onMounted(() => {
   } catch (e) {
     // 忽略注入对象读取异常，回落到手动登录
   }
+})
+onBeforeUnmount(() => {
+  mediaQuery?.removeEventListener?.('change', onSystemThemeChange)
+  mediaQuery = null
 })
 </script>
 <style scoped>

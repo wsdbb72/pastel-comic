@@ -92,7 +92,7 @@
           :item="item"
           :variant="cardVariant"
           @click="goManga(item)"
-          @contextmenu="onContextmenu(item)"
+          @contextmenu.prevent="onContextmenu(item)"
         />
       </div>
 

@@ -49,7 +49,7 @@
 <script lang="ts" setup>
 import BatchToolbar from '@/views/components/batch-toolbar.vue'
 import { refreshBatchPage, useBatchSelection } from '@/views/composables/use-batch-selection'
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import chapterApi from '@/api/chapter'
 import mangaApi from '@/api/manga'
@@ -94,13 +94,34 @@ async function pageChange(nextPage = 1, nextPageSize = pageSize.value) {
   await changePage(nextPage, nextPageSize)
 }
 
-onMounted(async () => {
-  if (!mangaId.value) return
-  await load()
-  try {
-    const info = await mangaApi.get_manga_info(mangaId.value)
-    mangaName.value = info?.mangaName || ''
-  } catch { /* empty */ }
+let infoSequence = 0
+
+async function loadMangaContext(id: number) {
+  const sequence = ++infoSequence
+  mangaName.value = ''
+  if (!id) {
+    await load()
+    return
+  }
+  const infoPromise = mangaApi.get_manga_info(id).then((info) => {
+    if (sequence === infoSequence && id === mangaId.value) {
+      mangaName.value = info?.mangaName || ''
+    }
+  }).catch(() => { /* empty */ })
+  await Promise.all([load(), infoPromise])
+}
+
+onMounted(() => {
+  void loadMangaContext(mangaId.value)
+})
+
+watch(mangaId, (id, oldId) => {
+  if (id === oldId) return
+  void loadMangaContext(id)
+})
+
+onBeforeUnmount(() => {
+  infoSequence++
 })
 
 watch(order, () => pageChange(1, pageSize.value))

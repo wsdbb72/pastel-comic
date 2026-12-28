@@ -214,7 +214,7 @@ onMounted(async () => {
       const resolved = clientMap[sql.client] || sql.client
       form.client = ['sqlite', 'mysql', 'pgsql'].includes(resolved) ? resolved : 'sqlite'
       if (sql.host) form.host = sql.host
-      if (sql.port) form.port = sql.port
+      if (sql.port) form.port = Number(sql.port) || form.port
       if (sql.username) form.username = sql.username
       if (sql.password) form.password = sql.password
       if (sql.database) form.database = sql.database
@@ -261,7 +261,7 @@ async function testConnection() {
   }
 }
 
-// 切换数据库类型时重置端口
+// 切换数据库类型时重置端口；sync flush 避免下个微任务覆盖 onMounted 预填的自定义端口
 watch(
   () => form.client,
   (val) => {
@@ -270,7 +270,8 @@ watch(
     } else if (val === 'mysql') {
       form.port = 3306
     }
-  }
+  },
+  { flush: 'sync' }
 )
 
 onUnmounted(() => {
