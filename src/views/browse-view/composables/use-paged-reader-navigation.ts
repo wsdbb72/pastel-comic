@@ -47,6 +47,9 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 	let pointerType = ''
 	let gestureAxis: 'pending' | 'horizontal' | 'vertical' | 'pan' = 'pending'
 	let gestureTransitioning = false
+	let activeExitAnimation: Animation | null = null
+	let resetFrameId = 0
+	let unmounted = false
 	let suppressClick = false
 	let suppressClickTimer = 0
 	let lastTapTime = 0
@@ -80,9 +83,17 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		return Boolean(options.isZoomed?.())
 	}
 
+	function clearPendingTap() {
+		window.clearTimeout(pendingTapTimer)
+		pendingTapTimer = 0
+		lastTapTime = 0
+	}
+
 	function handleReaderPointerDown(event: PointerEvent) {
 		if (gestureTransitioning) return
 		if (!event.isPrimary) return
+		// 跳过按钮、输入框等可交互元素（包括按钮内部 SVG 图标），避免吞掉裂图重试点击。
+		if (isEditableTarget(event.target)) return
 		const isTouch = event.pointerType === 'touch' || event.pointerType === 'pen'
 		// 桌面端只有放大后才允许鼠标拖动平移；普通鼠标点击走 click 热区。
 		if (!isTouch && !(event.pointerType === 'mouse' && zoomed() && event.button === 0)) return
@@ -94,7 +105,7 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		startY = event.clientY
 		lastPanX = event.clientX
 		lastPanY = event.clientY
-		gestureAxis = zoomed() ? 'pan' : 'pending'
+		gestureAxis = 'pending'
 		if (!zoomed()) resetDragPosition()
 
 		try {
@@ -108,14 +119,18 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		if (pointerId !== event.pointerId || !readerSurface) return
 
 		if (zoomed()) {
+			const movedDistance = Math.max(Math.abs(event.clientX - startX), Math.abs(event.clientY - startY))
+			if (gestureAxis !== 'pan') {
+				if (movedDistance <= 6) return
+				gestureAxis = 'pan'
+				clearPendingTap()
+				suppressFollowUpClick()
+				readerSurface.classList.add('is-reader-dragging')
+			}
 			const deltaX = event.clientX - lastPanX
 			const deltaY = event.clientY - lastPanY
 			lastPanX = event.clientX
 			lastPanY = event.clientY
-			if (Math.max(Math.abs(event.clientX - startX), Math.abs(event.clientY - startY)) > 6) {
-				suppressFollowUpClick()
-			}
-			if (gestureAxis !== 'pan') gestureAxis = 'pan'
 			if (deltaX || deltaY) {
 				event.preventDefault()
 				options.onPan?.(deltaX, deltaY)
@@ -133,9 +148,11 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 			if (Math.max(horizontalDistance, verticalDistance) < DIRECTION_LOCK_DISTANCE) return
 			if (horizontalDistance > verticalDistance * DIRECTION_LOCK_RATIO) {
 				gestureAxis = 'horizontal'
+				clearPendingTap()
 				readerSurface.classList.add('is-reader-dragging')
 			} else if (verticalDistance > horizontalDistance * DIRECTION_LOCK_RATIO) {
 				gestureAxis = 'vertical'
+				clearPendingTap()
 				return
 			} else {
 				return
@@ -159,8 +176,9 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		const isMoved = Math.max(horizontalDistance, verticalDistance) > 10
 
 		if (wasPan || (zoomed() && isMoved)) {
+			clearPendingTap()
 			finishPointer(event.pointerId)
-			if (isMoved) suppressFollowUpClick()
+			suppressFollowUpClick()
 			options.onPanEnd?.()
 			return
 		}
@@ -171,21 +189,20 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		if (!isSwipe) {
 			const surface = finishPointer(event.pointerId)
 			if (isMoved) {
+				clearPendingTap()
 				suppressFollowUpClick()
 				return
 			}
-			if (pointerType !== 'mouse' && surface) {
-				// 触屏点击在 pointerup 统一处理；双击窗口内延迟单次点击，
-				// 避免第一下就翻页导致双击缩放作用到新页面。
+			if ((pointerType !== 'mouse' || zoomed()) && surface) {
+				// 触屏点击及放大态桌面双击在 pointerup 统一处理；双击窗口内延迟单次点击，
+				// 避免第一下就翻页或闪烁控件导致双击缩放/还原体验异常。
 				suppressFollowUpClick()
 				const now = Date.now()
 				const isDoubleTap = duration <= DOUBLE_TAP_MAX_DURATION
 					&& now - lastTapTime <= DOUBLE_TAP_INTERVAL
 					&& Math.hypot(event.clientX - lastTapX, event.clientY - lastTapY) <= DOUBLE_TAP_DISTANCE
 				if (isDoubleTap) {
-					window.clearTimeout(pendingTapTimer)
-					pendingTapTimer = 0
-					lastTapTime = 0
+					clearPendingTap()
 					options.onDoubleTap?.()
 					return
 				}
@@ -197,12 +214,13 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 				window.clearTimeout(pendingTapTimer)
 				pendingTapTimer = window.setTimeout(() => {
 					pendingTapTimer = 0
-					applyTap(surface, pendingTapX, pendingTapY)
+					if (!unmounted) applyTap(surface, pendingTapX, pendingTapY)
 				}, DOUBLE_TAP_INTERVAL)
 			}
 			return
 		}
 
+		clearPendingTap()
 		// Touch browsers may dispatch a click after pointerup. Consume it after
 		// either a page swipe or a vertical scroll so neither toggles the controls.
 		suppressFollowUpClick()
@@ -266,7 +284,7 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 		turnPage: () => boolean | void | Promise<boolean | void>,
 	) {
 		gestureTransitioning = true
-		const pageElement = surface.querySelector<HTMLElement>('.single-page-img-box, .double-page-img-box')
+		const pageElement = surface.querySelector<HTMLElement>('.single-page-img-box, .double-page-img-box, .half-page-img-box')
 		const renderedOffset = Number.parseFloat(surface.style.getPropertyValue('--reader-drag-x'))
 		const currentOffset = Number.isFinite(renderedOffset)
 			? renderedOffset
@@ -285,21 +303,33 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 				fill: 'forwards',
 			},
 		)
+		activeExitAnimation = exitAnimation ?? null
 		surface.classList.remove('is-reader-dragging')
 
 		try {
 			await exitAnimation?.finished
+			if (unmounted) return
 			// The outgoing page is now fully outside the viewport. Load the next
 			// image without the reader's regular Vue transition, then reveal it at
 			// the neutral position instead of sliding the old image back.
 			await Promise.resolve(turnPage())
+			if (unmounted) return
 			await nextTick()
+			if (unmounted) return
 			surface.classList.add('is-reader-resetting')
 			surface.style.setProperty('--reader-drag-x', '0px')
 			exitAnimation?.cancel()
 			void surface.offsetWidth
-			window.requestAnimationFrame(() => surface.classList.remove('is-reader-resetting'))
+			resetFrameId = window.requestAnimationFrame(() => {
+				resetFrameId = 0
+				if (!unmounted) surface.classList.remove('is-reader-resetting')
+			})
+		} catch (error) {
+			if (!unmounted && !(error instanceof DOMException && error.name === 'AbortError')) {
+				throw error
+			}
 		} finally {
+			if (activeExitAnimation === exitAnimation) activeExitAnimation = null
 			exitAnimation?.cancel()
 			surface.classList.remove('is-reader-dragging', 'is-reader-settling')
 			surface.style.setProperty('--reader-drag-x', '0px')
@@ -349,16 +379,24 @@ export function usePagedReaderNavigation(options: PagedReaderNavigationOptions) 
 	}
 
 	function isEditableTarget(target: EventTarget | null) {
-		if (!(target instanceof HTMLElement)) return false
-		return target.isContentEditable || !!target.closest('input, textarea, select, button, [role="slider"]')
+		if (!(target instanceof Element)) return false
+		return (target instanceof HTMLElement && target.isContentEditable)
+			|| Boolean(target.closest('a, input, textarea, select, button, [role="button"], [role="slider"]'))
 	}
 
 	onMounted(() => {
 		// 键盘导航由 ReaderShell 统一接管（需与抽屉/设置/全屏分层协作）。
 	})
 	onUnmounted(() => {
+		unmounted = true
 		window.clearTimeout(suppressClickTimer)
 		window.clearTimeout(pendingTapTimer)
+		if (resetFrameId) {
+			window.cancelAnimationFrame(resetFrameId)
+			resetFrameId = 0
+		}
+		activeExitAnimation?.cancel()
+		activeExitAnimation = null
 		resetDragPosition()
 	})
 

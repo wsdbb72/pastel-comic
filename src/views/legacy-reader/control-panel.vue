@@ -292,7 +292,7 @@ const currentMode = computed(() => String(route.query.readerMode || 'flow'))
 const isDouble = computed(() => currentMode.value === 'double')
 // 翻页类模式 (按钮翻页/进度条/翻页动画等设置仅在这些模式生效)
 const isPagedMode = computed(() => ['single', 'double', 'half'].includes(currentMode.value))
-const canJumpPage = computed(() => currentMode.value === 'flow' || currentMode.value === 'pdf')
+const canJumpPage = computed(() => currentMode.value === 'flow' || currentMode.value === 'pdfView')
 const modes = computed(() => [
   { key: 'flow', label: t('browse.flow') },
   { key: 'single', label: t('browse.single') },

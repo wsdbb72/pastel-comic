@@ -56,12 +56,16 @@
   </div>
 </template>
 
+<script lang="ts">
+let activeReaderShellCount = 0
+</script>
+
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useReaderUiStore } from '@/store/reader'
 import useBrowseStore from '@/store/browse'
-import { readerImagePreferenceOverride, refreshReaderViewport } from '@/utils/reader-image-quality'
+import { readerImagePreferenceOverride, readerImageQualityOverride, refreshReaderViewport } from '@/utils/reader-image-quality'
 import { BACK_PRIORITIES, registerBackHandler } from '@/utils/native-bridge'
 import { useReaderChapterActions } from '../../composables/use-reader-chapter'
 import { isReaderNavigationReversed } from '../../utils/reader-stream'
@@ -200,12 +204,12 @@ function handleKeydown(event: KeyboardEvent) {
       return
     case 'ArrowUp':
       event.preventDefault()
-      if (isFlow.value && !readerUi.zoom) scrollFlow(-1)
+      if (isFlow.value && readerUi.zoom <= 1) scrollFlow(-1)
       else runPage(reversed ? 'next' : 'prev')
       return
     case 'ArrowDown':
       event.preventDefault()
-      if (isFlow.value && !readerUi.zoom) scrollFlow(1)
+      if (isFlow.value && readerUi.zoom <= 1) scrollFlow(1)
       else runPage(reversed ? 'prev' : 'next')
       return
     case 'PageUp':
@@ -261,6 +265,8 @@ function handleResize() {
 }
 
 onMounted(() => {
+  activeReaderShellCount++
+  readerImagePreferenceOverride.value = readerUi.quality
   window.addEventListener('keydown', handleKeydown)
   window.addEventListener('resize', handleResize)
   document.addEventListener('fullscreenchange', syncFullscreen)
@@ -271,6 +277,13 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  activeReaderShellCount = Math.max(0, activeReaderShellCount - 1)
+  if (activeReaderShellCount === 0) {
+    readerImagePreferenceOverride.value = ''
+    if (readerImageQualityOverride.value?.profile === 'custom') {
+      readerImageQualityOverride.value = undefined
+    }
+  }
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('resize', handleResize)
   document.removeEventListener('fullscreenchange', syncFullscreen)
@@ -473,18 +486,30 @@ onBeforeUnmount(registerBackHandler(() => {
 
 /* 缩放/平移作用在单页、双页、半页的图片容器上，条漫保持自然滚动。 */
 .reader-shell:not(.mode-flow) :deep(.single-page-img-box),
-.reader-shell:not(.mode-flow) :deep(.double-page-img-box) {
+.reader-shell:not(.mode-flow) :deep(.double-page-img-box),
+.reader-shell:not(.mode-flow) :deep(.half-page-img-box) {
   transform: translate3d(var(--reader-pan-x, 0px), var(--reader-pan-y, 0px), 0) scale(var(--reader-zoom, 1));
   transform-origin: center center;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), translate 180ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform, translate;
 }
 
-.reader-shell:not(.mode-flow) :deep(.scroll.is-reader-dragging .single-page-img-box),
-.reader-shell:not(.mode-flow) :deep(.scroll.is-reader-dragging .double-page-img-box),
-.reader-shell:not(.mode-flow) :deep(.scroll.is-reader-resetting .single-page-img-box),
-.reader-shell:not(.mode-flow) :deep(.scroll.is-reader-resetting .double-page-img-box) {
+.reader-shell:not(.mode-flow) :deep(.single-scroll.is-reader-dragging .single-page-img-box),
+.reader-shell:not(.mode-flow) :deep(.double-scroll.is-reader-dragging .double-page-img-box),
+.reader-shell:not(.mode-flow) :deep(.half-scroll.is-reader-dragging .half-page-img-box),
+.reader-shell:not(.mode-flow) :deep(.single-scroll.is-reader-resetting .single-page-img-box),
+.reader-shell:not(.mode-flow) :deep(.double-scroll.is-reader-resetting .double-page-img-box),
+.reader-shell:not(.mode-flow) :deep(.half-scroll.is-reader-resetting .half-page-img-box) {
   transition: none;
+}
+
+.reader-shell.is-zoomed :deep(.reader-surface) {
+  touch-action: none;
+  cursor: grab;
+}
+
+.reader-shell.is-zoomed :deep(.reader-surface.is-reader-dragging) {
+  cursor: grabbing;
 }
 
 .reader-finish-card {
@@ -629,7 +654,8 @@ onBeforeUnmount(registerBackHandler(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .reader-shell:not(.mode-flow) :deep(.single-page-img-box),
-  .reader-shell:not(.mode-flow) :deep(.double-page-img-box) {
+  .reader-shell:not(.mode-flow) :deep(.double-page-img-box),
+  .reader-shell:not(.mode-flow) :deep(.half-page-img-box) {
     transition: none;
   }
 }

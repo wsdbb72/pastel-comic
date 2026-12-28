@@ -238,6 +238,15 @@ void props
   -webkit-tap-highlight-color: transparent;
 }
 
+.reader-surface.is-zoomed {
+  touch-action: none;
+  cursor: grab;
+}
+
+.reader-surface.is-zoomed.is-reader-dragging {
+  cursor: grabbing;
+}
+
 .half-page-img-box {
   display: flex;
   align-items: center;

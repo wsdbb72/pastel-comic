@@ -22,7 +22,7 @@
 				<el-menu-item index="dwonload">{{ $t('option.dwonload') }}</el-menu-item>
 				<el-menu-item index="jump">{{ $t('rightSidebar.jumpPageText') }}</el-menu-item>
 				<el-menu-item index="setImageWidth">{{ $t('rightSidebar.setImageWidth') }}</el-menu-item>
-				<li v-if="browse.browseType !== 'pdf'" class="reader-quality-menu-item"><reader-quality-select /></li>
+				<li v-if="browse.browseType !== 'pdfView'" class="reader-quality-menu-item"><reader-quality-select /></li>
 				<el-menu-item index="requestFullscreen">{{ $t('rightSidebar.requestFullscreen') }}</el-menu-item>
 				<el-menu-item index="exitFullscreen">{{ $t('rightSidebar.exitFullscreen') }}</el-menu-item>
 			</el-menu>
