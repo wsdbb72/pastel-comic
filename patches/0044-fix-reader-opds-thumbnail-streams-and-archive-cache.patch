@@ -1,0 +1,546 @@
+diff --git a/app/controllers/chapters_controller.ts b/app/controllers/chapters_controller.ts
+index 01cc645..06c4bdf 100644
+--- a/app/controllers/chapters_controller.ts
++++ b/app/controllers/chapters_controller.ts
+@@ -20,5 +20,5 @@ import {
+ } from '#services/compress_cleanup_service'
+ import {
+-  extract_chapter_archive,
++  extract_chapter_archive_atomically,
+   is_extractable_archive_type,
+   normalize_archive_type,
+@@ -441,4 +441,5 @@ export default class ChaptersController {
+         if (error?.code === 'P2002') {
+           // 另一个并发请求正在解压同一章节，先返回已解出的自然排序部分页。
++          response.header('Cache-Control', 'no-store')
+           imagesResponse = {
+             code: 202,
+@@ -452,16 +453,7 @@ export default class ChaptersController {
+       }
+       try {
+-        // 避免上一次失败残留的半成品目录影响结果。
+-        if (fs.existsSync(compressPath)) {
+-          fs.rmSync(compressPath, { recursive: true, force: true })
+-        }
+-        await extract_chapter_archive(chapter.chapterType, chapterPath, compressPath)
++        await extract_chapter_archive_atomically(chapter.chapterType, chapterPath, compressPath)
+       } catch (error) {
+         await prisma.compress.delete({ where: { chapterId: chapter.chapterId } }).catch(() => {})
+-        try {
+-          if (fs.existsSync(compressPath)) fs.rmSync(compressPath, { recursive: true, force: true })
+-        } catch {
+-          // ignore cleanup failures
+-        }
+         console.error(
+           `[chapter-images] 解压失败 chapterId=${chapter.chapterId} type=${chapter.chapterType}:`,
+@@ -528,4 +520,5 @@ export default class ChaptersController {
+         if (error?.code === 'P2002') {
+           imagesResponse = { code: 202, message: '', data: [], status: 'compressing' }
++          response.header('Cache-Control', 'no-store')
+           return response.json(imagesResponse)
+         }
+@@ -637,4 +630,5 @@ export default class ChaptersController {
+     }
+
++    if (imagesResponse?.status === 'compressing') response.header('Cache-Control', 'no-store')
+     return response.json(imagesResponse)
+   }
+diff --git a/app/controllers/opds_controller.ts b/app/controllers/opds_controller.ts
+index 368348a..eedf29b 100644
+--- a/app/controllers/opds_controller.ts
++++ b/app/controllers/opds_controller.ts
+@@ -47,5 +47,5 @@ import { is_img, get_config } from '#utils/index'
+ import { mark_module_loaded, record_first_request_phase } from '#utils/request_timing'
+ import { resolveLibraryFileRecord } from '#services/library_file_response'
+-import { getPseThumbnail } from '#services/pse_cache_service'
++import { getPseThumbnail, type PseThumbnailResult } from '#services/pse_cache_service'
+ import { normalize_opds_progress, schedule_opds_progress, write_opds_progress } from '#services/opds_progress_service'
+ import { display_chapter_name, display_manga_name, clean_display_text } from '#utils/display_name'
+@@ -66,8 +66,9 @@ import {
+   send_file_with_range,
+   send_stream_with_range,
++  send_thumbnail_with_range,
+ } from '#utils/http_file_response'
+ import { zipEntryVersionKey } from '#utils/zip_index'
+ import { slice_sorted_chapter_page } from '#utils/chapter_order'
+-import { if_none_match_matches, is_not_modified, strong_etag } from '#utils/http_etag'
++import { if_none_match_matches, strong_etag } from '#utils/http_etag'
+ import {
+   authorizeImageFile,
+@@ -1742,4 +1743,5 @@ export default class OpdsController {
+     if (!located.ok) {
+       if (located.status === 503) {
++        response.header('Cache-Control', 'no-store')
+         response.header('Retry-After', String(located.retryAfterSeconds ?? 2))
+       }
+@@ -1767,5 +1769,6 @@ export default class OpdsController {
+     }
+
+-    response.header('Cache-Control', 'private, max-age=300')
++    const partial = located.kind === 'file' && located.partial
++    response.header('Cache-Control', partial ? 'no-store' : 'private, max-age=300')
+     response.header('X-Content-Type-Options', 'nosniff')
+
+@@ -1776,4 +1779,14 @@ export default class OpdsController {
+     const wantResize = targetWidth >= 1 && targetWidth < 10000
+
++    const serveThumbnail = (thumbnail: PseThumbnailResult, mtimeMs: number) =>
++      send_thumbnail_with_range(request, response, thumbnail, mtimeMs, {
++        contentType: 'image/jpeg',
++        identity: `chapter-${chapterId}-${apiPage}`,
++        headers: {
++          'Cache-Control': partial ? 'no-store' : 'private, max-age=86400',
++          'X-PSE-Cache': thumbnail.cache,
++        },
++      })
++
+     // ZIP/CBZ 单页免解压直出：直接从中央目录定位条目并流式解压。
+     if (located.kind === 'zip') {
+@@ -1813,26 +1826,5 @@ export default class OpdsController {
+           sourceBuffer: buffer,
+         })
+-        if (thumbnail) {
+-          response.header('Content-Type', 'image/jpeg')
+-          response.header('Cache-Control', 'private, max-age=86400')
+-          response.header('X-PSE-Cache', thumbnail.cache)
+-          response.header('ETag', thumbnail.etag)
+-          const lastModifiedMs = Math.floor(zipStat.mtimeMs / 1000) * 1000
+-          response.header('Last-Modified', new Date(lastModifiedMs).toUTCString())
+-          if (
+-            is_not_modified({
+-              ifNoneMatch: request.header('if-none-match'),
+-              ifModifiedSince: request.header('if-modified-since'),
+-              etag: thumbnail.etag,
+-              lastModifiedMs,
+-            })
+-          ) {
+-            response.status(304)
+-            return response.send('')
+-          }
+-          response.header('Content-Length', String(thumbnail.length))
+-          if (Buffer.isBuffer(thumbnail.body)) return response.send(thumbnail.body)
+-          return response.stream(thumbnail.body)
+-        }
++        if (thumbnail) return serveThumbnail(thumbnail, zipStat.mtimeMs)
+       } catch {
+         // 缩图失败时降级为原图流，保证 OPDS-PSE 仍可阅读。
+@@ -1876,27 +1868,7 @@ export default class OpdsController {
+         sourcePath: imgPath,
+         sourceStat: target.stat,
++        budgetBytes: partial ? 0 : undefined,
+       })
+-      if (thumbnail) {
+-        response.header('Content-Type', 'image/jpeg')
+-        response.header('Cache-Control', 'private, max-age=86400')
+-        response.header('X-PSE-Cache', thumbnail.cache)
+-        response.header('ETag', thumbnail.etag)
+-        const lastModifiedMs = Math.floor(target.stat.mtimeMs / 1000) * 1000
+-        response.header('Last-Modified', new Date(lastModifiedMs).toUTCString())
+-        if (
+-          is_not_modified({
+-            ifNoneMatch: request.header('if-none-match'),
+-            ifModifiedSince: request.header('if-modified-since'),
+-            etag: thumbnail.etag,
+-            lastModifiedMs,
+-          })
+-        ) {
+-          response.status(304)
+-          return response.send('')
+-        }
+-        response.header('Content-Length', String(thumbnail.length))
+-        if (Buffer.isBuffer(thumbnail.body)) return response.send(thumbnail.body)
+-        return response.stream(thumbnail.body)
+-      }
++      if (thumbnail) return serveThumbnail(thumbnail, target.stat.mtimeMs)
+     } catch {
+       // 缓存/缩图服务异常时降级为原图，保证 OPDS-PSE 仍可阅读。
+diff --git a/app/controllers/reader_controller.ts b/app/controllers/reader_controller.ts
+index ca4e4fa..5698883 100644
+--- a/app/controllers/reader_controller.ts
++++ b/app/controllers/reader_controller.ts
+@@ -8,7 +8,7 @@ import {
+ } from '#utils/reader_variant'
+ import {
+-  send_buffer_with_range,
+   send_file_with_range,
+   send_stream_with_range,
++  send_thumbnail_with_range,
+ } from '#utils/http_file_response'
+ import {
+@@ -93,4 +93,5 @@ export default class ReaderController {
+       return errorJson(response, result.status, result.message)
+     }
++    if (!result.data.complete) response.header('Cache-Control', 'no-store')
+     return response.json({ code: 200, message: '', data: result.data })
+   }
+@@ -106,4 +107,5 @@ export default class ReaderController {
+     if (!source.ok) {
+       if (source.status === 503) {
++        response.header('Cache-Control', 'no-store')
+         response.header('Retry-After', String(source.retryAfterSeconds ?? 2))
+       }
+@@ -115,7 +117,7 @@ export default class ReaderController {
+     const versionRaw = query?.v
+     const hasVersion = versionRaw !== undefined && versionRaw !== null && String(versionRaw) !== ''
+-    const cacheControl = readerCacheControl(hasVersion)
++    const partial = source.kind === 'file' && source.partial
+     const baseHeaders: Record<string, string> = {
+-      'Cache-Control': cacheControl,
++      'Cache-Control': partial ? 'no-store' : readerCacheControl(hasVersion),
+       'X-Content-Type-Options': 'nosniff',
+     }
+@@ -177,29 +179,12 @@ export default class ReaderController {
+         sourceKey,
+         sourceBuffer,
++        budgetBytes: partial ? 0 : undefined,
+       })
+       if (thumb) {
+-        const thumbHeaders: Record<string, string> = {
+-          ...baseHeaders,
+-          'X-Reader-Cache': thumb.cache,
+-        }
+-        const thumbStat = { size: thumb.length, mtimeMs: effectiveStat.mtimeMs }
+-        const responseOptions = {
++        return send_thumbnail_with_range(request, response, thumb, effectiveStat.mtimeMs, {
+           contentType: thumb.contentType,
+           identity: `reader-thumb-${chapterPage}-${page}`,
+-          etag: thumb.etag,
+-          headers: thumbHeaders,
+-        }
+-        if (Buffer.isBuffer(thumb.body)) {
+-          return send_buffer_with_range(request, response, thumb.body, thumbStat, responseOptions)
+-        }
+-        const stream = thumb.body
+-        return send_stream_with_range(
+-          request,
+-          response,
+-          () => stream,
+-          thumb.length,
+-          thumbStat,
+-          responseOptions
+-        )
++          headers: { ...baseHeaders, 'X-Reader-Cache': partial ? 'bypass' : thumb.cache },
++        })
+       }
+       // 编码失败（损坏/动画等）：降级原图，不阻断阅读。
+diff --git a/app/services/clear_compress_job.ts b/app/services/clear_compress_job.ts
+index f38de37..82c6381 100644
+--- a/app/services/clear_compress_job.ts
++++ b/app/services/clear_compress_job.ts
+@@ -4,4 +4,9 @@ import path from 'node:path'
+ import prisma from '#start/prisma'
+ import { get_config, path_compress } from '#utils/index'
++import { getQueueName } from './queue/queue_config.js'
++import { decodeJson } from './queue/sql_queue_repository.js'
++
++const ORPHAN_EXTRACT_AGE_MS = 60 * 60_000
++const EXTRACT_DIRECTORY = /^\.smanga_chapter_([1-9]\d*)\.[^.]+\.(?:tmp|old)$/
+
+ type CompressRecord = {
+@@ -120,6 +125,6 @@ export default class ClearCompressCacheJob {
+
+     // 删除旧记录后再取最新 DB 快照，避免用过期列表误删新任务目录。
+-    const remaining: Array<{ compressPath?: string | null }> = await db.compress.findMany({
+-      select: { compressPath: true },
++    const remaining: Omit<CompressRecord, 'compressId'>[] = await db.compress.findMany({
++      select: { compressPath: true, chapterId: true, compressStatus: true },
+     })
+     const allowedFolders = new Set(
+@@ -133,16 +138,33 @@ export default class ClearCompressCacheJob {
+     )
+
+-    const orphanDirs = entries.filter((entry) => {
+-      if (!entry.isDirectory()) return false
+-      // . 前缀为同目录原子解压的隐藏临时目录，绝不清理。
+-      if (entry.name.startsWith('.')) return false
+-      return !allowedFolders.has(entry.name)
+-    })
++    // 同步解压只有 compressing 记录，队列任务还可能在等待执行。两者都要保护。
++    const active = new Set(
++      remaining.filter((row) => row.compressStatus === 'compressing').map((row) => row.chapterId)
++    )
++    if (entries.some((entry) => entry.isDirectory() && EXTRACT_DIRECTORY.test(entry.name))) {
++      const jobs = await db.queue_job.findMany({
++        where: {
++          queue_name: getQueueName(),
++          command: 'compressChapter',
++          status: { in: ['pending', 'running'] },
++        },
++        select: { args: true },
++      })
++      for (const job of jobs) active.add(Number(decodeJson(job.args)?.chapterId))
++    }
++
++    const orphanDirs = entries.filter(
++      (entry) => entry.isDirectory() && !allowedFolders.has(entry.name)
++    )
+     await run_limited(
+       orphanDirs.map((entry) => async () => {
++        const extraction = EXTRACT_DIRECTORY.exec(entry.name)
++        if (entry.name.startsWith('.') && !extraction) return
++        if (extraction && active.has(Number(extraction[1]))) return
+         const folderPath = path.join(compressDir, entry.name)
+         // 跳过刚刚出现的新目录，避免与正在创建/重命名的解压任务竞争。
+-        const stat = await fs.stat(folderPath).catch(() => null)
+-        if (stat && stat.mtimeMs >= cleanupStartedAt - 60_000) return
++        const stat = await fs.lstat(folderPath).catch(() => null)
++        const maxAge = extraction ? ORPHAN_EXTRACT_AGE_MS : 60_000
++        if (!stat?.isDirectory() || stat.mtimeMs >= cleanupStartedAt - maxAge) return
+         await fs.rm(folderPath, { recursive: true, force: true }).catch(() => {})
+       }),
+diff --git a/app/services/pse_cache_service.ts b/app/services/pse_cache_service.ts
+index b55ba47..ff33c08 100644
+--- a/app/services/pse_cache_service.ts
++++ b/app/services/pse_cache_service.ts
+@@ -1,6 +1,7 @@
+ import { createHash, randomUUID } from 'node:crypto'
+-import type { Dirent, ReadStream, Stats } from 'node:fs'
++import { createReadStream, type Dirent, type Stats } from 'node:fs'
+ import fs from 'node:fs/promises'
+ import path from 'node:path'
++import { Readable } from 'node:stream'
+ import { path_cache } from '#utils/index'
+ import { etag_identity_token } from '#utils/http_etag'
+@@ -21,4 +22,9 @@ const MAX_CONCURRENT_ENCODES = 2
+ const MAX_PENDING = 64
+ const MAX_VARIANT_KEYS = 4096
++// 保留前端自动分档、固定画质和自定义上下限。0 单独表示不缩放。
++const READER_WIDTHS = [
++  16, 64, 128, 256, 400, 480, 640, 800, 960, 1200, 1280, 1600, 2048, 2560, 3200, 4096, 8192,
++]
++const READER_QUALITIES = [40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95]
+ const DEFAULT_CACHE_MAX_MB = 512
+ const CLEANUP_DELAY_MS = 15_000
+@@ -60,5 +66,5 @@ export type ReaderThumbnailOptions = {
+
+ export type ReaderThumbnailResult = {
+-  body: Buffer | ReadStream
++  body: Buffer | Readable
+   length: number
+   cache: 'hit' | 'miss'
+@@ -68,5 +74,5 @@ export type ReaderThumbnailResult = {
+
+ export type PseThumbnailResult = {
+-  body: Buffer | ReadStream
++  body: Buffer | Readable
+   length: number
+   cache: 'hit' | 'miss' | 'bypass'
+@@ -184,23 +190,19 @@ function runLimited<T>(job: () => Promise<T>): Promise<T> {
+ }
+
+-async function openCacheFile(file: string) {
++// 保留命中时的可读流接口，直到响应真正消费首字节才打开文件。
++async function* readCacheFile(file: string) {
++  yield* createReadStream(file)
++}
++
++async function lookupCacheFile(file: string) {
+   try {
+-    const handle = await fs.open(file, 'r')
+-    try {
+-      const stat = await handle.stat()
+-      if (!stat.isFile() || stat.size === 0) {
+-        await handle.close()
+-        return null
+-      }
+-      // LRU：热门缩图被命中时刷新 mtime，避免长期未写入的缓存被优先淘汰。
+-      if (Date.now() - stat.mtimeMs > TOUCH_INTERVAL_MS) {
+-        const now = new Date()
+-        await handle.utimes(now, now).catch(() => {})
+-      }
+-      return { stream: handle.createReadStream({ autoClose: true }), size: stat.size }
+-    } catch (error) {
+-      await handle.close().catch(() => {})
+-      throw error
++    const stat = await fs.lstat(file)
++    if (!stat.isFile() || !stat.size) return null
++    await fs.access(file, fs.constants.R_OK)
++    if (Date.now() - stat.mtimeMs > TOUCH_INTERVAL_MS) {
++      const now = new Date()
++      await fs.utimes(file, now, now).catch(() => {})
+     }
++    return { stream: Readable.from(readCacheFile(file)), size: stat.size }
+   } catch {
+     // 缓存不可读时按 miss 处理，不能影响正常返回原图/即时缩图。
+@@ -268,8 +270,8 @@ async function writeCacheFile(target: string, output: Buffer) {
+ }
+
+-async function removeOldVariants(target: string, page: number, width: number) {
++async function removeOldVariants(target: string, page: number, variant: string) {
+   const folder = path.dirname(target)
+   const current = path.basename(target)
+-  const key = `${folder}\0${page}\0${width}`
++  const key = `${folder}\0${page}\0${variant}`
+   const previous = lastVariantByKey.get(key)
+   if (previous && previous !== current) {
+@@ -321,5 +323,5 @@ export async function getPseThumbnail(options: PseThumbnailOptions): Promise<Pse
+
+   if (budgetBytes > 0) {
+-    const cached = await openCacheFile(target)
++    const cached = await lookupCacheFile(target)
+     if (cached) return { body: cached.stream, length: cached.size, cache: 'hit', etag }
+   }
+@@ -339,5 +341,5 @@ export async function getPseThumbnail(options: PseThumbnailOptions): Promise<Pse
+           try {
+             await writeCacheFile(target, output)
+-            await removeOldVariants(target, page, width)
++            await removeOldVariants(target, page, String(width))
+             scheduleCleanup(directory, budgetBytes)
+           } catch {
+@@ -373,6 +375,10 @@ export async function getReaderThumbnail(
+ ): Promise<ReaderThumbnailResult | null> {
+   const format: ReaderThumbnailFormat = options.format === 'webp' ? 'webp' : 'jpeg'
+-  const quality = Math.min(95, Math.max(40, Math.round(Number(options.quality) || 80)))
+-  const width = Math.max(0, Math.floor(Number(options.width) || 0))
++  const requestedQuality = Number(options.quality) || 80
++  const quality = READER_QUALITIES.reduce((best, value) =>
++    Math.abs(value - requestedQuality) < Math.abs(best - requestedQuality) ? value : best
++  )
++  // 宽度向下取档，避免超过请求上限；编码、缓存键和 ETag 使用同一组参数。
++  const width = options.width > 0 ? READER_WIDTHS.findLast((w) => w <= options.width) ?? 16 : 0
+   const directory = options.directory ?? readerCacheDirectory()
+   const budgetBytes = options.budgetBytes ?? cacheBudgetBytes()
+@@ -393,5 +399,5 @@ export async function getReaderThumbnail(
+
+   if (budgetBytes > 0) {
+-    const cached = await openCacheFile(target)
++    const cached = await lookupCacheFile(target)
+     if (cached) return { body: cached.stream, length: cached.size, cache: 'hit', etag, contentType }
+   }
+@@ -418,12 +424,5 @@ export async function getReaderThumbnail(
+           try {
+             await writeCacheFile(target, output)
+-            const variantKey = `${directory}\0${options.chapterId}\0${options.page}\0${width}\0${quality}\0${format}`
+-            const previous = lastVariantByKey.get(variantKey)
+-            const currentName = path.basename(target)
+-            if (previous && previous !== currentName) {
+-              await fs.unlink(path.join(path.dirname(target), previous)).catch(() => {})
+-            }
+-            lastVariantByKey.delete(variantKey)
+-            lastVariantByKey.set(variantKey, currentName)
++            await removeOldVariants(target, options.page, `${width}\0${quality}\0${format}`)
+             scheduleCleanup(directory, budgetBytes)
+           } catch {
+diff --git a/app/services/reader_content_service.ts b/app/services/reader_content_service.ts
+index a93bb54..c6c5f27 100644
+--- a/app/services/reader_content_service.ts
++++ b/app/services/reader_content_service.ts
+@@ -6,4 +6,5 @@ import { activeChapter } from './library_visibility.js'
+ import { isWithinLibraryDirectory } from './library_path_service.js'
+ import { listDirectoryChapterImages } from './chapter_image_service.js'
++import { PSE_LIMIT_INPUT_PIXELS } from './pse_cache_service.js'
+ import { path_compress, compare_archive_entry_paths } from '#utils/index'
+ import { isDirectoryChapterType } from '#utils/archive_types'
+@@ -42,4 +43,5 @@ export type ReaderPageSource =
+       file: string
+       stat: Stats
++      partial?: boolean
+       contentType?: string
+       pageCount: number
+@@ -250,4 +252,22 @@ export async function listPartialArchiveImages(
+ }
+
++/** 只验证请求的临时页。仅检查文件头无法发现刚写了一半的图片。 */
++async function readablePartialPage(file: string, stat: Stats) {
++  if (!stat.size) return false
++  try {
++    const { default: sharp } = await import('sharp')
++    await sharp(file, { failOn: 'warning', limitInputPixels: PSE_LIMIT_INPUT_PIXELS })
++      .resize(1, 1)
++      .raw()
++      .toBuffer()
++    const current = await fs.stat(file)
++    return (
++      current.ino === stat.ino && current.size === stat.size && current.mtimeMs === stat.mtimeMs
++    )
++  } catch {
++    return false
++  }
++}
++
+ export async function resolveReaderPageSource(
+   user: FileAccessUser,
+@@ -316,5 +336,5 @@ export async function resolveReaderPageSource(
+       const partial = await scanCompressDirectories(chapterId, exclude)
+       const candidate = partial[page - 1]
+-      if (candidate) {
++      if (candidate && (await readablePartialPage(candidate.file, candidate.stat))) {
+         return {
+           ok: true,
+@@ -322,9 +342,10 @@ export async function resolveReaderPageSource(
+           file: candidate.file,
+           stat: candidate.stat,
++          partial: true,
+           pageCount: partial.length,
+           meta,
+         }
+       }
+-      if (compress?.compressStatus === 'compressing') {
++      if (candidate || compress?.compressStatus === 'compressing') {
+         return {
+           ok: false,
+diff --git a/app/utils/http_file_response.ts b/app/utils/http_file_response.ts
+index 2360654..55f4fe1 100644
+--- a/app/utils/http_file_response.ts
++++ b/app/utils/http_file_response.ts
+@@ -58,5 +58,22 @@ function is_304(request: any, response: any, validators: { etag: string; lastMod
+   }
+   response.status(304)
+-  return response.send('')
++  // Adonis 的 send() 返回 void，必须显式返回 response 以终止后续流处理。
++  response.send('')
++  return response
++}
++
++/** 缩图命中时为惰性磁盘流，未命中时为编码结果，两者共享条件请求和范围语义。 */
++export function send_thumbnail_with_range(
++  request: any,
++  response: any,
++  thumbnail: { body: Buffer | Readable; length: number; etag: string },
++  mtimeMs: number,
++  options: FileResponseOptions
++) {
++  const { body, length, etag } = thumbnail
++  const stat = { size: length, mtimeMs }
++  const opts = { ...options, etag }
++  if (Buffer.isBuffer(body)) return send_buffer_with_range(request, response, body, stat, opts)
++  return send_stream_with_range(request, response, () => body, length, stat, opts)
+ }
+
+diff --git a/app/utils/zip_index.ts b/app/utils/zip_index.ts
+index 888338b..316deaa 100644
+--- a/app/utils/zip_index.ts
++++ b/app/utils/zip_index.ts
+@@ -3,5 +3,5 @@ import fs from 'node:fs/promises'
+ import type { Stats } from 'node:fs'
+ import path from 'node:path'
+-import { Readable } from 'node:stream'
++import { pipeline, Readable } from 'node:stream'
+ import { createInflateRaw } from 'node:zlib'
+ import { compare_archive_entry_paths } from '#utils/index'
+@@ -391,7 +391,7 @@ export async function openZipEntryStream(
+   const compressed = createReadStream(zipPath, { start: dataStart, end: dataEnd })
+   if (entry.method === 0) return compressed
+-  const inflate = createInflateRaw()
+-  compressed.on('error', (error) => inflate.destroy(error))
+-  return compressed.pipe(inflate)
++  // Range 截断、客户端中止或解压出错时，pipeline 会一并销毁上游文件流。
++  // 消费者通过返回的解压流接收错误。
++  return pipeline(compressed, createInflateRaw(), () => {})
+ }
+
+diff --git a/start/init.ts b/start/init.ts
+index 6334cfa..d9c3305 100644
+--- a/start/init.ts
++++ b/start/init.ts
+@@ -190,8 +190,8 @@ export default async function boot() {
+   await migrateLegacyScanHistory(prisma)
+
+-  // 删除临时缓存文件；保留 PSE 缩图缓存（/data/cache/pse），跨重启复用并由 LRU 清理。
++  // PSE 和阅读器缩图跨重启复用，由各自的 LRU 预算清理。
+   const cachePath = path_cache()
+   fs.readdirSync(cachePath).forEach((file: any) => {
+-    if (file === 'pse') return
++    if (file === 'pse' || file === 'reader') return
+     const filePath = join(cachePath, file)
+     s_delete(filePath)
