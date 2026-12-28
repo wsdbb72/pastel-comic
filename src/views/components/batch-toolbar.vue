@@ -197,14 +197,16 @@ function reset() {
 
 watch([() => props.scope, () => props.kind, allowed], reset)
 watch([tagOpen, deleteOpen, submitting], ([tags, deletion, saving]) => {
-  props.batch.locked.value = tags || deletion || saving
+  const { locked } = props.batch
+  locked.value = tags || deletion || saving
 }, { flush: 'sync' })
 onBeforeUnmount(reset)
 onDeactivated(reset)
 
 function toggleMode() {
-  if (props.batch.active.value) props.batch.exit()
-  else props.batch.active.value = true
+  const { active, exit } = props.batch
+  if (active.value) exit()
+  else active.value = true
   emit('toggle')
 }
 
@@ -217,28 +219,40 @@ function openTags() {
 }
 
 async function downloadSelected() {
-  if (!canDownload.value || actionsDisabled.value) return
+  if (!canDownload.value || !allowed.value || props.disabled || actionsDisabled.value) return
+  const version = scopeVersion
   const downloads = useDownloadsStore()
-  const rows = [...props.batch.selected.values()]
-  let count = 0
-  if (props.kind === 'manga' || (props.kind === 'collect' && props.collectionType === 'manga')) {
-    for (const row of rows) {
-      try {
-        count += await downloads.enqueueManga({ mangaId: Number(row.mangaId), mangaName: row.mangaName })
-      } catch {
-        /* 单个漫画失败继续处理其它项 */
+  const entries = [...props.batch.selected.entries()]
+  let queued = 0
+  submitting.value = true
+  try {
+    if (isManga.value || (props.kind === 'collect' && props.collectionType === 'manga')) {
+      for (const [id, row] of entries) {
+        if (version !== scopeVersion) return
+        try {
+          const added = await downloads.enqueueManga({ mangaId: Number(row.mangaId), mangaName: row.mangaName })
+          if (version !== scopeVersion) return
+          if (added > 0) props.batch.selected.delete(id)
+          queued += added
+        } catch {
+          /* 单个漫画失败继续处理其它项 */
+        }
       }
+    } else {
+      queued = downloads.enqueueChapters(entries.map(([, row]) => ({
+        chapterId: Number(row.chapterId),
+        chapterName: row.chapterName,
+        mangaId: Number(row.mangaId) || 0,
+        mangaName: row.mangaName || '',
+      })))
+      if (queued > 0) props.batch.selected.clear()
     }
-  } else {
-    count = downloads.enqueueChapters(rows.map((row) => ({
-      chapterId: Number(row.chapterId),
-      chapterName: row.chapterName,
-      mangaId: Number(row.mangaId) || 0,
-      mangaName: row.mangaName || '',
-    })))
+    if (version !== scopeVersion) return
+    if (queued > 0) ElMessage.success(`已加入 ${queued} 个下载任务`)
+    else ElMessage.warning('所选项目暂无可下载章节')
+  } finally {
+    submitting.value = false
   }
-  if (count > 0) ElMessage.success(`已加入 ${count} 个下载任务`)
-  else ElMessage.warning('所选项目暂无可下载章节')
 }
 
 function openDelete() {

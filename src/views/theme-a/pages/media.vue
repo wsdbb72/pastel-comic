@@ -41,7 +41,13 @@
           <span class="ta-media-group-count">{{ tab.count }}</span>
         </button>
       </div>
-      <BatchToolbar :batch="mediaBatch" kind="media" :rows="filteredMedia" :refresh="loadMediaData" />
+      <BatchToolbar
+        :batch="mediaBatch"
+        kind="media"
+        :rows="filteredMedia"
+        :scope="JSON.stringify([mediaKeyword, selectedMediaGroup, mediaSort])"
+        :refresh="loadMediaData"
+      />
       <div class="ta-grid">
         <div v-for="m in filteredMedia" v-batch-item="mediaBatch.item('media', m)" :key="m.mediaId" class="ta-media-card" v-long-press="() => openThemeActionSheet('media', m)" @click="selectMedia(m)" @contextmenu="openThemeContextMenu($event, 'media', m)">
           <div class="ta-media-cover">
@@ -141,6 +147,8 @@ import {
   sortMediaLibraries,
   type MediaCategoryGroupKey,
 } from '@/utils/media-categories'
+
+defineOptions({ name: 'MediaPage' })
 
 const router = useRouter()
 const route = useRoute()

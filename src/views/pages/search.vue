@@ -9,7 +9,7 @@
     :count-label="`共 ${count} 条${resultType}结果`"
     :batch="batch"
     :rows="list"
-    :scope="batchKeyword"
+    :scope="JSON.stringify([batchKeyword, selectedMediaId])"
     :loading="loading"
     :refresh="refreshBatch"
   >
@@ -115,6 +115,8 @@ import TabsSwitcher from '@/views/components/tabs-switcher.vue'
 import { useThemeSearchPage } from '@/views/composables/use-theme-search-page'
 import { openThemeContextMenu } from '@/views/context-menu'
 import { themeState } from '@/views/store'
+
+defineOptions({ name: 'SearchPage' })
 
 const tabs = [
   { label: '漫画', value: 'manga' },
