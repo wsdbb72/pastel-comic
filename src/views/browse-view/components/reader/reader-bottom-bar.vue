@@ -1,5 +1,5 @@
 <template>
-  <div class="reader-bottombar" :class="{ 'is-visible': readerUi.chromeVisible }" :aria-hidden="!readerUi.chromeVisible">
+  <div class="reader-bottombar" :class="{ 'is-visible': readerUi.chromeVisible }" :aria-hidden="!readerUi.chromeVisible" :inert="!readerUi.chromeVisible">
     <div ref="islandRef" class="rbb-island">
       <div v-if="pageCount > 1" class="rbb-progress">
         <div class="rbb-slider-wrap">

@@ -1,0 +1,299 @@
+diff --git a/app/controllers/histories_controller.ts b/app/controllers/histories_controller.ts
+index 19cba1c..b188720 100644
+--- a/app/controllers/histories_controller.ts
++++ b/app/controllers/histories_controller.ts
+@@ -3,6 +3,7 @@ import { Prisma, type PrismaClient } from '@prisma/client'
+ import prisma from '#start/prisma'
+ import { resolveLibraryFiles } from '#services/library_file_response'
+ import { markChaptersRead, type ReadTarget } from '#services/chapter_read_service'
++import { cancel_opds_progress } from '#services/opds_progress_service'
+ import type { HttpContextWithUserId } from '#type/http'
+ import { get_config } from '#utils/index'
+ import {
+@@ -213,6 +214,7 @@ export default class HistoriesController {
+   public async destroy({ request, params, response }: HttpContext) {
+     const { userId } = request as any
+     const { chapterId } = await chapterParamHistoryValidator.validate(params)
++    cancel_opds_progress(userId, chapterId)
+     const [history, latest] = await prisma.$transaction([
+       prisma.history.deleteMany({ where: { chapterId, userId } }),
+       prisma.latest.deleteMany({ where: { chapterId, userId } }),
+@@ -222,6 +224,7 @@ export default class HistoriesController {
+ 
+   public async destroy_all({ request, response }: HttpContext) {
+     const { userId } = request as any
++    cancel_opds_progress(userId)
+     const [history, latest] = await prisma.$transaction([
+       prisma.history.deleteMany({ where: { userId } }),
+       prisma.latest.deleteMany({ where: { userId } }),
+@@ -236,6 +239,7 @@ export default class HistoriesController {
+   public async destroy_batch({ request, response }: HttpContext) {
+     const { userId } = request as any
+     const { chapterIds } = await batchHistoryValidator.validate(request.all())
++    for (const cid of chapterIds) cancel_opds_progress(userId, cid)
+     const where = { userId, chapterId: { in: chapterIds } }
+     const [history, latest] = await prisma.$transaction([
+       prisma.history.deleteMany({ where }),
+diff --git a/app/controllers/latests_controller.ts b/app/controllers/latests_controller.ts
+index 6fbddd4..12b8caf 100644
+--- a/app/controllers/latests_controller.ts
++++ b/app/controllers/latests_controller.ts
+@@ -375,16 +375,34 @@ export default class LatestsController {
+     const { page, count, chapterId, mangaId, finish } = await createLatestValidator.validate(
+       request.all()
+     )
+-    const latest = await prisma.latest.upsert({
+-      where: {
+-        chapterId_userId: {
+-          chapterId,
+-          userId,
++    let latest: any
++    try {
++      latest = await prisma.latest.upsert({
++        where: {
++          chapterId_userId: {
++            chapterId,
++            userId,
++          },
+         },
+-      },
+-      update: { page, count, chapterId, mangaId, finish, userId },
+-      create: { page, count, chapterId, mangaId, finish, userId },
+-    })
++        update: { page, count, chapterId, mangaId, finish, userId },
++        create: { page, count, chapterId, mangaId, finish, userId },
++      })
++    } catch (error: any) {
++      // 并发提交同一章节进度时 Prisma upsert 可能命中 uniqueChapterUser 的 P2002，回退为 update
++      if (error?.code === 'P2002') {
++        latest = await prisma.latest.update({
++          where: {
++            chapterId_userId: {
++              chapterId,
++              userId,
++            },
++          },
++          data: { page, count, mangaId, finish },
++        })
++      } else {
++        throw error
++      }
++    }
+     return response.json({ code: 200, message: '', data: latest })
+   }
+ 
+diff --git a/app/controllers/opds_controller.ts b/app/controllers/opds_controller.ts
+index 8c52a24..ebd7306 100644
+--- a/app/controllers/opds_controller.ts
++++ b/app/controllers/opds_controller.ts
+@@ -48,7 +48,12 @@ import { is_img, get_config } from '#utils/index'
+ import { mark_module_loaded, record_first_request_phase } from '#utils/request_timing'
+ import { resolveLibraryFileRecord } from '#services/library_file_response'
+ import { getPseThumbnail, type PseThumbnailResult } from '#services/pse_cache_service'
+-import { normalize_opds_progress, schedule_opds_progress, write_opds_progress } from '#services/opds_progress_service'
++import {
++  cancel_opds_progress,
++  normalize_opds_progress,
++  schedule_opds_progress,
++  write_opds_progress,
++} from '#services/opds_progress_service'
+ import { display_chapter_name, display_manga_name, clean_display_text } from '#utils/display_name'
+ import { cached_count, clear_count_cache } from '#services/count_cache_service'
+ import {
+@@ -1386,6 +1391,7 @@ export default class OpdsController {
+     if (rawFinish !== undefined) {
+       finishOverride = rawFinish === true || rawFinish === 1 || rawFinish === '1' || rawFinish === 'true'
+     }
++    cancel_opds_progress(userId, chapterId)
+     const written = await write_opds_progress(prisma, {
+       userId,
+       chapterId,
+diff --git a/app/controllers/users_controller.ts b/app/controllers/users_controller.ts
+index ddd4b16..a242002 100644
+--- a/app/controllers/users_controller.ts
++++ b/app/controllers/users_controller.ts
+@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
+ import prisma from '#start/prisma'
+ import md5 from '../utils/md5.js'
+ import { sql_parse_json, is_img, path_avatars } from '#utils/index'
++import { clear_basic_auth_cache } from '../utils/basic_auth.js'
+ import { hideDirectoryMigrationRecents, saveUserPreferences } from '#services/user_config_service'
+ import path from 'path'
+ import fs from 'fs'
+@@ -161,6 +162,14 @@ export default class UsersController {
+       }
+     }
+ 
++    // 密码或权限变更后主动失效会话与 Basic Auth 缓存，避免旧凭证继续有效。
++    if (passWord) {
++      await prisma.token.deleteMany({ where: { userId } })
++    }
++    if (passWord || role !== undefined || mediaPermit !== undefined || mediaLimit !== undefined) {
++      clear_basic_auth_cache()
++    }
++
+     return response.json({ code: 200, message: '更新成功', data: sanitizeUserRecord(user) })
+   }
+ 
+@@ -185,6 +194,7 @@ export default class UsersController {
+         return await prisma.user.delete({ where: { userId } })
+       })
+ 
++      clear_basic_auth_cache()
+       return response.json({ code: 200, message: '删除成功', data: sanitizeUserRecord(user) })
+     } catch (error) {
+       console.error('删除用户失败:', error)
+diff --git a/app/services/opds_progress_service.ts b/app/services/opds_progress_service.ts
+index 65a8b00..77f69c2 100644
+--- a/app/services/opds_progress_service.ts
++++ b/app/services/opds_progress_service.ts
+@@ -100,11 +100,22 @@ export async function write_opds_progress(db: any, update: OpdsProgressUpdate) {
+   if (!normalized) return false
+ 
+   const { userId, chapterId, mangaId, mediaId, page, count, finish } = normalized
+-  await db.latest.upsert({
+-    where: { chapterId_userId: { chapterId, userId } },
+-    update: { page, count, finish, chapterId, mangaId, userId },
+-    create: { page, count, finish, chapterId, mangaId, userId },
+-  })
++  try {
++    await db.latest.upsert({
++      where: { chapterId_userId: { chapterId, userId } },
++      update: { page, count, finish, chapterId, mangaId, userId },
++      create: { page, count, finish, chapterId, mangaId, userId },
++    })
++  } catch (error: any) {
++    if (error?.code === 'P2002' && typeof db.latest?.update === 'function') {
++      await db.latest.update({
++        where: { chapterId_userId: { chapterId, userId } },
++        data: { page, count, finish, mangaId },
++      })
++    } else {
++      throw error
++    }
++  }
+ 
+   const existing = await db.history.findFirst({
+     where: { userId, chapterId },
+@@ -203,6 +214,27 @@ export function create_opds_progress_sync(options: OpdsProgressSyncOptions = {})
+       await Promise.allSettled([...inflight.values()])
+     },
+ 
++    cancel(userId: number, chapterId?: number): void {
++      const uid = Number(userId)
++      if (!Number.isSafeInteger(uid) || uid <= 0) return
++      if (chapterId !== undefined) {
++        const cid = Number(chapterId)
++        const key = `${uid}:${cid}`
++        const entry = pending.get(key)
++        if (entry) {
++          if (entry.timer) clearTimeout(entry.timer)
++          pending.delete(key)
++        }
++        return
++      }
++      const prefix = `${uid}:`
++      for (const [key, entry] of pending.entries()) {
++        if (!key.startsWith(prefix)) continue
++        if (entry.timer) clearTimeout(entry.timer)
++        pending.delete(key)
++      }
++    },
++
+     pending_count(): number {
+       return pending.size
+     },
+@@ -225,3 +257,7 @@ export function schedule_opds_progress(update: OpdsProgressUpdate): boolean {
+ export function flush_opds_progress(): Promise<void> {
+   return opdsProgressSync.flush_all()
+ }
++
++export function cancel_opds_progress(userId: number, chapterId?: number): void {
++  opdsProgressSync.cancel(userId, chapterId)
++}
+diff --git a/app/utils/http_etag.ts b/app/utils/http_etag.ts
+index c8e00c2..5395c4e 100644
+--- a/app/utils/http_etag.ts
++++ b/app/utils/http_etag.ts
+@@ -75,9 +75,9 @@ export function if_none_match_matches(
+   const raw = Array.isArray(header) ? header.join(', ') : String(header)
+   const target = String(etag || '').trim().replace(/^[Ww]\//, '')
+   if (!target) return false
+-  const tokens = raw.match(/(?:[Ww]\/)?"[^"]*"|\*/g) || []
++  if (raw.trim() === '*') return true
++  const tokens = raw.match(/(?:[Ww]\/)?"[^"]*"/g) || []
+   for (const token of tokens) {
+-    if (token === '*') return true
+     if (token.replace(/^[Ww]\//, '') === target) return true
+   }
+   return false
+diff --git a/start/routes.ts b/start/routes.ts
+index 5e279ff..6866edc 100644
+--- a/start/routes.ts
++++ b/start/routes.ts
+@@ -506,13 +506,14 @@ router.post('/p2p/serve/file/stat', [P2PServeController, 'file_stat'])
+ router.get('/p2p/verify/echo', [P2PVerifyController, 'echo'])
+ }).prefix('/api')
+ 
+-router.get('*', async ({ request, response }) => {
++router.route('*', ['GET', 'HEAD'], async ({ request, response }) => {
+   const path = request.url().split('?')[0] || '/'
+   if (path === '/api' || path.startsWith('/api/')) {
+     return response.status(404).json({ code: 404, message: 'not found' })
+   }
+ 
+-  if (request.method() !== 'GET') {
++  const method = request.method().toUpperCase()
++  if (method !== 'GET' && method !== 'HEAD') {
+     return response.status(404).json({ code: 404, message: 'not found' })
+   }
+ 
+@@ -522,6 +523,7 @@ router.get('*', async ({ request, response }) => {
+     response.header('Content-Type', MIME_TYPES[ext] || 'application/octet-stream')
+     response.header('Cache-Control', staticAssetCacheControl(path))
+     response.header('X-Content-Type-Options', 'nosniff')
++    if (method === 'HEAD') return response.status(200).send('')
+     return response.stream(createReadStream(staticFile))
+   }
+ 
+@@ -536,6 +538,7 @@ router.get('*', async ({ request, response }) => {
+ 
+   response.header('Content-Type', 'text/html')
+   response.header('Cache-Control', 'no-store')
++  if (method === 'HEAD') return response.status(200).send('')
+   return response.stream(createReadStream(frontendIndexPath()))
+ })
+ 
+diff --git a/tests/unit/http_etag.spec.ts b/tests/unit/http_etag.spec.ts
+index 000724a..a1d8931 100644
+--- a/tests/unit/http_etag.spec.ts
++++ b/tests/unit/http_etag.spec.ts
+@@ -54,6 +54,9 @@ test.group('HTTP ETag helpers', () => {
+     assert.isFalse(if_none_match_matches(undefined, etag))
+     assert.isFalse(if_none_match_matches('', etag))
+     assert.isFalse(if_none_match_matches('garbage', etag))
++    assert.isFalse(if_none_match_matches('garbage*', etag))
++    assert.isFalse(if_none_match_matches('"*", "other"', etag))
++    assert.isTrue(if_none_match_matches(' * ', etag))
+   })
+ 
+   test('evaluates If-None-Match and If-Modified-Since for 304 responses', ({ assert }) => {
+diff --git a/tests/unit/opds_progress_service.spec.ts b/tests/unit/opds_progress_service.spec.ts
+index 97d32af..ba32956 100644
+--- a/tests/unit/opds_progress_service.spec.ts
++++ b/tests/unit/opds_progress_service.spec.ts
+@@ -134,6 +134,14 @@ test.group('OPDS progress sync service', () => {
+       await sync.flush_all()
+       assert.equal(db.latestUpserts.length, 2)
+       assert.equal(db.historyCreates.length, 1)
++
++      // cancel 取消尚未落库的防抖写入，防止删历史后又被延迟写入复活。
++      sync.schedule(progress({ pageIndex: 1, pageCount: 5 }))
++      assert.equal(sync.pending_count(), 1)
++      sync.cancel(7, 101)
++      assert.equal(sync.pending_count(), 0)
++      await sync.flush_all()
++      assert.equal(db.latestUpserts.length, 2)
+     } finally {
+       sync.dispose()
+     }

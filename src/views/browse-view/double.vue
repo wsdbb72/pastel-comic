@@ -11,12 +11,13 @@
           'is-fit-original': readerUi.fit === 'original',
         }"
         @click="handleReaderClick"
+        @dblclick="readerUi.toggleZoom()"
         @pointerdown="handleReaderPointerDown"
         @pointermove="handleReaderPointerMove"
         @pointerup="handleReaderPointerUp"
         @pointercancel="handleReaderPointerCancel"
       >
-        <div class="double-page-img-box" :class="{ 'is-rtl': isRtl, 'is-single': !secondFile }">
+        <div class="double-page-img-box" :class="{ 'is-rtl': isRtl, 'is-single': !hasSecondPage }">
           <div v-if="hasCurrentPage" class="double-page-slot">
             <reader-page-image
               :chapter-id="chapterId"
@@ -29,7 +30,7 @@
               @loaded="handleImageLoaded"
             />
           </div>
-          <div v-if="hasCurrentPage && secondFile" class="double-page-slot">
+          <div v-if="hasCurrentPage && hasSecondPage" class="double-page-slot">
             <reader-page-image
               :chapter-id="chapterId"
               :page="secondSourcePage"
@@ -94,12 +95,25 @@ const stillDecompressing = computed(() => {
 const pageCount = computed(() => Math.max(0, Number(browseStore.pageCount) || 0))
 const isRtl = computed(() => readerUi.effectiveDirection === 'rtl')
 
-const firstIndex = computed(() => (page.value - 1) * 2)
-const firstFile = computed(() => browseStore.imagePathList[firstIndex.value] || '')
-const secondFile = computed(() => browseStore.imagePathList[firstIndex.value + 1] || '')
-const firstSourcePage = computed(() => firstIndex.value + 1)
-const secondSourcePage = computed(() => firstIndex.value + 2)
-const hasCurrentPage = computed(() => pageCount.value > 0 && page.value >= 1 && page.value <= pageCount.value && (Boolean(firstFile.value) || sourceCount.value > 0))
+const removeFirst = computed(() => Boolean(browseStore.readerFlags.removeFirst))
+
+function spreadSourceRange(spread: number): [number, number] {
+  if (removeFirst.value) {
+    if (spread <= 1) return [1, 0]
+    const first = (spread - 1) * 2
+    return [first, first + 1]
+  }
+  const first = (spread - 1) * 2 + 1
+  return [first, first + 1]
+}
+
+const currentRange = computed(() => spreadSourceRange(page.value))
+const firstSourcePage = computed(() => currentRange.value[0])
+const secondSourcePage = computed(() => currentRange.value[1])
+const firstFile = computed(() => browseStore.imagePathList[firstSourcePage.value - 1] || '')
+const secondFile = computed(() => (secondSourcePage.value > 0 ? browseStore.imagePathList[secondSourcePage.value - 1] || '' : ''))
+const hasSecondPage = computed(() => secondSourcePage.value > 0 && secondSourcePage.value <= sourceCount.value)
+const hasCurrentPage = computed(() => pageCount.value > 0 && page.value >= 1 && page.value <= pageCount.value && firstSourcePage.value <= sourceCount.value)
 
 function clampPage(value: number, count = pageCount.value) {
   if (count <= 0) return 1
@@ -111,17 +125,17 @@ function prefetchAround(target: number) {
   if (!chapterId.value || total <= 0) return
   const spreads = readerPrefetchPages(target, total, 3, 1)
   const pages = [...new Set(spreads.flatMap((spread) => {
-    const base = (spread - 1) * 2 + 1
-    return [base, base + 1]
-  }))].filter((sourcePage) => sourcePage <= sourceCount.value)
+    const [first, second] = spreadSourceRange(spread)
+    return second > 0 ? [first, second] : [first]
+  }))].filter((sourcePage) => sourcePage >= 1 && sourcePage <= sourceCount.value)
   prefetcher.prefetchList(pages, (sourcePage) => readerStreamPageUrl(chapterId.value, sourcePage))
 }
 
 function displayPage(next: number, persist = true) {
   page.value = next
   browseStore.page = next
-  const index = (next - 1) * 2
-  browseStore.pageImage = browseStore.imagePathList[index] || ''
+  const [first] = spreadSourceRange(next)
+  browseStore.pageImage = browseStore.imagePathList[first - 1] || ''
   browseStore.imageLoaded = true
   const atEnd = !stillDecompressing.value && next >= pageCount.value
   if (persist) browseStore.schedule_save_latest(atEnd)
@@ -246,7 +260,10 @@ watch(() => browseStore.readerActionTick.toggleDirection, (v, ov) => {
   }
 })
 watch(() => browseStore.readerActionTick.toggleRemoveFirst, (v, ov) => {
-  if (v > (ov || 0)) browseStore.readerFlags.removeFirst = !browseStore.readerFlags.removeFirst
+  if (v > (ov || 0)) {
+    browseStore.readerFlags.removeFirst = !browseStore.readerFlags.removeFirst
+    commitPage(clampPage(page.value), false)
+  }
 })
 
 void props

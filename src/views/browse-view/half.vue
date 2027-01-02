@@ -11,6 +11,7 @@
           'is-fit-original': readerUi.fit === 'original',
         }"
         @click="handleReaderClick"
+        @dblclick="readerUi.toggleZoom()"
         @pointerdown="handleReaderPointerDown"
         @pointermove="handleReaderPointerMove"
         @pointerup="handleReaderPointerUp"
@@ -76,7 +77,7 @@ const mangaId = computed(() => Number(route.query.mangaId) || Number(browseStore
 const pageCount = computed(() => Math.max(0, Number(browseStore.pageCount) || 0))
 const sourceCount = computed(() => browseStore.imagePathList.length)
 const sourcePage = computed(() => readerHalfSourcePage(page.value))
-const cropSide = computed<'left' | 'right'>(() => readerHalfCropSide(page.value))
+const cropSide = computed<'left' | 'right'>(() => readerHalfCropSide(page.value, readerUi.effectiveDirection))
 const currentFile = computed(() => browseStore.imagePathList[sourcePage.value - 1] || '')
 const hasCurrentPage = computed(() => pageCount.value > 0 && page.value >= 1 && page.value <= pageCount.value && (Boolean(currentFile.value) || sourceCount.value > 0))
 

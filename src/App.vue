@@ -5,6 +5,9 @@
 				<router-view />
 			</el-config-provider>
 			<ThemeAlertDialog />
+			<!-- 全局单例 Toast / Confirm：挂载在根组件，确保 /reader、/login 等独立页面也可显示 -->
+			<ThemeToast />
+			<ThemeConfirm />
 		</div>
 	</div>
 </template>
@@ -24,6 +27,8 @@ import { sessionStore } from '@/store/session';
 import { preferencesStore } from '@/store/preferences';
 import { normalizeMobileMangaTitleLines, normalizeTagMatchMode, normalizeUserConfigPayload } from '@/utils/user-config';
 import ThemeAlertDialog from '@/views/components/theme-alert-dialog.vue';
+import ThemeToast from '@/views/components/theme-toast.vue';
+import ThemeConfirm from '@/views/components/theme-confirm.vue';
 import { readerCustomQuality, readerCustomWidth } from '@/utils/compression-estimate';
 import { readerImagePreference, refreshReaderCompressionAvailability } from '@/utils/reader-image-quality';
 import { useDarkUi } from '@/views/composables/use-dark-ui';

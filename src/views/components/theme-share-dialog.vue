@@ -79,7 +79,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean]; done: [] }>()
 const { t } = useI18n()
 const toast = useThemeToast()
 
-const protocol = ref('http://')
+const protocol = ref(typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'https://' : 'http://')
 const domain = ref('')
 const expires = ref('1')
 const creating = ref(false)

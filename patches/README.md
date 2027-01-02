@@ -42,6 +42,18 @@
 | `0032-fix-issue-32-include-chapterPath-in-OPDS-chapter-fee.patch` | Issue #32 | `opds_controller.manga_chapters` 章节列表 `select` 补回 `chapterPath`；`download_mime_for_chapter` 将 `zip/cbz` 统一映射为 `application/vnd.comicbook+zip`、`rar/cbr` 为 `application/vnd.comicbook-rar`（目录型章节继续 CBZ、PDF 继续 PDF），修复可达漫画等客户端因 zip 章节 acquisition MIME 退化为 `application/octet-stream` 而显示空章节列表 |
 | `0033-fix-issue-33-search-across-title-fields-and-widen-su.patch` | Issue #33 | 搜索多字段 OR：`/search-mangas`、`/manga` keyWord 匹配 `mangaName/title/subTitle`；`/search-chapters`、`/chapter` keyWord 匹配 `chapterName/subTitle`；`manga.subTitle`/`chapter.subTitle` 由 VARCHAR(191)→VARCHAR(768)（三套迁移 `20261219030000_widen_search_subtitle`）；`scan_manga_job` 新建按 768 生成简繁搜索键、已有漫画 `subTitle` 缺失当前名时追加合并（保留旧别名）；新增搜索条件/合并单测与镜像/MySQL 自检 |
 | `0034-perf-opds-harden-OPDS-protocol-cache-concurrency-and-queue.patch` | OPDS 加固/性能/队列 | OPDS 默认 `/api` 前缀；原子解压防并发冲突；两阶段章节分页；MIME 一致；304/ETag；PSE 像素上限与并发优化；Basic Auth 恒定时间比较与缓存；`clear_compress_job` 安全清理；`queue_workers` 清理过期 stopped 记录；worker 终止原因诊断 |
+| `0035-fix-opds-hash-non-ASCII-ETag-identity.patch` | OPDS 非 ASCII ETag | 对含中文/日文/特殊字符的封面与文件 ETag identity 哈希编码，避免非法 HTTP 头 |
+| `0036-feat-fix-six-core-features-and-opds-two-way-sync.patch` | 六大核心功能与 OPDS 同步 | 修复最近阅读、收藏、下载、发现/搜索、标签、书签及 OPDS 双向进度/书签同步接口 |
+| `0037-fix-login-audit-ip-fallback-and-queue-heartbeat-guard.patch` | 登录审计与队列心跳 | 登录审计 IP 兜底与队列心跳守卫 |
+| `0038-fix-user-and-tag-unique-conflict-500.patch` | 唯一键冲突 500 | 用户与标签唯一键冲突返回 409 而非 500 |
+| `0039-feat-server-wide-heat-ranking.patch` | 全服热度榜 | 基于全服去重用户阅读数与时间衰减计算热度榜，补齐权限过滤 |
+| `0040-feat-reader-streaming-session-cookie-zip-direct.patch` | 流式阅读器后端 | 新增 `/api/reader/session` HttpOnly Cookie、ZIP/CBZ 中央目录索引直出、分规格缓存与 Range/304/HEAD |
+| `0041-test-reader-zip-cookie-http-cache-specs.patch` | 流式阅读器单测 | 新增 ZIP 索引、Reader Session Cookie 与 HTTP Range/缓存单元测试 |
+| `0042-fix-issue-1-validate-opds-origins-and-isolate-reader-session-key.patch` | OPDS 源校验与会话密钥隔离 | 校验 OPDS 源地址并独立持久化阅读器会话密钥 |
+| `0043-fix-reader-session-delete-and-media-path-authorization.patch` | 会话退出与文件鉴权 | 允许普通用户清除阅读器会话并统一文件访问错误 |
+| `0044-fix-reader-opds-thumbnail-streams-and-archive-cache.patch` | 缩图与归档句柄修复 | 修复缩图与 ZIP 句柄泄漏，限制缓存并保护解压中页面 |
+| `0045-fix-issue-4-search-media-bookmark-dates-and-ranking-covers.patch` | 搜索/书签/热榜封面修复 | 修复按库搜索权限覆盖、OPDS 书签时间与热榜封面解析 |
+| `0046-fix-latest-p2002-head-route-user-revoke-and-opds-cancel.patch` | 生产 500/HEAD 404/会话吊销 | 修复 `LatestsController.create` 并发 P2002 500、SPA `HEAD /` 404、改密/改权撤回 token 与 Basic Auth 缓存、OPDS 防抖进度删除取消、ETag `*` 严格匹配 |
 
 `Dockerfile` 会在镜像构建阶段逐条执行 `git apply --check` 和 `git apply`。任意补丁校验或
 应用失败都会让 `docker build` 立即失败，不会继续生成“看起来打了补丁”的镜像。如果设置了

@@ -182,13 +182,18 @@ export function setStatusBarStyle(style: 'light' | 'dark', color?: string) {
     /* 浏览器环境安全忽略 */
   }
   if (typeof document !== 'undefined') {
-    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-    if (!meta) {
-      meta = document.createElement('meta')
+    const metas = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
+    if (metas.length === 0) {
+      const meta = document.createElement('meta')
       meta.name = 'theme-color'
+      meta.content = bg
       document.head.append(meta)
+    } else {
+      // 同步更新所有 theme-color 标签（含带 media="(prefers-color-scheme: ...)" 的标签），确保 iOS Safari/PWA 状态栏立即跟随应用内明暗主题
+      for (const meta of metas) {
+        meta.content = bg
+      }
     }
-    meta.content = bg
   }
   return { environment: env.environment, style, color: bg }
 }

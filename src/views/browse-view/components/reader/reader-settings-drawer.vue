@@ -107,6 +107,7 @@
               <span class="rsd-sr-only">{{ $t('reader.quality') }}</span>
               <select class="rsd-select" :value="readerUi.quality" @change="onQualityChange">
                 <option value="auto">{{ $t('reader.qualityAuto') }}</option>
+                <option value="default">{{ $t('reader.qualityDefault') }}</option>
                 <option value="original">{{ $t('reader.qualityOriginal') }}</option>
                 <option value="high">{{ $t('reader.qualityHigh') }}</option>
                 <option value="balanced">{{ $t('reader.qualityBalanced') }}</option>
@@ -262,6 +263,7 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import i18n from '@/i18n'
 import { userConfig } from '@/store'
 import { useReaderUiStore, readerBackgroundLabelKey, type ReaderBackgroundTone, type ReaderFitMode } from '@/store/reader'
 import {
@@ -289,11 +291,12 @@ const customWidthInput = ref(String(readerUi.customWidth || Number(userConfig.re
 const customQualityInput = ref(String(readerUi.customQuality || Number(userConfig.readImageCustomQuality) || 75))
 
 const streamSummary = computed(() => {
+  const { t } = i18n.global
   const options = readerImageStreamOptions.value
-  const width = options.width > 0 ? `${options.width}px` : '原始宽度'
-  const quality = options.quality > 0 ? ` · Q${options.quality}` : ''
-  const format = options.format === 'original' ? '原图' : options.format.toUpperCase()
-  return `流式输出：${format} · ${width}${quality}`
+  const width = options.width && options.width > 0 ? `${options.width}px` : t('reader.streamOriginalWidth')
+  const quality = options.quality && options.quality > 0 ? ` · Q${options.quality}` : ''
+  const format = options.format === 'original' ? t('reader.qualityOriginal') : options.format.toUpperCase()
+  return t('reader.streamSummary', { format, width, quality })
 })
 
 function modeIcon(mode: ReaderMode) {

@@ -169,7 +169,7 @@
 					<button type="button" class="sa-user-menu-item" @click="goSettings">
 						<PastelIcon name="settings" :size="15" /><span>用户设置</span>
 					</button>
-					<button type="button" class="sa-user-menu-item" @click="goManage">
+					<button v-if="isAdmin" type="button" class="sa-user-menu-item" @click="goManage">
 						<PastelIcon name="shield" :size="15" /><span>管理中心</span>
 					</button>
 					<button type="button" class="sa-user-menu-item sa-user-menu-logout" @click="logout">

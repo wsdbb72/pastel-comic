@@ -11,6 +11,7 @@
           'is-fit-original': readerUi.fit === 'original',
         }"
         @click="handleReaderClick"
+        @dblclick="readerUi.toggleZoom()"
         @pointerdown="handleReaderPointerDown"
         @pointermove="handleReaderPointerMove"
         @pointerup="handleReaderPointerUp"
@@ -168,9 +169,6 @@ function downloadCurrent() {
 }
 
 onMounted(() => {
-  void browseStore.load_chapter_list().catch(() => {})
-  void browseStore.load_bookmark_list().catch(() => {})
-  void browseStore.save_history().catch(() => {})
   // 路由参数与初始页码在加载器返回列表前已恢复。
   const count = pageCount.value
   if (count > 0) commitPage(Math.min(intendedPage.value, count))

@@ -179,6 +179,11 @@ function mockApi(request, response, url) {
     }))
     return
   }
+  if (/^chapter\/\d+$/.test(endpoint)) {
+    const cid = Number(endpoint.split('/')[1])
+    const found = chapters.find((item) => item.chapterId === cid) || chapters[0]
+    return jsonResponse(response, found)
+  }
   if (endpoint.startsWith('chapter-images/')) {
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
       code: 200, data: imageFiles, count: imageFiles.length, status: 'compressed',
@@ -303,7 +308,7 @@ async function connectDebugger(browser, profile) {
 
 function verifySw() {
   const sw = readFileSync(join(DIST, 'sw.js'), 'utf8')
-  assert.match(sw, /CACHE_VERSION\s*=\s*'v8'/, 'sw.js CACHE_VERSION must be v8')
+  assert.match(sw, /CACHE_VERSION\s*=\s*'v9'/, 'sw.js CACHE_VERSION must be v9')
   assert.ok(sw.includes("startsWith('/api/')"), 'sw.js API exclusion missing')
 }
 
@@ -558,6 +563,9 @@ async function main() {
       await send('Page.navigate', { url: `${base}/login?seed=${navCounter}` })
       await eventually(() => evaluate('document.readyState === "complete"'), 'seed page not ready')
       await evaluate(`(() => {
+        localStorage.setItem('smanga.server-key', 'verify')
+        document.cookie = 'verify-smanga-token=verify-token; path=/'
+        document.cookie = 'verify-smanga-role=admin; path=/'
         localStorage.setItem('theme', ${JSON.stringify(theme)})
         // 每个用例前都重置为跟随主站主题的默认背景，避免沿用上一个用例切过的 paper。
         localStorage.setItem('smanga.reader.prefs', JSON.stringify({ background: 'theme' }))
@@ -836,7 +844,7 @@ async function main() {
       }
       errors.length = 0
 
-      // 半页模式：第 1 页取右半，第 2 页取左半，均由 CSS 裁切不重编码。
+      // 半页模式：方向感知裁切（当前为 LTR：第 1 页取左半、第 2 页取右半；切 RTL 后第 1 页取右半），均由 CSS 裁切不重编码。
       await navigateReader('half')
       await waitReaderReady('half', label)
       await assertThemeClass(label, theme)
@@ -851,8 +859,8 @@ async function main() {
           objectPosition: img ? getComputedStyle(img).objectPosition : '',
         } : null
       })()`)
-      assert.ok(halfFirst && /is-crop-right/.test(halfFirst.className), `${label}: half page 1 should crop right half`)
-      assert.equal(halfFirst.objectPosition, '100% 50%', `${label}: half page 1 object-position wrong`)
+      assert.ok(halfFirst && /is-crop-left/.test(halfFirst.className), `${label}: LTR half page 1 should crop left half`)
+      assert.equal(halfFirst.objectPosition, '0% 50%', `${label}: LTR half page 1 object-position wrong`)
       await captureScreenshot(`${tag}-${theme}-half.png`)
       await clickAt(width * 0.86, centerY)
       await eventually(() => evaluate(`document.querySelector('.rtb-page-current')?.textContent === '2'`), `${label}: half next tap failed`)
@@ -865,8 +873,8 @@ async function main() {
           canvas: document.querySelectorAll('canvas').length,
         } : null
       })()`)
-      assert.ok(halfSecond && /is-crop-left/.test(halfSecond.className), `${label}: half page 2 should crop left half`)
-      assert.equal(halfSecond.objectPosition, '0% 50%', `${label}: half page 2 object-position wrong`)
+      assert.ok(halfSecond && /is-crop-right/.test(halfSecond.className), `${label}: LTR half page 2 should crop right half`)
+      assert.equal(halfSecond.objectPosition, '100% 50%', `${label}: LTR half page 2 object-position wrong`)
       assert.equal(halfSecond.canvas, 0, `${label}: half mode must not create crop canvas`)
       await clickAt(width * 0.14, centerY)
       await eventually(() => evaluate(`document.querySelector('.rtb-page-current')?.textContent === '1'`), `${label}: half prev tap failed`)
@@ -877,6 +885,31 @@ async function main() {
       await openSettings()
       await assertThemeSurface(`${label} half settings`, theme, '.rsd-panel')
       await assertToneControls(`${label} half settings`)
+      // 验收条漫宽度滑块在“自动”模式下仍可直接拖动（不再 disabled）
+      const flowSliderDisabled = await evaluate(`(() => {
+        const ranges = [...document.querySelectorAll('.rsd-range')]
+        return ranges.length >= 2 ? ranges[1].disabled : true
+      })()`)
+      assert.equal(flowSliderDisabled, false, `${label}: flow width slider must stay enabled in auto mode`)
+      // 桌面浅色下切回 RTL，验证半页自动变为右半优先且底栏进度条应用 direction: rtl
+      if (!mobile && theme === 'light') {
+        await evaluate(`(() => {
+          const btn = [...document.querySelectorAll('.rsd-chip')].find(el => el.textContent.includes('从右到左'))
+          btn?.click()
+        })()`)
+        await closePanel('.rsd-mask')
+        await eventually(() => evaluate(`Boolean(document.querySelector('.reader-page-image.is-crop-right'))`), `${label}: RTL half page 1 should crop right half`)
+        const rtlRangeDir = await evaluate(`(() => {
+          const range = document.querySelector('.rbb-range.is-rtl')
+          return range ? getComputedStyle(range).direction : ''
+        })()`)
+        assert.equal(rtlRangeDir, 'rtl', `${label}: RTL progress slider must have direction: rtl`)
+        await openSettings()
+        await evaluate(`(() => {
+          const btn = [...document.querySelectorAll('.rsd-chip')].find(el => el.textContent.includes('从左到右'))
+          btn?.click()
+        })()`)
+      }
       await captureScreenshot(`${tag}-${theme}-half-settings.png`)
       await closePanel('.rsd-mask')
       await overflowAudit(`${label} half final`)

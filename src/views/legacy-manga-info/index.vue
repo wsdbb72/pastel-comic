@@ -153,7 +153,7 @@
           </div>
           </section>
 
-          <section class="action-management">
+          <section v-if="isAdmin" class="action-management">
           <div class="action-heading">
             <div>
               <p class="action-eyebrow">管理</p>
@@ -366,6 +366,7 @@ import chapterSimple from '@/views/manga-info/components/chapter-simple.vue';
 import mangaModify from '@/views/components/manga-modify-dialog.vue';
 import mangaCoverEditDialog from '@/views/components/manga-cover-edit-dialog.vue';
 import mangaMetaEditDialog from '@/views/components/manga-meta-edit-dialog.vue';
+import { useSessionStore } from '@/store/session';
 import { openThemeContextMenu } from '@/views/context-menu';
 import { useThemeUiStore } from '@/store/theme-ui';
 import { themeListKeys, useThemeListStateStore } from '@/views/stores/list-state';
@@ -374,6 +375,8 @@ import '@/views/components/list-page-panel.css';
 defineOptions({ name: 'LegacyMangaInfo' });
 
 const browse: any = useBrowseStore();
+const session = useSessionStore();
+const isAdmin = computed(() => session.isAdmin);
 const navigation = useNavigationStore();
 const themeUi = useThemeUiStore();
 const listState = useThemeListStateStore();

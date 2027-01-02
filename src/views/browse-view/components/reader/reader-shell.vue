@@ -1,9 +1,9 @@
 <template>
   <div
+    ref="shellRef"
     class="reader-shell"
     :class="[`tone-${readerUi.background}`, `mode-${currentMode}`, { 'chrome-visible': readerUi.chromeVisible, 'is-zoomed': readerUi.zoom > 1, 'is-dark-theme': isDarkTheme }]"
     :style="shellStyle"
-    @wheel="onWheel"
   >
     <div class="reader-shell-backdrop" aria-hidden="true" />
 
@@ -61,7 +61,7 @@ let activeReaderShellCount = 0
 </script>
 
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useReaderUiStore } from '@/store/reader'
 import useBrowseStore from '@/store/browse'
@@ -77,6 +77,7 @@ import { userConfig } from '@/store'
 import { preferencesStore } from '@/store/preferences'
 
 const props = withDefaults(defineProps<{ mangaName?: string }>(), { mangaName: '' })
+const shellRef = ref<HTMLElement | null>(null)
 const route = useRoute()
 const readerUi = useReaderUiStore()
 const browseStore = useBrowseStore()
@@ -147,9 +148,15 @@ function onWheel(event: WheelEvent) {
   }
 }
 
-function isEditableTarget(target: EventTarget | null) {
+function isEditableTarget(target: EventTarget | null, key = '') {
   if (!(target instanceof HTMLElement)) return false
-  return target.isContentEditable || Boolean(target.closest('input, textarea, select, button, [role="slider"]'))
+  if (target.isContentEditable || Boolean(target.closest('input, textarea, select, [role="slider"]'))) {
+    return true
+  }
+  if (Boolean(target.closest('button')) && (key === ' ' || key === 'Enter')) {
+    return true
+  }
+  return false
 }
 
 function scrollFlow(direction: 1 | -1, amount?: number) {
@@ -160,7 +167,7 @@ function scrollFlow(direction: 1 | -1, amount?: number) {
 function handleKeydown(event: KeyboardEvent) {
   if (event.defaultPrevented || event.altKey) return
   if (event.ctrlKey || event.metaKey) return
-  if (isEditableTarget(event.target)) {
+  if (isEditableTarget(event.target, event.key)) {
     if (event.key === 'Escape') (event.target as HTMLElement).blur()
     return
   }
@@ -269,6 +276,7 @@ onMounted(() => {
   readerImagePreferenceOverride.value = readerUi.quality
   window.addEventListener('keydown', handleKeydown)
   window.addEventListener('resize', handleResize)
+  shellRef.value?.addEventListener('wheel', onWheel, { passive: false })
   document.addEventListener('fullscreenchange', syncFullscreen)
   document.addEventListener('webkitfullscreenchange', syncFullscreen as EventListener)
   refreshReaderViewport()
@@ -286,6 +294,7 @@ onBeforeUnmount(() => {
   }
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('resize', handleResize)
+  shellRef.value?.removeEventListener('wheel', onWheel)
   document.removeEventListener('fullscreenchange', syncFullscreen)
   document.removeEventListener('webkitfullscreenchange', syncFullscreen as EventListener)
 })

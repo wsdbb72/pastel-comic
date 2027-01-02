@@ -1425,7 +1425,12 @@ async function main() {
       await eventually(async () => {
         try { return await evaluate('document.readyState === "complete"') } catch { return false }
       }, `${label}: initial load failed`)
-      await evaluate(`localStorage.setItem('theme', ${JSON.stringify(themeMode)})`)
+      await evaluate(`(() => {
+        localStorage.setItem('smanga.server-key', 'verify')
+        document.cookie = 'verify-smanga-token=verify-token; path=/'
+        document.cookie = 'verify-smanga-role=admin; path=/'
+        localStorage.setItem('theme', ${JSON.stringify(themeMode)})
+      })()`)
       errors.length = 0
 
       // useColorTheme/preferences 初始化时只读取一次 localStorage('theme')，
@@ -1859,10 +1864,10 @@ async function main() {
 
     // Service Worker 缓存版本与入口刷新策略
     const swSource = await readFile(join(DIST, 'sw.js'), 'utf8')
-    assert.ok(swSource.includes("CACHE_VERSION = 'v8'"), 'service worker cache version not bumped to v8')
+    assert.ok(swSource.includes("CACHE_VERSION = 'v9'"), 'service worker cache version not bumped to v9')
     assert.ok(swSource.includes("cache: 'no-store'"), 'service worker navigation fetch not bypassing HTTP cache')
     results.push('service worker cache refresh: PASS')
-    console.log('✓ service worker cache refresh (v8 + no-store navigation)')
+    console.log('✓ service worker cache refresh (v9 + no-store navigation)')
   } finally {
     dbg?.close()
     if (browser?.pid && browser.exitCode === null) {

@@ -63,34 +63,36 @@
 					</router-link>
 				</nav>
 
-				<div class="sa-sec-title sa-media-title">
-					<span>动态媒体库</span>
-					<span v-if="!collapsed" class="sa-media-count">{{ mediaListData.length }}</span>
-				</div>
-				<div v-if="!collapsed && mediaListData.length >= 6" class="sa-media-filter">
-					<PastelIcon name="search" :size="12" />
-					<input v-model="mediaFilterKeyword" type="search" placeholder="筛选媒体库…" aria-label="筛选媒体库" autocomplete="off" />
-					<button v-if="mediaFilterKeyword" type="button" class="sa-media-filter-clear" aria-label="清空媒体库筛选" @click="mediaFilterKeyword = ''">
-						<PastelIcon name="x" :size="11" />
-					</button>
-				</div>
-				<nav class="sa-nav sa-media-nav">
-					<button
-						v-for="m in filteredMediaList"
-						:key="m.mediaId"
-						type="button"
-						class="sa-nav-item sa-media-item"
-						:class="{ active: currentMediaId === m.mediaId }"
-						:title="m.mediaName || String(m.mediaId)"
-						@click="goMedia(m.mediaId)"
-					>
-						<span class="sa-nav-icon"><PastelIcon name="folder" :size="17" /></span>
-						<span v-if="!collapsed" class="sa-nav-label">{{ m.mediaName || m.mediaId }}</span>
-						<span v-if="!collapsed" class="sa-nav-count">{{ m.mangaCount || 0 }}</span>
-					</button>
-					<div v-if="mediaListData.length === 0" class="sa-nav-empty">{{ collapsed ? '—' : '暂无媒体库' }}</div>
-					<div v-else-if="filteredMediaList.length === 0" class="sa-nav-empty">无匹配媒体库</div>
-				</nav>
+				<template v-if="userConfig.showSidebarMediaList !== false">
+					<div class="sa-sec-title sa-media-title">
+						<span>动态媒体库</span>
+						<span v-if="!collapsed" class="sa-media-count">{{ mediaListData.length }}</span>
+					</div>
+					<div v-if="!collapsed && mediaListData.length >= 6" class="sa-media-filter">
+						<PastelIcon name="search" :size="12" />
+						<input v-model="mediaFilterKeyword" type="search" placeholder="筛选媒体库…" aria-label="筛选媒体库" autocomplete="off" />
+						<button v-if="mediaFilterKeyword" type="button" class="sa-media-filter-clear" aria-label="清空媒体库筛选" @click="mediaFilterKeyword = ''">
+							<PastelIcon name="x" :size="11" />
+						</button>
+					</div>
+					<nav class="sa-nav sa-media-nav">
+						<button
+							v-for="m in filteredMediaList"
+							:key="m.mediaId"
+							type="button"
+							class="sa-nav-item sa-media-item"
+							:class="{ active: currentMediaId === m.mediaId }"
+							:title="m.mediaName || String(m.mediaId)"
+							@click="goMedia(m.mediaId)"
+						>
+							<span class="sa-nav-icon"><PastelIcon name="folder" :size="17" /></span>
+							<span v-if="!collapsed" class="sa-nav-label">{{ m.mediaName || m.mediaId }}</span>
+							<span v-if="!collapsed" class="sa-nav-count">{{ m.mangaCount || 0 }}</span>
+						</button>
+						<div v-if="mediaListData.length === 0" class="sa-nav-empty">{{ collapsed ? '—' : '暂无媒体库' }}</div>
+						<div v-else-if="filteredMediaList.length === 0" class="sa-nav-empty">无匹配媒体库</div>
+					</nav>
+				</template>
 
 				<div class="sa-sec-title"><span>系统</span></div>
 				<nav class="sa-nav">
@@ -162,7 +164,7 @@ import OnlineDocsLink from '@/layout/components/online-docs-link.vue'
 import PastelIcon from '@/components/pastel-icon.vue'
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { config, userInfo } from '@/store'
+import { config, userConfig, userInfo } from '@/store'
 import mediaStatsApi from '@/api/media-stats'
 import imageApi from '@/api/image'
 import { useSessionStore } from '@/store/session'

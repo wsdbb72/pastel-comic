@@ -23,7 +23,9 @@ export function readerHalfSourcePage(halfPage: number) {
 	return Math.ceil(Math.max(1, Math.floor(Number(halfPage) || 1)) / 2)
 }
 
-/** 半页裁切：奇数半页取原图右半，偶数半页取左半，与漫画右到左阅读顺序一致。 */
-export function readerHalfCropSide(halfPage: number): 'left' | 'right' {
-	return Math.max(1, Math.floor(Number(halfPage) || 1)) % 2 === 0 ? 'left' : 'right'
+/** 半页裁切：RTL 时奇数半页取右半、偶数取左半；LTR 时奇数半页取左半、偶数取右半。 */
+export function readerHalfCropSide(halfPage: number, direction: string = 'rtl'): 'left' | 'right' {
+	const isOdd = Math.max(1, Math.floor(Number(halfPage) || 1)) % 2 === 1
+	if (direction === 'ltr') return isOdd ? 'left' : 'right'
+	return isOdd ? 'right' : 'left'
 }

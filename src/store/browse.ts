@@ -170,6 +170,11 @@ const useBrowseStore = defineStore('browse', {
 		 * @returns 
 		 */
 		pageCount: (state) => {
+			if (state.browseType === 'double') {
+				const length = state.imagePathList.length;
+				if (length <= 0) return 0;
+				return state.readerFlags.removeFirst ? Math.floor(length / 2) + 1 : Math.ceil(length / 2);
+			}
 			if (state.browseType === 'flow') {
 				const length = state.imagePathList.length;
 				if (length === 0) {
@@ -185,7 +190,9 @@ const useBrowseStore = defineStore('browse', {
 		/** 书签和模式切换共用从 1 起算的原图页码，双页取跨页中的第一张。 */
 		sourcePage: (state) => {
 			const page = Math.max(1, Math.floor(Number(state.page) || 1));
-			if (state.browseType === 'double') return page * 2 - 1;
+			if (state.browseType === 'double') {
+				return state.readerFlags.removeFirst ? (page <= 1 ? 1 : (page - 1) * 2) : page * 2 - 1;
+			}
 			if (state.browseType === 'half') return Math.ceil(page / 2);
 			return page;
 		},

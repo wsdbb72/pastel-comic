@@ -1,5 +1,5 @@
 <template>
-  <header class="reader-topbar" :class="{ 'is-visible': readerUi.chromeVisible }" :aria-hidden="!readerUi.chromeVisible">
+  <header class="reader-topbar" :class="{ 'is-visible': readerUi.chromeVisible }" :aria-hidden="!readerUi.chromeVisible" :inert="!readerUi.chromeVisible">
     <div class="rtb-left">
       <button type="button" class="rtb-icon-btn" :aria-label="$t('reader.backToDetail')" :title="$t('reader.backToDetail')" @click="actions.goDetail()">
         <pastel-icon name="arrow-left" :size="20" />
@@ -109,17 +109,11 @@ async function toggleBookmark() {
   if (bookmarkLoading) return
   bookmarkLoading = true
   try {
-    if (browseStore.bookmarkShow) {
-      await browseStore.toggle_bookmark()
-    } else {
-      await browseStore.toggle_bookmark()
-    }
+    await browseStore.toggle_bookmark()
   } catch (error: unknown) {
-    if (error instanceof Error) {
-      // 书签接口错误保持轻提示。
-    }
+    const message = error instanceof Error && error.message ? error.message : '书签操作失败'
     if (browseStore.pageImage || browseStore.imagePathList.length) {
-      themeToast.error(t('bookmarkManage.add'))
+      themeToast.error(message)
     }
   } finally {
     bookmarkLoading = false

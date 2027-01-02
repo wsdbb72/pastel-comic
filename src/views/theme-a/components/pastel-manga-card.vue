@@ -47,7 +47,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import MediaCover from '@/views/components/media-cover.vue'
 import PastelIcon from '@/components/pastel-icon.vue'
 import { openThemeActionSheet } from '@/views/context-menu'
@@ -74,6 +74,7 @@ const emit = defineEmits<{
 
 const collectionStatus = useCollectionStatusStore()
 const toast = useThemeToast()
+const collecting = ref(false)
 void collectionStatus.ensureLoaded()
 
 const mangaId = computed(() => Number(props.item?.mangaId) || 0)
@@ -126,13 +127,16 @@ const updateStatus = computed(() => {
 
 const collected = computed(() => {
   if (!mangaId.value) return false
+  // collectionStatus 已加载时以全局响应式收藏集合为准，避免 item.isCollected 静态字段在取消收藏后卡住
+  if (collectionStatus.loaded) return collectionStatus.isMangaCollected(mangaId.value)
   if (props.item?.isCollected === true || props.item?.collected === true || props.item?.isCollect === true) return true
   return collectionStatus.isMangaCollected(mangaId.value)
 })
 
 async function toggleCollect() {
   const id = mangaId.value
-  if (!id) return
+  if (!id || collecting.value) return
+  collecting.value = true
   const next = !collected.value
   try {
     if (next) {
@@ -145,6 +149,8 @@ async function toggleCollect() {
     emit('collect-change', next)
   } catch {
     toast.error('收藏操作失败，请重试')
+  } finally {
+    collecting.value = false
   }
 }
 </script>

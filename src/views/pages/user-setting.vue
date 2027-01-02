@@ -347,6 +347,7 @@ let pendingSettingsSave: Promise<unknown> = Promise.resolve()
 import { ref, onMounted, watch } from 'vue'
 import { userConfig, userInfo, mangaSortOrder, chapterSortOrder, pageSizeConfig } from '@/store'
 import ReaderQualitySelect from '@/components/reader-quality-select.vue'
+import { useI18n } from 'vue-i18n'
 import { themeState, setTheme } from '@/views/store'
 import { useColorTheme } from '@/views/composables/use-color-theme'
 import colorThemeList from '@/store/theme'
@@ -359,6 +360,7 @@ import { clearSessionTagMatchMode } from '@/utils/tag-filter-mode'
 import { mobileMangaTitleLineOptions } from '@/utils/user-config'
 
 const session = useSessionStore()
+const { locale } = useI18n()
 const tagFilterDefault = ref(userConfig.tagFilterMatchMode)
 const savingTagFilterDefault = ref(false)
 watch(() => userConfig.tagFilterMatchMode, mode => { tagFilterDefault.value = mode })
@@ -480,6 +482,7 @@ function persistSettings(tagFilterMatchMode?: TagMatchMode) {
 async function savePreferences(tagFilterMatchMode?: TagMatchMode) {
   try {
     preferencesStore.setLanguage(userConfig.language)
+    if (userConfig.language) locale.value = userConfig.language
     if (await persistSettings(tagFilterMatchMode)) showSaveHint('已保存', 'success')
   } catch (e) {
     console.error('保存设置失败:', e)

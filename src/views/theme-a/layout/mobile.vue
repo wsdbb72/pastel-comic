@@ -155,27 +155,29 @@
 						</nav>
 					</template>
 
-					<div class="sa-sec-title">
-						<span>动态媒体库</span>
-						<span class="sa-media-count">{{ sidebarMediaList.length }}</span>
-					</div>
-					<nav class="sa-nav">
-						<button v-for="m in sidebarMediaList" :key="m.mediaId" type="button" class="sa-nav-item"
-							@click="navigateToMedia(m.mediaId)">
-							<span class="sa-nav-icon"><PastelIcon name="folder" :size="17" /></span>
-							<span class="sa-nav-label">{{ m.mediaName || m.mediaId }}</span>
-							<span class="sa-nav-count">{{ m.mangaCount || 0 }}</span>
-						</button>
-						<div v-if="sidebarMediaLoading && sidebarMediaList.length === 0" class="sa-nav-empty">加载中…</div>
-						<div v-else-if="sidebarMediaList.length === 0" class="sa-nav-empty">暂无媒体库</div>
-					</nav>
+					<template v-if="userConfig.showSidebarMediaList !== false">
+						<div class="sa-sec-title">
+							<span>动态媒体库</span>
+							<span class="sa-media-count">{{ sidebarMediaList.length }}</span>
+						</div>
+						<nav class="sa-nav">
+							<button v-for="m in sidebarMediaList" :key="m.mediaId" type="button" class="sa-nav-item"
+								@click="navigateToMedia(m.mediaId)">
+								<span class="sa-nav-icon"><PastelIcon name="folder" :size="17" /></span>
+								<span class="sa-nav-label">{{ m.mediaName || m.mediaId }}</span>
+								<span class="sa-nav-count">{{ m.mangaCount || 0 }}</span>
+							</button>
+							<div v-if="sidebarMediaLoading && sidebarMediaList.length === 0" class="sa-nav-empty">加载中…</div>
+							<div v-else-if="sidebarMediaList.length === 0" class="sa-nav-empty">暂无媒体库</div>
+						</nav>
+					</template>
 				</mobile-drawer-content>
 			</aside>
 		</div>
 
 		<!-- 主内容区 -->
-		<main class="sa-mobile-main">
-			<router-view :key="themeUi.contentRevision" />
+		<main ref="mobileMainRef" class="sa-mobile-main">
+			<router-view :key="mobileRefreshKey" />
 		</main>
 
 		<!-- 底部固定 5-Tab 导航 -->
@@ -333,7 +335,7 @@ import { useRouter, useRoute } from 'vue-router'
 import MobileDrawerContent from '@/views/components/mobile-drawer-content.vue'
 import ThemeContextMenu from '@/views/components/theme-context-menu.vue'
 import androidSeat from '@/layout/components/android-seat.vue'
-import { userInfo } from '@/store'
+import { userConfig, userInfo } from '@/store'
 import imageApi from '@/api/image'
 import mediaStatsApi from '@/api/media-stats'
 import searchApi from '@/api/search'
@@ -654,11 +656,64 @@ onBeforeUnmount(registerBackHandler(() => {
 	return false
 }, { priority: BACK_PRIORITIES.PANEL, id: 'theme-a-mobile-panel-back' }))
 
+/* ---- 移动端后退 / bfcache 白屏自愈 ---- */
+const mobileMainRef = ref<HTMLElement | null>(null)
+const mobileRecoveryRevision = ref(0)
+const mobileRefreshKey = computed(() => `${themeUi.contentRevision}:${mobileRecoveryRevision.value}`)
+let mobileRecoveryTimer: ReturnType<typeof setTimeout> | undefined
+let mobileRecoveryAttempts = 0
+
+function hasVisibleMobileContent() {
+	const host = mobileMainRef.value
+	if (!host) return false
+	for (const el of Array.from(host.children)) {
+		if (el.tagName === 'STYLE' || el.tagName === 'SCRIPT') continue
+		const rect = el.getBoundingClientRect()
+		if (rect.width > 0 || rect.height > 0 || (el.textContent || '').trim()) return true
+	}
+	return false
+}
+
+function scheduleMobileRecovery(delay = 900) {
+	if (mobileRecoveryTimer !== undefined) clearTimeout(mobileRecoveryTimer)
+	mobileRecoveryTimer = setTimeout(() => {
+		mobileRecoveryTimer = undefined
+		if (hasVisibleMobileContent()) {
+			mobileRecoveryAttempts = 0
+			return
+		}
+		if (mobileRecoveryAttempts >= 2) return
+		mobileRecoveryAttempts += 1
+		mobileRecoveryRevision.value += 1
+		scheduleMobileRecovery(800)
+	}, delay)
+}
+
+function resetMobileRecovery(delay = 900) {
+	mobileRecoveryAttempts = 0
+	scheduleMobileRecovery(delay)
+}
+
+function onMobilePopState() {
+	resetMobileRecovery(400)
+}
+
+function onMobilePageShow(event: PageTransitionEvent) {
+	if (event.persisted) resetMobileRecovery(300)
+}
+
+const removeMobileAfterEach = router.afterEach(() => {
+	resetMobileRecovery()
+})
+
 /* ---- 生命周期 ---- */
 let stopMediaOperation: (() => void) | undefined
 onMounted(async () => {
 	readHistory()
 	window.addEventListener('click', onSidebarClick)
+	window.addEventListener('popstate', onMobilePopState)
+	window.addEventListener('pageshow', onMobilePageShow)
+	resetMobileRecovery(800)
 	stopMediaOperation = onMediaOperation(async () => {
 		mediaStatsApi.clearCache()
 		await loadSidebarMedia()
@@ -668,6 +723,10 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
 	window.removeEventListener('click', onSidebarClick)
+	window.removeEventListener('popstate', onMobilePopState)
+	window.removeEventListener('pageshow', onMobilePageShow)
+	removeMobileAfterEach()
+	if (mobileRecoveryTimer !== undefined) clearTimeout(mobileRecoveryTimer)
 	if (searchTimer) window.clearTimeout(searchTimer)
 	stopMediaOperation?.()
 })

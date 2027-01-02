@@ -150,6 +150,7 @@
 <script lang="ts" setup>
 import { reactive, onMounted } from 'vue'
 import { showThemeAlert } from '@/views/components/theme-alert'
+import { themeConfirm } from '@/views/composables/use-theme-confirm'
 import serveSettingApi from '@/api/serve-setting'
 import ReaderCompressionSettings from '@/components/reader-compression-settings.vue'
 import CoverCompressionSettings from '@/components/cover-compression-settings.vue'
@@ -203,6 +204,16 @@ async function saveSSL() {
   try { await serveSettingApi.set_ssl(form.ssl.pem, form.ssl.key); showThemeAlert('SSL证书已保存') } catch (e: any) { showThemeAlert(e?.message || '保存失败') }
 }
 async function resetSSL() {
+  try {
+    await themeConfirm({
+      title: '重置 SSL 证书',
+      message: '确认清空并重置当前服务器 SSL 证书配置吗？',
+      confirmText: '确认重置',
+      type: 'danger',
+    })
+  } catch {
+    return
+  }
   try { await serveSettingApi.reset_ssl(); form.ssl.pem = ''; form.ssl.key = ''; showThemeAlert('SSL证书已重置') } catch (e: any) { showThemeAlert(e?.message || '重置失败') }
 }
 

@@ -138,6 +138,18 @@ export const readerImageStreamOptions = computed<ReaderStreamOptions>((previous)
 	readerViewportVersion.value;
 	const preference = effectiveReaderPreference();
 	const override = readerImageQualityOverride.value;
+	if (readerCompressionAvailable.value === false) {
+		const original: ReaderStreamOptions = { preference, profile: 'original', format: 'original' };
+		if (previous
+			&& previous.preference === original.preference
+			&& previous.profile === original.profile
+			&& previous.format === original.format
+			&& previous.width === undefined
+			&& previous.quality === undefined) {
+			return previous;
+		}
+		return original;
+	}
 	const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1440;
 	const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
 	const next = buildReaderStreamOptions(preference, {
